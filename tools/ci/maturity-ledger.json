@@ -580,6 +580,12 @@
       "summary": "Analytic boundary CDF/tail/interval scores with StandardNormalTarget moment derivative-tail controls."
     },
     {
+      "path": "crates/alkat-distributions/src/wiener/cumulative.rs",
+      "profile": "research_component",
+      "summary": "Adaptive Wiener5 and Wiener7 boundary probabilities and analytic scores with bounded estimated integration errors.",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
       "path": "crates/alkat-distributions/src/wiener/law.rs",
       "profile": "research_component",
       "summary": "Explicit mathematical contract or representation with scoped regression coverage.",
@@ -605,6 +611,12 @@
       "profile": "research_component",
       "summary": "Bounded joint reaction-time and boundary simulation without a time mesh; finite floating-point and work limits are explicit.",
       "promotion_gate": "Broaden joint full-variability and hierarchical generative calibration beyond bounded first-exit, mixture-tail and conjugate-drift checks."
+    },
+    {
+      "path": "crates/alkat-distributions/src/wiener/trials.rs",
+      "profile": "research_component",
+      "summary": "Wiener likelihoods for exact, censored, interval and window-selected trials.",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "path": "crates/alkat-distributions/src/wiener/types.rs",
@@ -12991,6 +13003,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>",
       "profile": "validated_component_reference"
     },
@@ -13001,6 +13019,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>",
       "profile": "validated_component_reference"
     },
@@ -13008,6 +13032,12 @@
       "crate": "alkat-distributions",
       "item": "impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -13750,6 +13780,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl alkat_distributions::wiener::WienerTrials",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::clone::Clone for alkat_distributions::directional::Bingham",
       "profile": "research_component",
       "promotion_gate": "Validate holonomic Bingham normalization and moments beyond the tested dimensions/concentration fixtures; local ODE error estimates are not global interval certificates."
@@ -14386,6 +14422,12 @@
       "crate": "alkat-distributions",
       "item": "impl core::clone::Clone for alkat_distributions::wiener::WienerPrimitiveError",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::wiener::WienerTrial",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -15155,6 +15197,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::error::Error for alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::fmt::Debug for alkat_distributions::directional::Bingham",
       "profile": "research_component",
       "promotion_gate": "Validate holonomic Bingham normalization and moments beyond the tested dimensions/concentration fixtures; local ODE error estimates are not global interval certificates."
@@ -15843,6 +15891,24 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::wiener::WienerTrial",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::wiener::WienerTrials",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::fmt::Display for alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
@@ -15879,6 +15945,12 @@
       "crate": "alkat-distributions",
       "item": "impl core::fmt::Display for alkat_distributions::wiener::WienerPrimitiveError",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Display for alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -16395,6 +16467,12 @@
       "crate": "alkat-distributions",
       "item": "impl core::marker::Copy for alkat_distributions::wiener::WienerPrimitiveError",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::marker::Copy for alkat_distributions::wiener::WienerTrial",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -18239,6 +18317,96 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::Exact(alkat_distributions::prelude::WienerObservation)",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::Interval",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::Interval::boundary: core::option::Option<alkat_distributions::prelude::Boundary>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::Interval::lower_rt: f64",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::Interval::upper_rt: f64",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::RightCensored",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::RightCensored::boundary: core::option::Option<alkat_distributions::prelude::Boundary>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrial::RightCensored::deadline: f64",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::Dimension",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::NonFinite",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::Parameters(alkat_distributions::wiener::ProbError)",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::Trial",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::Trial::index: usize",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::Trial::source: alkat_distributions::wiener::ProbError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::wiener::WienerTrialModelError::Window(alkat_distributions::wiener::ProbError)",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub alkat_distributions::wiener::WienerTruncationError::branch: alkat_distributions::wiener::SeriesBranch",
       "profile": "validated_component_reference"
     },
@@ -18426,6 +18594,18 @@
       "crate": "alkat-distributions",
       "item": "pub enum alkat_distributions::wiener::WienerPrimitiveError",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub enum alkat_distributions::wiener::WienerTrial",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub enum alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -21680,8 +21860,32 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::Wiener5::try_fused(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_fused_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_fused_interval(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_fused_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -21690,8 +21894,26 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_log_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_log_interval_prob(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::Wiener5::try_log_prob(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener5::try_log_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -21893,8 +22115,32 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::Wiener7::try_fused(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_fused_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_fused_interval(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_fused_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -21903,8 +22149,26 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_log_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_log_interval_prob(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::Wiener7::try_log_prob(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::Wiener7::try_log_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -22185,6 +22449,24 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::batch_value_gradient<'a>(&'a self, p: &'a alkat_distributions::prelude::Wiener4Params, grad: &mut [f64; 4]) -> f64",
       "profile": "validated_component_reference"
     },
@@ -22225,6 +22507,24 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::batch_value_gradient(&self, p: &alkat_distributions::prelude::Wiener5Params, grad: &mut [f64; 5]) -> f64",
       "profile": "validated_component_reference"
     },
@@ -22252,6 +22552,24 @@
       "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -26000,6 +26318,60 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrial::clone(&self) -> alkat_distributions::wiener::WienerTrial",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrial::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrialModelError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrialModelError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrialModelError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrials::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrials::new(trials: alloc::vec::Vec<alkat_distributions::wiener::WienerTrial>) -> alkat_distributions::wiener::Result<Self>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrials::with_options(self, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<Self>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::wiener::WienerTrials::with_rt_window(self, lower_rt: f64, upper_rt: f64) -> alkat_distributions::wiener::Result<Self>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::wiener::WienerTruncationError<N>::clone(&self) -> alkat_distributions::wiener::WienerTruncationError<N>",
       "profile": "validated_component_reference"
     },
@@ -27234,6 +27606,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub struct alkat_distributions::wiener::WienerTrials",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub struct alkat_distributions::wiener::WienerTruncationError<const N: usize>",
       "profile": "validated_component_reference"
     },
@@ -27657,6 +28035,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError",
       "profile": "validated_component_reference"
     },
@@ -27667,6 +28051,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError",
       "profile": "validated_component_reference"
     },
@@ -27674,6 +28064,12 @@
       "crate": "alkat-distributions",
       "item": "pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative, narrow-tail and mixed-trial fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",

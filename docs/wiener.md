@@ -355,8 +355,7 @@ evaluation can use this interval probability divided by the time width. If
 the difference is too narrow or the series cannot meet its numerical checks,
 it retains cubature. The fused path uses analytic CDF parameter scores and an
 endpoint density for the time-width score, with a separate cancellation check. Fixed
-quadrature still evaluates the requested rule. The CDF functions do not yet
-marginalize Gaussian drift or starting-point variability.
+quadrature still evaluates the requested rule.
 
 The short-time branch can integrate starting-point variability even when drift
 variability is nonzero. It evaluates four Gaussian moments per image and
@@ -381,3 +380,63 @@ unresolved; reference work exhaustion is explicit. This pointwise certificate
 covers all numerical error sources together, including floating-point and
 special-function evaluation. It is not a global error theorem for every Rust
 execution. Ordinary library evaluation does not invoke Python or ball arithmetic.
+
+### Fit censored and truncated trials
+
+`WienerTrials` combines exact responses, right-censored trials, and interval
+observations in one likelihood. For a timeout with unknown choice, the model
+adds the two boundary survival probabilities before taking their logarithm.
+An interval with unknown choice similarly sums the two joint interval masses.
+
+```rust
+use alkat::{
+    model::ConstrainedModel,
+    wiener::{Boundary, Wiener4, WienerModel, WienerObservation, WienerTrial, WienerTrials},
+};
+
+let exact = WienerTrial::Exact(WienerObservation { rt: 0.62, boundary: Boundary::Upper });
+let timeout = WienerTrial::RightCensored { deadline: 0.9, boundary: None };
+let binned = WienerTrial::Interval {
+    lower_rt: 0.45, upper_rt: 0.50, boundary: Some(Boundary::Lower),
+};
+let parameters = [1.2, 0.2, 0.5, 0.3];
+let mut score = [0.; 4];
+let mixed = WienerModel::new(Wiener4, WienerTrials::new(vec![exact, timeout, binned])?);
+let mixed_log_likelihood = mixed.logp_grad(&parameters, &mut score)?;
+
+// If these responses were retained only inside a known RT window, condition
+// on inclusion. This is a different observation process from recording timeouts.
+let retained = WienerTrials::new(vec![exact, binned])?.with_rt_window(0.47, 0.8)?;
+let selected = WienerModel::new(Wiener4, retained);
+let selected_log_likelihood = selected.logp_grad(&parameters, &mut score)?;
+assert!(mixed_log_likelihood.is_finite() && selected_log_likelihood.is_finite());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The inclusion window is shared by all trials and applies regardless of choice.
+The model subtracts its log mass from each contribution and intersects binned
+responses with the window. An exact response outside the window, an empty
+intersection, or a timeout supplied with a window is rejected.
+Within one likelihood evaluation, repeated deadlines or bins with the same
+choice information share a single probability and score calculation. Each row
+still contributes in input order. Changing parameters starts a fresh evaluation.
+
+Wiener5 and Wiener7 implement the same cumulative and mixed-trial interfaces.
+Wiener5 uses integrated images for the CDF when the series passes its
+conditioning and truncation checks. Otherwise it integrates the
+drift-marginalized density in decision time. Survival is integrated directly.
+
+Wiener7 averages over starting points and handles uniform nondecision time
+inside the decision-time integral. For decision time `d` and positive width
+`s_tau`, the weight for a bin `(lo, hi]` is the length of the intersection of
+`[tau, tau + s_tau]` and `(lo - d, hi - d]`, divided by `s_tau`. Infinite bin
+endpoints give the CDF and survival cases. This accounts for nondecision
+times that extend past a censoring deadline without a separate integration.
+
+Variability cumulative methods require adaptive quadrature. The embedded
+Gauss–Kronrod rule shares nodes and a local log scale across both estimates.
+Componentwise errors are estimates. Very concentrated distributions or
+starts close to an absorbing boundary can exhaust the refinement budget,
+especially for scores. Unresolved evaluations return a numerical error.
+For numerical exploration, `WienerOptions::new(1e-8)` is a practical starting
+tolerance. Check sensitivity on the time ranges and parameter regimes you fit.

@@ -442,6 +442,9 @@ impl Wiener4 {
             rt: lower_rt,
             boundary,
         };
+        if upper_rt == f64::INFINITY {
+            return self.try_fused_survival(&lo, params, options);
+        }
         let inner = WienerOptions::new(options.precision * 1e-4);
         let preferred = (lower_rt - params.tau) / (params.alpha * params.alpha) >= 0.15;
         for tail in [preferred, !preferred] {

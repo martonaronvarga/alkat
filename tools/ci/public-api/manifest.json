@@ -28,8 +28,8 @@
     },
     "alkat-distributions": {
       "file": "alkat-distributions.txt",
-      "items": 5126,
-      "sha256": "6bb617267df671c70fe4d44549406cf5fb657ec9c7473db5b26e5a3a5abc8fdb"
+      "items": 5223,
+      "sha256": "c2d26ae0c1db29998d1dfaf47105ca2951fe6eaacad25a3dbdbce50951451691"
     },
     "alkat-ffi": {
       "file": "alkat-ffi.txt",
@@ -202,8 +202,8 @@
     },
     "alkat-distributions+faer": {
       "file": "alkat-distributions+faer.txt",
-      "items": 5201,
-      "sha256": "bb603ebf87c5658b94e15a9fbdb66ce5663810bacc9ba617d4d1443907dc2520"
+      "items": 5298,
+      "sha256": "7b4e7d691c8fb4fe058ced5a962547c2a87824ee1c2d31b22e6ac9e343300172"
     },
     "alkat-math+faer": {
       "file": "alkat-math+faer.txt",

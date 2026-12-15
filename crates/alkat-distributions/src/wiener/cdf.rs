@@ -3,7 +3,7 @@
 use super::*;
 mod gradient;
 
-fn log_add(a: f64, b: f64) -> f64 {
+pub(super) fn log_add(a: f64, b: f64) -> f64 {
     let m = a.max(b);
     if m == f64::NEG_INFINITY {
         m
@@ -282,6 +282,12 @@ impl Wiener4 {
             rt: upper_rt,
             boundary,
         };
+        if lower_rt <= params.tau {
+            return self.try_log_cdf(&hi, params, options);
+        }
+        if upper_rt == f64::INFINITY {
+            return self.try_log_survival(&lo, params, options);
+        }
         let prefer_tail = (lower_rt - params.tau) / (params.alpha * params.alpha) >= 0.15;
         for tail in [prefer_tail, !prefer_tail] {
             let (a, b) = if tail {

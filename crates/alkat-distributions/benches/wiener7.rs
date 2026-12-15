@@ -1,9 +1,10 @@
-use alkat_distributions::wiener::WienerModel;
+use alkat_core::model::ConstrainedModel;
 use alkat_distributions::wiener::{BatchStrategy, WienerBatchWorkspace};
 use alkat_distributions::wiener::{
     Boundary, Quadrature, SeriesBranch, Wiener4, Wiener4Params, Wiener5, Wiener5Params, Wiener7,
     Wiener7Params, WienerObservation, WienerObservations, WienerOptions,
 };
+use alkat_distributions::wiener::{WienerModel, WienerTrial, WienerTrials};
 use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
 use pprof::criterion::{Output, PProfProfiler};
 
@@ -414,10 +415,72 @@ fn bench_reused_buckets(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_cumulative(c: &mut Criterion) {
+    let options = WienerOptions::new(1e-8);
+    let p5 = Wiener5Params::from_array([1.35, 0.23, 0.43, 0.65, 0.45]);
+    let p7 = Wiener7Params::from_array([1.35, 0.23, 0.43, 0.65, 0.45, 0.17, 0.22]);
+    let mut group = c.benchmark_group("wiener_cumulative");
+    for (name, rt) in [("deadline_in_width", 0.41), ("ordinary", 0.78)] {
+        let obs = WienerObservation {
+            rt,
+            boundary: Boundary::Upper,
+        };
+        group.bench_function(BenchmarkId::new("wiener5_fused_cdf", name), |b| {
+            b.iter(|| {
+                Wiener5
+                    .try_fused_cdf(black_box(&obs), black_box(&p5), options)
+                    .unwrap()
+            });
+        });
+        group.bench_function(BenchmarkId::new("wiener7_log_survival", name), |b| {
+            b.iter(|| {
+                Wiener7
+                    .try_log_survival(black_box(&obs), black_box(&p7), options)
+                    .unwrap()
+            });
+        });
+        group.bench_function(BenchmarkId::new("wiener7_fused_survival", name), |b| {
+            b.iter(|| {
+                Wiener7
+                    .try_fused_survival(black_box(&obs), black_box(&p7), options)
+                    .unwrap()
+            });
+        });
+    }
+    group.bench_function("wiener7_fused_interval/narrow", |b| {
+        b.iter(|| {
+            Wiener7
+                .try_fused_interval(0.45, 0.50, Boundary::Upper, black_box(&p7), options)
+                .unwrap()
+        });
+    });
+    let timeout = WienerTrial::RightCensored {
+        deadline: 0.78,
+        boundary: None,
+    };
+    for n in [1, 128] {
+        let trials = WienerTrials::new(vec![timeout; n])
+            .unwrap()
+            .with_options(options)
+            .unwrap();
+        let model = WienerModel::new(Wiener7, trials);
+        let params = p7.to_array();
+        group.bench_function(BenchmarkId::new("wiener7_repeated_deadline", n), |b| {
+            let mut score = [0.; 7];
+            b.iter(|| {
+                model
+                    .logp_grad(black_box(&params), black_box(&mut score))
+                    .unwrap()
+            });
+        });
+    }
+    group.finish();
+}
+
 criterion_group! {
     name = wiener_benches;
     config = benchmark_support::criterion().with_profiler(PProfProfiler::new(100, Output::Flamegraph(None)));
-    targets = bench_single_observation, bench_wiener4_batch, bench_wiener5_batch, bench_wiener7_batch, bench_branch_counts, bench_series, bench_reused_buckets, bench_sampling,
+    targets = bench_single_observation, bench_wiener4_batch, bench_wiener5_batch, bench_wiener7_batch, bench_branch_counts, bench_series, bench_reused_buckets, bench_sampling, bench_cumulative,
 }
 
 #[path = "../../benches/support.rs"]

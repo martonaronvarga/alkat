@@ -151,3 +151,7 @@ pub use model::{WienerBatchModel, WienerModel, WienerModelError};
 
 #[cfg(test)]
 mod tests;
+
+mod cumulative;
+mod trials;
+pub use trials::{WienerTrial, WienerTrialModelError, WienerTrials};

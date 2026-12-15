@@ -193,3 +193,62 @@ fn hierarchical_wiener_fit_matches_analytic_posterior_and_predicts_joint_events(
     }
     Ok(())
 }
+
+#[test]
+fn fits_drift_with_exact_responses_and_deadline_timeouts() -> Result<(), Box<dyn std::error::Error>>
+{
+    use alkat::{
+        model::{AnalyticModel, ConstrainedModel, TransformedTarget},
+        optimize::{
+            LbfgsOptions, ObjectiveDescription, ObjectiveKind, OptimizationTermination, maximize,
+        },
+        transform::{ParameterLayout, Transform},
+        wiener::{WienerModel, WienerTrial, WienerTrials},
+    };
+
+    let mut rng = SmallRng::seed_from_u64(90751);
+    // At a centered start, the choice and decision time are independent
+    // conditional on drift. Symmetric pairs cancel the linear drift tilts.
+    let generating = Wiener4Params::with_params(1.2, 0.15, 0.5, 0.)?;
+    let mut trials = Vec::new();
+    let mut exact_pairs = 0;
+    for _ in 0..24 {
+        let drawn = Wiener4.sample(&generating, &mut rng)?;
+        if drawn.rt <= 0.35 {
+            exact_pairs += 1;
+            for boundary in [Boundary::Upper, Boundary::Lower] {
+                trials.push(WienerTrial::Exact(WienerObservation { boundary, ..drawn }));
+            }
+        } else {
+            trials.push(WienerTrial::RightCensored {
+                deadline: 0.35,
+                boundary: None,
+            });
+        }
+    }
+    assert!(exact_pairs > 0 && exact_pairs < 24);
+    let events = WienerModel::new(Wiener4, WienerTrials::new(trials)?);
+    let drift_only = AnalyticModel::new(1, |q: &[f64], g: &mut [f64]| {
+        let mut score = [0.; 4];
+        let value = events.logp_grad(&[1.2, 0.15, 0.5, q[0]], &mut score)?;
+        g[0] = score[3];
+        Ok::<_, alkat::wiener::WienerTrialModelError>(value)
+    });
+    let target =
+        TransformedTarget::new(drift_only, ParameterLayout::new([Transform::identity(1)?])?)?;
+    let fit = maximize(
+        &target,
+        &[0.5],
+        ObjectiveDescription {
+            kind: ObjectiveKind::Likelihood,
+            measure: "original drift coordinate".into(),
+            model: "Wiener4 with fixed separation, start and nondecision time".into(),
+            data: "symmetric exact pairs and deadline timeouts".into(),
+            source: "downstream Wiener conformance".into(),
+        },
+        LbfgsOptions::new(40, 100)?.with_score_tolerance(1e-8)?,
+    )?;
+    assert_eq!(fit.termination, OptimizationTermination::ScoreTolerance);
+    assert!(fit.candidate.unwrap().position[0].abs() < 1e-8);
+    Ok(())
+}

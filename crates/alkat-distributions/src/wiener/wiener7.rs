@@ -17,6 +17,31 @@ mod integrals;
 mod reduced;
 mod scaled;
 
+/// Share the checked integrated images with Wiener5 cumulative queries.
+/// If cancellation or truncation prevents admission, the caller retains
+/// direct decision-time quadrature.
+pub(super) fn integrated_drift(
+    obs: WienerObservation,
+    p: &Wiener5Params,
+    options: WienerOptions,
+    scores: bool,
+) -> Option<(f64, [f64; 5])> {
+    let params = Wiener7Params {
+        base: *p,
+        s_beta: 0.,
+        s_tau: 0.,
+    };
+    let core = Wiener7.core(&obs, &params, options.precision).ok()?;
+    let t = obs.rt - p.base.tau;
+    let eps = options.series_precision().min(0.5 * options.precision);
+    let result = if scores {
+        drift_cdf::evaluate(t, &core, obs.boundary, eps)?
+    } else {
+        drift_cdf::evaluate_density(t, &core, obs.boundary, eps)?
+    };
+    Some((result.log_prob, result.scores))
+}
+
 #[cold]
 #[inline(never)]
 fn fail_eval_7() -> Wiener7Eval {

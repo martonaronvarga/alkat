@@ -2808,6 +2808,14 @@ pub fn alkat_distributions::prelude::Wiener5::try_log_prob(&self, obs: &alkat_di
 impl alkat_distributions::prelude::Wiener5
 pub fn alkat_distributions::prelude::Wiener5::sample<R: rand_core::Rng + ?core::marker::Sized>(&self, params: &alkat_distributions::prelude::Wiener5Params, rng: &mut R) -> alkat_distributions::wiener::Result<alkat_distributions::prelude::WienerObservation>
 impl alkat_distributions::prelude::Wiener5
+pub fn alkat_distributions::prelude::Wiener5::try_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener5::try_fused_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>
+pub fn alkat_distributions::prelude::Wiener5::try_fused_interval(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>
+pub fn alkat_distributions::prelude::Wiener5::try_fused_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>
+pub fn alkat_distributions::prelude::Wiener5::try_log_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener5::try_log_interval_prob(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener5::try_log_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+impl alkat_distributions::prelude::Wiener5
 pub fn alkat_distributions::prelude::Wiener5::try_fused_with_truncation(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, tolerance: f64) -> alkat_distributions::wiener::Result<(alkat_distributions::wiener::Wiener5Eval, alkat_distributions::wiener::WienerTruncationError<5>)>
 pub struct alkat_distributions::prelude::Wiener5Law
 impl alkat_distributions::prelude::Wiener5Law
@@ -2878,6 +2886,14 @@ impl alkat_distributions::prelude::Wiener7
 pub fn alkat_distributions::prelude::Wiener7::gauss_legendre_01(n: usize) -> (alloc::vec::Vec<f64>, alloc::vec::Vec<f64>)
 impl alkat_distributions::prelude::Wiener7
 pub fn alkat_distributions::prelude::Wiener7::sample<R: rand_core::Rng + ?core::marker::Sized>(&self, params: &alkat_distributions::prelude::Wiener7Params, rng: &mut R) -> alkat_distributions::wiener::Result<alkat_distributions::prelude::WienerObservation>
+impl alkat_distributions::prelude::Wiener7
+pub fn alkat_distributions::prelude::Wiener7::try_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener7::try_fused_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>
+pub fn alkat_distributions::prelude::Wiener7::try_fused_interval(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>
+pub fn alkat_distributions::prelude::Wiener7::try_fused_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>
+pub fn alkat_distributions::prelude::Wiener7::try_log_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener7::try_log_interval_prob(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener7::try_log_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
 impl alkat_distributions::prelude::Wiener7
 pub fn alkat_distributions::prelude::Wiener7::try_fused_with_error_estimate(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<(alkat_distributions::wiener::Wiener7Eval, alkat_distributions::wiener::Wiener7ErrorEstimate)>
 pub struct alkat_distributions::prelude::Wiener7Law
@@ -2987,6 +3003,11 @@ impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::Wiene
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
+impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>
+pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
@@ -2995,6 +3016,11 @@ impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::Wiene
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
+impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>
+pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
@@ -3003,6 +3029,11 @@ impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::Wiene
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
+impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>
+pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
@@ -4596,6 +4627,34 @@ pub fn alkat_distributions::wiener::WienerPrimitiveError::fmt(&self, f: &mut cor
 impl core::fmt::Display for alkat_distributions::wiener::WienerPrimitiveError
 pub fn alkat_distributions::wiener::WienerPrimitiveError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_distributions::wiener::WienerPrimitiveError
+pub enum alkat_distributions::wiener::WienerTrial
+pub alkat_distributions::wiener::WienerTrial::Exact(alkat_distributions::prelude::WienerObservation)
+pub alkat_distributions::wiener::WienerTrial::Interval
+pub alkat_distributions::wiener::WienerTrial::Interval::boundary: core::option::Option<alkat_distributions::prelude::Boundary>
+pub alkat_distributions::wiener::WienerTrial::Interval::lower_rt: f64
+pub alkat_distributions::wiener::WienerTrial::Interval::upper_rt: f64
+pub alkat_distributions::wiener::WienerTrial::RightCensored
+pub alkat_distributions::wiener::WienerTrial::RightCensored::boundary: core::option::Option<alkat_distributions::prelude::Boundary>
+pub alkat_distributions::wiener::WienerTrial::RightCensored::deadline: f64
+impl core::clone::Clone for alkat_distributions::wiener::WienerTrial
+pub fn alkat_distributions::wiener::WienerTrial::clone(&self) -> alkat_distributions::wiener::WienerTrial
+impl core::fmt::Debug for alkat_distributions::wiener::WienerTrial
+pub fn alkat_distributions::wiener::WienerTrial::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::wiener::WienerTrial
+pub enum alkat_distributions::wiener::WienerTrialModelError
+pub alkat_distributions::wiener::WienerTrialModelError::Dimension
+pub alkat_distributions::wiener::WienerTrialModelError::NonFinite
+pub alkat_distributions::wiener::WienerTrialModelError::Parameters(alkat_distributions::wiener::ProbError)
+pub alkat_distributions::wiener::WienerTrialModelError::Trial
+pub alkat_distributions::wiener::WienerTrialModelError::Trial::index: usize
+pub alkat_distributions::wiener::WienerTrialModelError::Trial::source: alkat_distributions::wiener::ProbError
+pub alkat_distributions::wiener::WienerTrialModelError::Window(alkat_distributions::wiener::ProbError)
+impl core::error::Error for alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::wiener::WienerTrialModelError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::wiener::WienerTrialModelError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::wiener::WienerTrialModelError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct alkat_distributions::wiener::Wiener4
 impl alkat_distributions::prelude::Wiener4
 pub fn alkat_distributions::prelude::Wiener4::branch_counts(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener4Params, eps: f64) -> core::option::Option<alkat_distributions::wiener::WienerBranchCounts>
@@ -4719,6 +4778,14 @@ pub fn alkat_distributions::prelude::Wiener5::try_log_prob(&self, obs: &alkat_di
 impl alkat_distributions::prelude::Wiener5
 pub fn alkat_distributions::prelude::Wiener5::sample<R: rand_core::Rng + ?core::marker::Sized>(&self, params: &alkat_distributions::prelude::Wiener5Params, rng: &mut R) -> alkat_distributions::wiener::Result<alkat_distributions::prelude::WienerObservation>
 impl alkat_distributions::prelude::Wiener5
+pub fn alkat_distributions::prelude::Wiener5::try_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener5::try_fused_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>
+pub fn alkat_distributions::prelude::Wiener5::try_fused_interval(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>
+pub fn alkat_distributions::prelude::Wiener5::try_fused_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener5Eval>
+pub fn alkat_distributions::prelude::Wiener5::try_log_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener5::try_log_interval_prob(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener5::try_log_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+impl alkat_distributions::prelude::Wiener5
 pub fn alkat_distributions::prelude::Wiener5::try_fused_with_truncation(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener5Params, tolerance: f64) -> alkat_distributions::wiener::Result<(alkat_distributions::wiener::Wiener5Eval, alkat_distributions::wiener::WienerTruncationError<5>)>
 pub struct alkat_distributions::wiener::Wiener5Eval
 pub alkat_distributions::wiener::Wiener5Eval::grad: alkat_distributions::wiener::Wiener5Grad
@@ -4821,6 +4888,14 @@ impl alkat_distributions::prelude::Wiener7
 pub fn alkat_distributions::prelude::Wiener7::gauss_legendre_01(n: usize) -> (alloc::vec::Vec<f64>, alloc::vec::Vec<f64>)
 impl alkat_distributions::prelude::Wiener7
 pub fn alkat_distributions::prelude::Wiener7::sample<R: rand_core::Rng + ?core::marker::Sized>(&self, params: &alkat_distributions::prelude::Wiener7Params, rng: &mut R) -> alkat_distributions::wiener::Result<alkat_distributions::prelude::WienerObservation>
+impl alkat_distributions::prelude::Wiener7
+pub fn alkat_distributions::prelude::Wiener7::try_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener7::try_fused_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>
+pub fn alkat_distributions::prelude::Wiener7::try_fused_interval(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>
+pub fn alkat_distributions::prelude::Wiener7::try_fused_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<alkat_distributions::wiener::Wiener7Eval>
+pub fn alkat_distributions::prelude::Wiener7::try_log_cdf(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener7::try_log_interval_prob(&self, lower_rt: f64, upper_rt: f64, boundary: alkat_distributions::prelude::Boundary, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
+pub fn alkat_distributions::prelude::Wiener7::try_log_survival(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<f64>
 impl alkat_distributions::prelude::Wiener7
 pub fn alkat_distributions::prelude::Wiener7::try_fused_with_error_estimate(&self, obs: &alkat_distributions::prelude::WienerObservation, params: &alkat_distributions::prelude::Wiener7Params, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<(alkat_distributions::wiener::Wiener7Eval, alkat_distributions::wiener::Wiener7ErrorEstimate)>
 pub struct alkat_distributions::wiener::Wiener7ErrorEstimate
@@ -5014,6 +5089,11 @@ impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::Wiene
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
+impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>
+pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
@@ -5022,6 +5102,11 @@ impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::Wiene
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
+impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>
+pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
@@ -5030,6 +5115,11 @@ impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::Wiene
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
+impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>
+pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::is_numerical_error(&self, error: &Self::Error) -> bool
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::logp_grad(&self, parameters: &[f64], gradient: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
@@ -5094,6 +5184,13 @@ pub fn alkat_distributions::wiener::WienerPrimitive::new(observation: alkat_dist
 impl alkat_core::model::primitive::OpaquePrimitive<4> for alkat_distributions::wiener::WienerPrimitive
 pub type alkat_distributions::wiener::WienerPrimitive::Error = alkat_distributions::wiener::WienerPrimitiveError
 pub fn alkat_distributions::wiener::WienerPrimitive::value_gradient(&self, input: &[f64; 4]) -> core::result::Result<(f64, [f64; 4]), Self::Error>
+pub struct alkat_distributions::wiener::WienerTrials
+impl alkat_distributions::wiener::WienerTrials
+pub fn alkat_distributions::wiener::WienerTrials::new(trials: alloc::vec::Vec<alkat_distributions::wiener::WienerTrial>) -> alkat_distributions::wiener::Result<Self>
+pub fn alkat_distributions::wiener::WienerTrials::with_options(self, options: alkat_distributions::prelude::WienerOptions) -> alkat_distributions::wiener::Result<Self>
+pub fn alkat_distributions::wiener::WienerTrials::with_rt_window(self, lower_rt: f64, upper_rt: f64) -> alkat_distributions::wiener::Result<Self>
+impl core::fmt::Debug for alkat_distributions::wiener::WienerTrials
+pub fn alkat_distributions::wiener::WienerTrials::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct alkat_distributions::wiener::WienerTruncationError<const N: usize>
 pub alkat_distributions::wiener::WienerTruncationError::branch: alkat_distributions::wiener::SeriesBranch
 pub alkat_distributions::wiener::WienerTruncationError::log_prob: f64
