@@ -13,9 +13,12 @@ if [[ "$initial" == true ]]; then
   exit
 fi
 command -v cargo-semver-checks >/dev/null
-for package in alkat-core alkat-math alkat-mcmc alkat-runtime; do
+for package in alkat alkat-core alkat-math alkat-mcmc alkat-runtime; do
   # Explicit selection is essential: cargo-semver-checks skips publish=false
   # packages by default and otherwise exits successfully without checking them.
   cargo semver-checks check-release --manifest-path "crates/$package/Cargo.toml" --package "$package" \
     --baseline-root "$baseline/crates/$package" --default-features
 done
+# The qualification workflow imports the facade with both optional features.
+cargo semver-checks check-release --manifest-path crates/alkat/Cargo.toml --package alkat \
+  --baseline-root "$baseline/crates/alkat" --default-features --features distributions,analysis

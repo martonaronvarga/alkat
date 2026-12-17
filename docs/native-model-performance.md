@@ -3110,6 +3110,10 @@ was explicit for this cohort.
 
 ### Exact automatic-selection build
 
+[Recompute the Gaussian comparisons](reproduction.md#historical-measurements)
+from the per-pair setup and steady estimates. The same package covers the
+grouped case below and the nine complete covariance fits.
+
 ELTE job 2784648 reran the same seven-pair protocol on cn18-40 with
 the new automatic target constructor. It completed in 7m52s with all
 28 cells and 238 estimates. All hashes and 30 route witnesses passed.
@@ -3188,8 +3192,9 @@ speed ratio describes the admitted fixed points of this fixture. Frequent
 pointwise fallback can reduce the gain. This cohort measured value and
 gradient evaluation and setup, with no sampling-time or other-shape
 qualification. Job 2784649 failed before timing due to shell syntax.
-The sealed sources, per-pair results and exact commands are recorded
-in `.agent/l63-execution/`.
+The [paired measurements](../tools/native-benchmark/gaussian-pairs.csv)
+preserve all seven comparisons. The [reproduction guide](reproduction.md)
+separates reanalysis from timing a new build.
 
 ## Native batched Cholesky likelihood
 
@@ -3304,8 +3309,9 @@ At 128 rows, each of three seeds completed four chains with 1,000 warmup and
 1,000 retained draws per chain for all three fit arms. All nine runs reported
 success and zero retained divergences. The 84 authored-versus-reuse or direct
 scientific quantity comparisons had a maximum difference of 2.42 combined
-MCSE units. Median complete process times were 1.065 s authored, 0.365 s
-reuse-aware and 0.233 s direct. These are synthetic-fixture paired runs with
+MCSE units. Median times reported by the benchmark were 1.065 s authored, 0.365 s
+reuse-aware and 0.233 s direct. The [fit summaries](../tools/native-benchmark/covariance-fits.json)
+retain the per-seed estimates and diagnostics. These are synthetic-fixture paired runs with
 in-memory output and diagnostic calculation. Likelihood and MAP
 conformance exercises the authored objective separately and compares
 L-BFGS termination, evaluation counts and fitted values with the original

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+import tomllib
 import unittest
 
 from initial import FIRST_ALKAT_VERSION, validate
@@ -18,13 +19,17 @@ class InitialReleaseTests(unittest.TestCase):
         self.baseline = Path(self.temporary.name) / "baseline"
         (self.root / "crates").mkdir(parents=True)
         manifest = (ROOT / "crates/Cargo.toml").read_text()
-        (self.root / "crates/Cargo.toml").write_text(manifest)
+        development = tomllib.loads(manifest)["workspace"]["package"]["version"]
+        (self.root / "crates/Cargo.toml").write_text(
+            manifest.replace(f'version = "{development}"', f'version = "{FIRST_ALKAT_VERSION}"', 1))
         shutil.copytree(ROOT / "tools/ci/public-api", self.root / "tools/ci/public-api")
         shutil.copyfile(ROOT / "tools/ci/api-review.json", self.root / "tools/ci/api-review.json")
         snapshots = self.baseline / "tools/ci/public-api"
         snapshots.mkdir(parents=True)
         review = json.loads((self.root / "tools/ci/api-review.json").read_text())
         for name, entry in review["packages"].items():
+            if name == "alkat-runtime+faer":
+                continue  # The independent baseline predates this split.
             after = set((self.root / "tools/ci/public-api" / f"{name}.txt").read_text().splitlines())
             before = (after - set(entry["added_lines"])) | set(entry["removed_lines"])
             original_name = "alea" + name.removeprefix("alkat")
@@ -49,11 +54,19 @@ class InitialReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not the reviewed"):
             validate(self.root, self.baseline)
 
-    def test_initial_exception_cannot_apply_to_subsequent_versions(self):
-        p = self.root / "crates/Cargo.toml"
-        p.write_text(p.read_text().replace(f'version = "{FIRST_ALKAT_VERSION}"', 'version = "1.0.0"', 1))
-        with self.assertRaisesRegex(ValueError, rf"only for Alkat {FIRST_ALKAT_VERSION}"):
+    def test_changed_facade_baseline_is_rejected(self):
+        (self.baseline / "tools/ci/public-api/alea+distributions.txt").write_text("")
+        with self.assertRaisesRegex(ValueError, "not the reviewed"):
             validate(self.root, self.baseline)
+
+    def test_initial_exception_is_exclusive_to_the_first_alkat_publication(self):
+        p = self.root / "crates/Cargo.toml"
+        manifest = p.read_text()
+        for version in ("0.1.1", "0.2.1", "1.0.0"):
+            with self.subTest(version=version):
+                p.write_text(manifest.replace(f'version = "{FIRST_ALKAT_VERSION}"', f'version = "{version}"', 1))
+                with self.assertRaisesRegex(ValueError, rf"only for Alkat {FIRST_ALKAT_VERSION}"):
+                    validate(self.root, self.baseline)
 
 
 if __name__ == "__main__":

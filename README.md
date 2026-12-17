@@ -21,12 +21,14 @@ an application that needs its estimates in-process. The current public
 interface is a Rust library. If you already have a log density and gradient,
 you can use the inference tools directly without rewriting your model.
 
-[Installation](#installation) · [First fit](#fit-your-first-model) · [User guide](docs/README.md)
+[Installation](#installation) · [First fit](#fit-your-first-model) · [User guide](docs/README.md) · [Roadmap](docs/development.md) · [Reproduce a fit](docs/reproduction.md)
 
 > **Experimental.** The native CPU path supports stable Rust 1.95 or later.
 > APIs on `main` may change. There’s no general GPU backend, and compiler-based
 > automatic differentiation is opt-in and limited to supported models.
-> See [supported builds and features](docs/releases.md).
+> The [compatibility policy](docs/releases.md#versions-and-compatibility) starts
+> with the planned signed Alkat 0.2.0 source release. No supported Alkat release
+> has been published yet.
 
 ## Installation
 

@@ -40,7 +40,10 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(verify_archive(one), 2)
 
     def test_local_notes_datasets_and_history_never_ship(self):
-        excluded = ["AGENTS.md", "design.md", "roadmap.md", "models.md", "SECURITY.md",
+        excluded = ["AGENTS.md", "design.md", "roadmap.md", "roadmap-history.md", "roadmap-cards.md",
+                    "models.md", "SECURITY.md",
+                    "papers/README.md", "docs/research_program.md", "docs/compiler-architecture-review.md",
+                    "tools/native-benchmark/unreviewed.csv", "tools/native-benchmark/fit.json",
                     "research/calculation.rs", "archive/old.rs", "data/observations.csv",
                     "docs/benchmarks/report.json", "docs/settled-plan.md",
                     "tools/stan-reference/probe.cpp", "tools/release/observe.py",
@@ -61,6 +64,9 @@ class SourceTests(unittest.TestCase):
     def test_verification_source_and_locks_ship_without_generated_artifacts(self):
         included = ['.github/logo.svg',
                     'docs/native-model-performance.md','docs/kernel-optimization.md',
+                    'docs/development.md','docs/reproduction.md', 'tools/release/reproduce.py',
+                    'tools/native-benchmark/gaussian-pairs.csv','tools/native-benchmark/covariance-fits.json',
+                    'tools/native-benchmark/scripts/gaussian_evidence.py',
                     'docs/lpa-optimization.md','tools/lpa-gpu/README.md',
                     'tools/lpa-gpu/lpa_diagonal.fut','tools/lpa-gpu/build.sh',
                     'tools/bench-features.sh',

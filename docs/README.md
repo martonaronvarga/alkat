@@ -32,6 +32,8 @@ fits a normal mean to four observations and explains each part of the program.
 | Understand native-model performance and its validation | [Native-kernel case study](native-model-performance.md) |
 | Review kernel optimizations and their numerical contracts | [Kernel optimization](kernel-optimization.md) |
 | Fit weighted Gaussian profiles with missing indicators | [Native LPA](lpa-optimization.md) |
+| Reproduce the Gaussian hierarchy and benchmark comparisons | [Reproduction guide](reproduction.md) |
+| Check release scope and implementation priorities | [Development roadmap](development.md) |
 
 ## How the pieces fit together
 

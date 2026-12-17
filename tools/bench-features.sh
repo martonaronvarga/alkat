@@ -5,7 +5,7 @@ set -euo pipefail
 # timings; separate target directories prevent feature rebuilds between runs.
 # A single tee writer owns each shared-filesystem log; pipefail retains failures.
 manifest=crates/Cargo.toml
-output=target/criterion_features
+output=
 no_run=false
 smoke=false
 threads=1
@@ -62,7 +62,17 @@ fi
 targets=("${benches[@]}")
 if [[ $command_kind == test ]]; then targets=("${tests[@]}"); fi
 ((${#targets[@]})) || targets=(--benches)
-mkdir -p "$output"
+if [[ -z $output ]]; then
+  mkdir -p results/criterion_features
+  output=$(mktemp -d results/criterion_features/run.XXXXXXXX)
+  printf 'Results in %s\n' "$output"
+else
+  mkdir -p "$output"
+fi
+cache=${ALKAT_BUILD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/alkat}
+mkdir -p "$cache"
+build_root=$(mktemp -d "$cache/features.XXXXXXXX")
+export CARGO_INCREMENTAL=0
 output=$(cd "$output" && pwd)
 export OPENBLAS_NUM_THREADS=$threads OMP_NUM_THREADS=$threads MKL_NUM_THREADS=$threads
 export RAYON_NUM_THREADS=$threads STAN_NUM_THREADS=$threads ALKAT_BENCH_THREADS=$threads
@@ -79,12 +89,12 @@ for i in "${!feature_sets[@]}"; do
   if command -v lscpu >/dev/null; then lscpu >> "$cell/environment.txt"; fi
   extra=()
   [[ -z $features ]] || extra=(--features "$features")
-  target_dir="$cell/build"
+  target_dir="$build_root/cell-$i"
   # Correctness-only cells may reuse Cargo's normal feature-keyed cache. Timed
   # benchmarks retain isolated builds, so no rebuild enters a measurement phase.
   if [[ $command_kind == test && -n ${CARGO_TARGET_DIR:-} ]]; then target_dir=$CARGO_TARGET_DIR; fi
   printf '%s\n' "$target_dir" > "$cell/build-target.txt"
-  if CARGO_TARGET_DIR="$target_dir" cargo "${cargo_mode[@]}" --manifest-path "$manifest" --locked \
+  if CARGO_TARGET_DIR="$target_dir" CARGO_BUILD_BUILD_DIR="$target_dir" cargo "${cargo_mode[@]}" --manifest-path "$manifest" --locked \
        "${packages[@]}" "${targets[@]}" --no-default-features "${extra[@]}" --no-run \
        2>&1 | tee "$cell/build.log" > /dev/null; then
     succeeded+=("$i")
@@ -105,7 +115,7 @@ for i in "${succeeded[@]}"; do
     if [[ $command_kind == test ]]; then args+=(--show-output); else args+=(--test); fi
   fi
   target_dir=$(cat "$cell/build-target.txt")
-  if ! CARGO_TARGET_DIR="$target_dir" CRITERION_HOME="$cell/criterion" \
+  if ! CARGO_TARGET_DIR="$target_dir" CARGO_BUILD_BUILD_DIR="$target_dir" CRITERION_HOME="$cell/criterion" \
        "${run_prefix[@]}" cargo "${cargo_mode[@]}" --manifest-path "$manifest" --locked "${packages[@]}" "${targets[@]}" \
        --no-default-features "${extra[@]}" -- "${args[@]}" 2>&1 | tee "$cell/run.log" > /dev/null; then
     touch "$cell/RUN_FAILED"

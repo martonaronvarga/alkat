@@ -33,7 +33,7 @@ DOCS = {
     "wiener.md", "wiener-numerics.md", "troubleshooting.md", "releases.md",
     "enzyme-native-models.md", "metric-contract.md",
     "native-model-performance.md", "kernel-optimization.md", "tensor-ir.md",
-    "lpa-optimization.md",
+    "lpa-optimization.md", "development.md", "reproduction.md",
 }
 TOOLS = {"ci", "release", "documentation", "downstream-conformance", "compile-fail", "enzyme-conformance"}
 VERIFICATION_TOOLS = {"native-benchmark", "wiener-validation", "wiener-modeling"}
@@ -62,6 +62,9 @@ def allowed_source_path(relative: PurePosixPath) -> bool:
             # Ship sources and instructions, never locally generated binaries or timing data.
             return len(parts) == 3 and relative.suffix in {".fut", ".md", ".py", ".sh"}
         if parts[1] in VERIFICATION_TOOLS:
+            if str(relative) in {"tools/native-benchmark/gaussian-pairs.csv",
+                                 "tools/native-benchmark/covariance-fits.json"}:
+                return True  # Reviewed aggregate measurements for the public case study.
             # Do not admit arbitrary generated outputs or extensionless Stan binaries.
             tail = parts[2:]
             return ((len(tail) == 1 and tail[0] in {

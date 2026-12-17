@@ -6,15 +6,32 @@ components and are not the application-facing dependency interface.
 
 ## Versions and compatibility
 
-Within the 0.1.x series, public Rust items, feature names, documented trait laws,
-and the minimum supported Rust version remain compatible. A breaking API change
-requires an incompatible release and migration instructions. After 1.0, breaking
-API changes require a major version.
+**No Alkat compatibility series has started.** The first supported revision
+will be the commit identified by the signed `v0.2.0` tag **when its matching
+signed source distribution is published**. The release notes must give the
+full commit ID, archive SHA-256 and verification instructions. Until then,
+pin a Git revision and keep the lockfile. A development build, CI artifact
+or tag alone does not establish support.
 
-This promise includes APIs described as experimental. Their numerical assumptions
-and limits still apply, but the label is not an exception to source compatibility.
-A correction to numerical behavior can change calculated values without changing
-an API. Such corrections are described in the release notes.
+| Source | Compatibility status |
+|---|---|
+| `v0.1.0` at `6dc7b6c94fa5fa22b03eb9586d9b9390e83226e1` | Historical Alea source. It predates the Alkat crate name. |
+| Workspace `0.1.1` and snapshots of `main` | Unpublished development builds. Breaking changes undergo API review. |
+| Planned `v0.2.0` | First publication establishes the baseline for Alkat 0.2.x. |
+
+From that publication, 0.2.x preserves the public Rust items exposed through
+`alkat`, Cargo feature names, documented trait laws and minimum Rust version.
+This includes experimental interfaces. A breaking change requires an
+incompatible version and migration instructions. After 1.0 it requires a major
+version. Numerical corrections can change results and will be described in the
+release notes. The [scientific scope](development.md#the-02-release) is
+narrower than the source compatibility commitment.
+
+The first candidate checks the actual pre-rename API snapshots against the
+[reviewed development changes](../tools/ci/api-review.json). There is no
+previous Alkat release for a semantic version comparison. Subsequent
+candidates must compare against an independently retained published baseline,
+including the facade with the workflow features enabled.
 
 The current compatible series and its predecessor receive correctness and
 security fixes for at least 12 months after the successor's publication.
@@ -27,53 +44,15 @@ For other bugs, use the [issue tracker](https://github.com/martonaronvarga/alkat
 Include the source version, platform, compiler, features, and a reproducer without
 private data.
 
-## Unreleased modeling ergonomics
+## Migrating development projects
 
-Native regression descriptors now expose immutable CPU execution plans and an
-explicit scalar diagnostic mode. Existing modeling helpers keep automatic Pulp
-dispatch and the same fused compensated kernels. Data rebinding preserves the
-requested policy and refreshes packing decisions. These are reviewed development
-API additions, not a new precision policy, cost-based scheduler, observation
-threading backend or speed claim. See [native CPU plans](modeling.md#inspect-or-diagnose-native-cpu-execution).
-
-Automatic native regression dispatch additionally bypasses SIMD when neither an
-observation tile nor a coefficient packet fits. The decision is inspectable and
-leaves wider-than-tile normal fallbacks unchanged. It uses the same kernels and
-preserves tested value/score bits and errors; it is not a learned timing cutoff.
-
-Native normal and normal-regression factors now retain typed semantic descriptors
-alongside the unchanged analytic execution tape. Graph inspection, explicit
-source-capability reports, custom `Primitive` registration and scoped Rust model
-composition are additive development interfaces. Scoped vector defaults qualify
-their dimension/block labels; explicitly supplied annotations are unchanged.
-Existing unscoped declarations, probability formulas, Jacobian boundaries and
-opaque-callback source limitations are preserved. Descriptor registration adds cold storage
-and construction work; it is not a speed claim or a general graph compiler.
-
-The next development increment adds fixed-shape f64 tensor/control-flow regions,
-immutable data bindings, consuming descriptor rebinding, and explicit conditional
-row/source rules for native Normal, Gaussian, Bernoulli-logit and Poisson-log
-regression. `AssemblyError::MissingPointwise` is a new enum variant; the added
-trait methods/types and this matching impact require pre-release compatibility
-review, not a waiver of the policy above. Topology and parameter charts cannot
-change during rebinding. Workspace-explicit source export and a defaulted
-`Primitive::source_workspace` hook additionally preserve typed mutable buffers
-through compiler AD. These additions receive the same pre-release API review.
-The original tensor compiler failure and a scan third-derivative defect now have
-default executed regressions. Source emission is still not a promise that a
-compiler AD backend supports every region or that tensor statistical workloads
-are qualified. See [contracts and qualification](tensor-ir.md).
-
-The development interface adds `alkat::model!`, literal/handle scalar inputs, named
-native distribution helpers and named vector conveniences. The explicit builder
-uses one `Value` handle for scalar assembly and lexical tensor regions. Arithmetic
-and Normal/Bernoulli-logit
-constructor signatures are now generic over checked scalar inputs; code relying
-on implicit `.into()` inference may need to pass the handle directly or supply a
-type annotation. These signature changes require compatibility review before a
-release; this is not a waiver of the compatible-series policy above. No version
-or publication is implied by the development changes. See the
-[modeling guide](modeling.md#concise-syntax-ordinary-rust) for examples and limits.
+Update the old Alea package dependency and Rust imports to `alkat`. Use the
+[installation guide](installation.md) to select Cargo features. Build the
+model with one `Value` handle for scalar assembly and lexical tensor regions.
+If generic scalar arguments make `.into()` ambiguous, pass the handle
+directly or supply a type annotation. See the [modeling
+guide](modeling.md#concise-syntax-ordinary-rust) and [tensor
+contracts](tensor-ir.md) for the current interfaces.
 
 ## Rust and platforms
 
@@ -124,7 +103,10 @@ source, lock file, and run settings.
 
 Source distributions contain the libraries, user documentation, build inputs,
 licenses, and executable verification tools. Local datasets, experiment archives,
-agent instructions, and private working notes are excluded.
+agent instructions, and private working notes are excluded. The
+[reproduction package](reproduction.md) pairs the source with a complete fit
+and two failure controls. Two compact benchmark tables in the source support
+independent reanalysis of selected Gaussian results.
 
 Verification source includes the native Alkat/Stan benchmark, Wiener coverage and
 modeling tools, their Cargo locks, Stan model sources, and the two kernel case

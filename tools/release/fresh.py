@@ -41,7 +41,8 @@ def main():
         (project / "src/main.rs").write_bytes((source / "tools/release/examples" / example).read_bytes())
         env = dict(os.environ)
         # A fresh manifest/lock resolves independently; reuse only compiled objects.
-        env.setdefault("CARGO_TARGET_DIR", str(source / "target/fresh"))
+        env.setdefault("CARGO_TARGET_DIR", str(Path(env.get("ALKAT_BUILD_CACHE", source / "target")) / "fresh"))
+        env.update(CARGO_BUILD_BUILD_DIR=env["CARGO_TARGET_DIR"], CARGO_INCREMENTAL="0")
         offline = ["--offline"] if args.offline else []
         subprocess.run(["cargo", "generate-lockfile", *offline], cwd=project, env=env, check=True)
         # A workspace fetch need not contain the independently resolved graph,

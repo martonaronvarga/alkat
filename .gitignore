@@ -15,8 +15,7 @@ tools/stan-reference/stantest
 # Local agent handoffs and scratch; never part of a source release.
 /.agent/
 
-# Immutable benchmark payloads live in a separate verified evidence store.
-# Reports, manifests and the payload catalog remain in Git.
+# Historical benchmark payloads and private working records stay local.
 /docs/benchmarks/**/*.tar.gz
 /docs/benchmarks/**/*.tar.gz.part[0-9]*
 
@@ -24,6 +23,8 @@ tools/stan-reference/stantest
 /AGENTS.md
 /design.md
 /roadmap.md
+/roadmap-history.md
+/roadmap-cards.md
 /models.md
 /models
 /SECURITY.md
@@ -48,6 +49,8 @@ tools/stan-reference/stantest
 !/docs/lpa-optimization.md
 !/docs/tensor-ir.md
 !/docs/releases.md
+!/docs/development.md
+!/docs/reproduction.md
 !/docs/sampling.md
 !/docs/sessions.md
 !/docs/tracing.md

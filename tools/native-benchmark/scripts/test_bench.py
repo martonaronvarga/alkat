@@ -27,13 +27,13 @@ class SummaryTests(unittest.TestCase):
         (executable/'cargo').write_text('#!'+sys.executable+'\n'+
             'import os,sys,json\n'
             'if sys.argv[1:]==["-V"]: print("fake cargo");sys.exit(0)\n'
-            'with open(os.environ["CALLS"],"a") as f: f.write(json.dumps(dict(args=sys.argv[1:],target=os.environ.get("CARGO_TARGET_DIR"),criterion=os.environ.get("CRITERION_HOME")))+"\\n")\n'
+            'with open(os.environ["CALLS"],"a") as f: f.write(json.dumps(dict(args=sys.argv[1:],target=os.environ.get("CARGO_TARGET_DIR"),build=os.environ.get("CARGO_BUILD_BUILD_DIR"),incremental=os.environ.get("CARGO_INCREMENTAL"),criterion=os.environ.get("CRITERION_HOME")))+"\\n")\n'
             'sys.exit(1 if "bad" in sys.argv else 0)\n')
         (executable/'cargo').chmod(0o755)
         (executable/'rustc').write_text('#!'+sys.executable+'\nprint("fake rustc")\n')
         (executable/'rustc').chmod(0o755)
         env={k:v for k,v in os.environ.items() if not k.startswith('SLURM')}
-        env.update(PATH=str(executable)+os.pathsep+env.get('PATH',''), CALLS=str(root/'calls'), **overrides)
+        env.update(ALKAT_BUILD_CACHE=str(root/'cache'), PATH=str(executable)+os.pathsep+env.get('PATH',''), CALLS=str(root/'calls'), **overrides)
         script=Path(__file__).resolve().parents[2]/'bench-features.sh'
         result=subprocess.run(['bash',str(script),'--output',str(root/'out'),*arguments],env=env,capture_output=True,text=True)
         calls=[json.loads(l) for l in (root/'calls').read_text().splitlines()] if (root/'calls').exists() else []
@@ -50,7 +50,11 @@ class SummaryTests(unittest.TestCase):
             self.assertEqual(calls[0]['target'],calls[3]['target'])
             self.assertNotEqual(calls[0]['target'],calls[2]['target'])
             self.assertTrue((root/'out/cell-1/BUILD_FAILED').is_file())
-            self.assertIsNotNone(calls[3]['criterion'])
+            for call in calls:
+                self.assertEqual(call['incremental'], '0')
+                self.assertEqual(call['build'], call['target'])
+                self.assertTrue(Path(call['build']).is_relative_to(root/'cache'))
+            self.assertEqual(Path(calls[3]['criterion']), root/'out/cell-0/criterion')
 
     def test_cargo_feature_runner_refuses_local_timings_and_returns_build_failures(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       initial_release:
-        description: 'First publication only: verify the reviewed unpublished API break'
+        description: 'Alkat 0.2.0 only: verify the reviewed unpublished API break'
         type: boolean
         default: false
       baseline_ref:
@@ -96,6 +96,9 @@ jobs:
             python3 target/release-preparation/alkat/tools/release/source.py target/release-preparation/reproduced.tar.gz
             cmp target/release-preparation/alkat-source.tar.gz target/release-preparation/reproduced.tar.gz
             python3 target/release-preparation/alkat/tools/release/links.py target/release-preparation/alkat
+            python3 target/release-preparation/alkat/tools/release/reproduce.py target/gaussian-evidence
+            cmp target/release-preparation/alkat-source.tar.gz target/gaussian-evidence/alkat-source.tar.gz
+            python3 target/release-preparation/alkat/tools/release/reproduce.py --check target/gaussian-evidence
             python3 -m unittest discover -s target/release-preparation/alkat/tools/native-benchmark/scripts -p "test_*.py"
             cargo test --manifest-path target/release-preparation/alkat/tools/native-benchmark/Cargo.toml --locked
             cargo test --manifest-path target/release-preparation/alkat/tools/wiener-validation/Cargo.toml --locked
@@ -105,13 +108,24 @@ jobs:
             python3 tools/release/fresh.py target/release-preparation/alkat
             python3 tools/release/packages.py target/release-preparation/packages
           '
+      - name: Preserve the Gaussian workflow and any incomplete runs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gaussian-evidence-${{ github.sha }}
+          path: target/gaussian-evidence/
+          if-no-files-found: warn
       - name: Candidate semantic compatibility (no self-baseline)
         if: ${{ inputs.candidate || startsWith(github.ref, 'refs/tags/') }}
         env:
           ALKAT_BASELINE_REF: ${{ inputs.baseline_ref || vars.ALKAT_RELEASE_BASELINE_REF }}
-          ALKAT_INITIAL_RELEASE: ${{ inputs.initial_release || github.ref == 'refs/tags/v0.1.1' }}
+          ALKAT_INITIAL_RELEASE: ${{ inputs.initial_release || github.ref == 'refs/tags/v0.2.0' }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version=$(python3 -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("crates/Cargo.toml").read_text())["workspace"]["package"]["version"])')
+            [[ "$GITHUB_REF" == "refs/tags/v$version" ]] || { echo "Tag does not match Alkat $version" >&2; exit 1; }
+          fi
           if [[ "$ALKAT_INITIAL_RELEASE" == true && -z "$ALKAT_BASELINE_REF" ]]; then
             ALKAT_BASELINE_REF=$(python3 -c 'import json; print(json.load(open("tools/ci/api-review.json"))["base_revision"])')
           fi

@@ -3,6 +3,10 @@
 Alkat requires Rust 1.95 or later and Cargo. The default build compiles
 with stable Rust and does not require a C compiler, BLAS, Enzyme, or Nix.
 
+Alkat is in development. Pin a commit for reproducible work. The historical
+`v0.1.0` tag contains Alea. The [first supported Alkat source
+release](releases.md#versions-and-compatibility) is planned for `v0.2.0`.
+
 ## Add Alkat to a project
 
 Create an application:
