@@ -1,13 +1,18 @@
 //! Distribution-backed factors for typed model assembly.
 mod builder;
 mod cholesky_normal;
+mod gaussian_effect;
 mod normal;
 mod observations;
+mod wiener;
 #[doc(hidden)]
 pub use observations::AffineRows;
 pub use observations::{
     __observation_block, bernoulli_logit_region_observations, normal_observation_block,
     normal_region_observations, observations, poisson_log_region_observations,
+};
+pub use wiener::{
+    wiener4_trial, wiener4_trials, wiener5_trial, wiener5_trials, wiener7_trial, wiener7_trials,
 };
 pub mod gaussian_lpa;
 pub mod regression;
@@ -23,6 +28,7 @@ pub use builder::ModelBuilderExt;
 #[doc(hidden)]
 pub use cholesky_normal::CholeskyNormalMatch;
 pub use cholesky_normal::{CholeskyNormalBatch, CholeskyNormalBatchWorkspace};
+pub use gaussian_effect::{GaussianCoordinates, GaussianEffect};
 pub use normal::{NormalBatch, NormalBatchWorkspace, NormalFactor};
 #[doc(hidden)]
 pub use regression::normal_compression::PreparedReferenceNormal;

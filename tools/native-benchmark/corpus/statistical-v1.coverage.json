@@ -1,0 +1,122 @@
+{
+  "exclusions": {
+    "opaque": [
+      {
+        "family": "conditional",
+        "parameters": 1,
+        "round": 0,
+        "rows": 27,
+        "seed": 170611576935951705,
+        "variant": 0
+      }
+    ],
+    "rejected": [
+      {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "complete",
+        "rows": 513,
+        "seed": 1148195365727772368
+      }
+    ],
+    "unpriceable": [
+      {
+        "active": [
+          true,
+          false
+        ],
+        "family": "random_intercept",
+        "groups": 7,
+        "rows": 191,
+        "seed": 1084968573034230724
+      },
+      {
+        "active": [
+          false,
+          true
+        ],
+        "family": "random_intercept",
+        "groups": 7,
+        "rows": 191,
+        "seed": 1084968573034230724
+      },
+      {
+        "active": [
+          true,
+          true
+        ],
+        "family": "random_intercept",
+        "groups": 7,
+        "rows": 191,
+        "seed": 1084968573034230724
+      }
+    ]
+  },
+  "kinds": {
+    "adversarial": {
+      "cases": 5,
+      "pairs": 25
+    },
+    "boundary": {
+      "cases": 15,
+      "pairs": 121
+    },
+    "generated": {
+      "cases": 35,
+      "pairs": 254
+    },
+    "grouped": {
+      "cases": 15,
+      "pairs": 54
+    },
+    "registered": {
+      "cases": 20,
+      "pairs": 56
+    },
+    "workflow": {
+      "cases": 10,
+      "pairs": 28
+    }
+  },
+  "labels": 0,
+  "manifest": "ff9c6511888483748a0369409a6939fde32dd1333a6aef10408cfbea52f2f749",
+  "pairs": 538,
+  "qualified": false,
+  "schema": 1,
+  "splits": {
+    "test": {
+      "cases": 20,
+      "families": {
+        "logit": 12,
+        "maps2": 8
+      },
+      "pairs": 88
+    },
+    "train": {
+      "cases": 60,
+      "families": {
+        "design": 33,
+        "gather": 9,
+        "gaussian": 18
+      },
+      "pairs": 350
+    },
+    "validation": {
+      "cases": 20,
+      "families": {
+        "design2": 14,
+        "gather2": 6
+      },
+      "pairs": 100
+    }
+  },
+  "tensor_admissions": 1591,
+  "timed": false,
+  "unique": {
+    "binding": 100,
+    "feature": 538,
+    "graph": 100
+  },
+  "within_partition_repeats": {}
+}

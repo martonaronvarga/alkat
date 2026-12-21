@@ -254,3 +254,5 @@ pub mod gaussian_hierarchy;
 
 #[cfg(feature = "faer")]
 pub mod glm_workflow;
+
+pub mod logit_schedule;

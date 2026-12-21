@@ -260,29 +260,118 @@ fn scalar_batch_adapter_preserves_layout_order_and_lane_errors() {
     }
 }
 
-#[test]
-fn active_control_flow_requires_separate_batching_rules() {
-    let b = ModelBuilder::new();
-    let mut child = b.region();
-    let arg = child.input("arg", Shape::scalar()).unwrap();
-    let child = child.compile(arg).unwrap().bind(&[]).unwrap();
-    let mut r = b.region();
-    let x = r.input("x", Shape::scalar()).unwrap();
-    let y = r
-        .cond(x, x, Comparison::Less, &[x], child.clone(), child)
-        .unwrap();
-    assert!(r.compile(y).unwrap().bind(&[]).unwrap().batch(2).is_err());
+fn log_magnitude(negate: bool) -> BoundProgram {
+    let mut r = ModelBuilder::new().region();
+    let x = r.input("value", Shape::scalar()).unwrap();
+    let magnitude = if negate {
+        r.unary(UnaryOp::Neg, x).unwrap()
+    } else {
+        x
+    };
+    let y = r.unary(UnaryOp::Log, magnitude).unwrap();
+    r.compile(y).unwrap().bind(&[]).unwrap()
+}
 
+fn conditional_scan(steps: usize, checkpoint: bool) -> BoundProgram {
+    let b = ModelBuilder::new();
     let mut body = b.region();
     let carry = body.input("carry", Shape::scalar()).unwrap();
     let row = body.input("row", Shape::scalar()).unwrap();
-    let next = body.binary(BinaryOp::Add, carry, row).unwrap();
+    let zero = body.constant(Shape::scalar(), vec![0.]).unwrap();
+    let log = body
+        .cond(
+            row,
+            zero,
+            Comparison::Less,
+            &[row],
+            log_magnitude(true),
+            log_magnitude(false),
+        )
+        .unwrap();
+    let next = body.binary(BinaryOp::Add, carry, log).unwrap();
     let body = body.compile(next).unwrap().bind(&[]).unwrap();
     let mut r = b.region();
     let initial = r.input("initial", Shape::scalar()).unwrap();
-    let rows = r.constant(Shape::new([1]).unwrap(), vec![1.]).unwrap();
-    let y = r.scan(initial, rows, &[], body).unwrap();
-    assert!(r.compile(y).unwrap().bind(&[]).unwrap().batch(2).is_err());
+    let rows = r.input("rows", Shape::new([steps]).unwrap()).unwrap();
+    let y = if checkpoint {
+        r.checkpointed_scan(initial, rows, &[], body)
+    } else {
+        r.scan(initial, rows, &[], body)
+    }
+    .unwrap();
+    r.compile(y).unwrap().bind(&[]).unwrap()
+}
+
+#[test]
+fn mixed_branches_and_scan_frames_follow_each_lane() {
+    for checkpoint in [false, true] {
+        for steps in [0, 3, 129] {
+            let program = conditional_scan(steps, checkpoint);
+            let positions: Vec<_> = (0..3 * (steps + 1))
+                .map(|i| (1. + (i % 7) as f64) * if i % 3 == 1 { -1. } else { 1. })
+                .collect();
+            check_lanes(&program, &positions, 3, &[1, steps]);
+            check_lanes(&program, &[], 0, &[1, steps]);
+        }
+    }
+}
+
+#[test]
+fn failed_scan_lane_preserves_peers_and_can_switch_branches_on_retry() {
+    let binding = conditional_scan(2, false);
+    let mut batch = binding.batch(3).unwrap();
+    let bad = [0., -2., 4., 1., 8., 0., 2., 4., -8.];
+    let (mut value, mut gradient) = ([77.; 3], [88.; 9]);
+    assert!(matches!(
+        batch.value_and_vjp(&bad, &[1.; 3], &mut value, &mut gradient),
+        Err(E::Numerical)
+    ));
+    assert_eq!((value, gradient), ([77.; 3], [88.; 9]));
+    let target = batch.into_target().unwrap();
+    let shape = BatchShape::new(3, 3, BatchLayout::ChainMajor).unwrap();
+    let mut results = std::array::from_fn::<_, 3, _>(|_| BatchLane::Pending);
+    evaluate_batch(&target, shape, &bad, &mut gradient, &mut results).unwrap();
+    assert!(matches!(results[0], BatchLane::Complete(Ok(_))));
+    assert!(matches!(results[1], BatchLane::Complete(Err(_))));
+    assert!(matches!(results[2], BatchLane::Complete(Ok(_))));
+    assert_eq!(&gradient[..3], &[1., -0.5, 0.25]);
+    assert_eq!(&gradient[6..], &[1., 0.25, -0.125]);
+    evaluate_batch(
+        &target,
+        shape,
+        &[0., 2., -4., 1., -8., 2., 2., -4., 8.],
+        &mut gradient,
+        &mut results,
+    )
+    .unwrap();
+    assert_eq!(
+        gradient,
+        [1., 0.5, -0.25, 1., -0.125, 0.5, 1., -0.25, 0.125]
+    );
+}
+
+#[test]
+fn nested_registered_blocks_must_opt_in_even_for_empty_batches() {
+    for allow in [true, false] {
+        let mut r = ModelBuilder::new().region();
+        let x = r.input("x", Shape::scalar()).unwrap();
+        let zero = r.constant(Shape::scalar(), vec![0.]).unwrap();
+        let y = r
+            .cond(
+                x,
+                zero,
+                Comparison::Less,
+                &[x],
+                log_magnitude(true),
+                registered(allow),
+            )
+            .unwrap();
+        let binding = r.compile(y).unwrap().bind(&[]).unwrap();
+        assert_eq!(binding.batch(0).is_ok(), allow);
+        if allow {
+            check_lanes(&binding, &[2., -3., 4.], 3, &[1]);
+        }
+    }
 }
 
 #[test]

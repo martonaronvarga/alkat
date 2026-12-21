@@ -32,6 +32,14 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "diagnostic warning"):
                 reproduce.inspect_results(self.directory)
 
+    def test_archive_replay_requests_release_qualification(self):
+        def verify(report, *, release):
+            self.assertTrue(release)
+            return {"session_status": "success" if report["case"] == "complete" else "cancelled"}
+        with patch.object(reproduce.hierarchy, "validate", side_effect=verify):
+            outcomes = reproduce.inspect_results(self.directory)
+        self.assertEqual(set(outcomes), set(reproduce.hierarchy.CASES))
+
     def test_invalid_source_digest_rejected_before_using_results(self):
         (self.directory / reproduce.MANIFEST).write_text('{"schema_version":1,"source_sha256":"wrong"}')
         (self.directory / reproduce.SOURCE).write_bytes(b"damaged")

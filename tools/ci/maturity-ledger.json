@@ -205,6 +205,12 @@
       "promotion_gate": "Qualify matched and rejected patterns against the authored graph, including numerical admission and reporting."
     },
     {
+      "path": "crates/alkat-core/src/model/assembly/likelihood/planning.rs",
+      "profile": "research_component",
+      "summary": "Scoped native sampling requests, resource limits and per-rule diagnostics.",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
       "path": "crates/alkat-core/src/model/assembly/likelihood/replacement.rs",
       "profile": "research_component",
       "summary": "Bounded likelihood and score evaluation contract for statistical replacements.",
@@ -247,6 +253,12 @@
       "promotion_gate": "Broaden replay/error/memory qualification; compiler-owned higher-order tapes remain outside this guarantee."
     },
     {
+      "path": "crates/alkat-core/src/model/cost.rs",
+      "profile": "research_component",
+      "summary": "Estimated complete query costs over shared and private contexts.",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
       "path": "crates/alkat-core/src/model/prediction.rs",
       "profile": "validated_component_opt_in",
       "summary": "Cold named transform metadata and separate prior/posterior generated-quantity workflows."
@@ -271,14 +283,92 @@
     {
       "path": "crates/alkat-core/src/model/tensor/execute/batching.rs",
       "profile": "research_component",
-      "summary": "Independent native region lanes with lane-local first-order derivative workspaces.",
-      "promotion_gate": "Qualify broader deterministic control flow and execution policies before promotion."
+      "summary": "Independent deterministic lanes with private conditional and scan frames for first-order derivatives.",
+      "promotion_gate": "Qualify wider registered-rule and replay combinations before promotion."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/neural.rs",
+      "profile": "research_component",
+      "summary": "Opt-in bounded search over checked retained CPU value and VJP placements.",
+      "promotion_gate": "Require measured training and held-out total costs against unchanged stock builds before default admission."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/neural/network.rs",
+      "profile": "research_component",
+      "summary": "Versioned nonnegative neural event costs for the opt-in CPU search.",
+      "promotion_gate": "Require measured training and held-out total costs against unchanged stock builds before default admission."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/neural/physical.rs",
+      "profile": "research_component",
+      "summary": "Versioned physical features for checked CPU row, shared prediction and traversal choices.",
+      "promotion_gate": "Require verified work and allocation counts and independent end-to-end gains over inexpensive dispatch before automatic selection."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/neural/planner.rs",
+      "profile": "research_component",
+      "summary": "Guarded CPU planning, per-phase diagnostics and reuse for one immutable request.",
+      "promotion_gate": "Validate complete costs for first use, repeated starts, changes of binding and failed forecasts before deployment."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/neural/portfolio.rs",
+      "profile": "research_component",
+      "summary": "Opt-in CPU selection and checked replay under workspace and extra storage limits.",
+      "promotion_gate": "Require independently verified allocations and held-out comparisons against fixed rules and stock execution before promotion."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/neural/sampling.rs",
+      "profile": "research_component",
+      "summary": "Seeded exploration and guided sampling of checked offline schedule candidates.",
+      "promotion_gate": "Require reproducible measured training and held-out comparisons before deployment."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/execute/selection.rs",
+      "profile": "research_component",
+      "summary": "Qualification-only selection of terminal tensor placements using offline cost estimates.",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/fusion/loops.rs",
+      "profile": "research_component",
+      "summary": "Explicit dependence-checked tiling, interchange, fusion and distribution of native tensor maps.",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/fusion/row_kernel.rs",
+      "profile": "research_component",
+      "summary": "Ordered CPU matrix-vector loops with independent row packs and transpose panels.",
+      "promotion_gate": "Include packing and rebinding in paired total costs across targets before changing a default."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/fusion/structural.rs",
+      "profile": "research_component",
+      "summary": "Ordered scalar loss execution with explicit derivative demand and partial row retention.",
+      "promotion_gate": "Check new expression families against ordered values, gradients and admission failures before expanding eligibility."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/fusion/structural/shared.rs",
+      "profile": "research_component",
+      "summary": "Checked producer placement for two squared-error sums sharing one predictor.",
+      "promotion_gate": "Require qualified complete workloads and independent reader and reverse-order checks before expanding eligibility."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/recipe.rs",
+      "profile": "research_component",
+      "summary": "Portable map schedule identities and checked native placement reconstruction.",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "path": "crates/alkat-core/src/model/tensor/registration.rs",
       "profile": "research_component",
       "summary": "Typed native block rules, checked workspace layout and discrete immutable arguments.",
       "promotion_gate": "Broaden independent numerical and downstream validation of whole-value modeling and block rules."
+    },
+    {
+      "path": "crates/alkat-core/src/model/tensor/rows.rs",
+      "profile": "research_component",
+      "summary": "Checked leading observation extents for one-row tensor programs.",
+      "promotion_gate": "Qualify row specialization across a wider range of graph shapes and observation operations."
     },
     {
       "path": "crates/alkat-core/src/model/tensor/source.rs",
@@ -377,6 +467,12 @@
       "promotion_gate": "Broaden independent density, derivative and grouped elimination validation."
     },
     {
+      "path": "crates/alkat-distributions/src/modeling/gaussian_effect.rs",
+      "profile": "research_component",
+      "summary": "Explicit scalar Gaussian effects with fixed centering and physical recovery.",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
       "path": "crates/alkat-distributions/src/modeling/gaussian_lpa.rs",
       "profile": "research_component",
       "summary": "Scoped normalized masked Gaussian mixture likelihood and analytic first-order scores for four indicators and one to eight profiles.",
@@ -411,6 +507,12 @@
       "profile": "research_component",
       "summary": "Analytic observed information and streamed cluster sums of likelihood scores and sample deviation influences.",
       "promotion_gate": "Qualify stationary fits, family and site covariance, contrast parity and repeated-sampling coverage before primary use."
+    },
+    {
+      "path": "crates/alkat-distributions/src/modeling/gaussian_lpa/point.rs",
+      "profile": "research_component",
+      "summary": "Checked optimizer and constrained points for Gaussian LPA.",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "path": "crates/alkat-distributions/src/modeling/normal.rs",
@@ -513,6 +615,12 @@
       "profile": "research_component",
       "summary": "Explicit reversible coefficient standardization with unit intercept, shared observations/offsets and no rank truncation or prior transformation.",
       "promotion_gate": "Qualify problematic estimator existence/rank, independent optimizer comparisons and broader workloads; no automatic pointwise splitting or Enzyme source export."
+    },
+    {
+      "path": "crates/alkat-distributions/src/modeling/wiener.rs",
+      "profile": "research_component",
+      "summary": "Expression-based Wiener likelihoods for mixed observations and shared trial parameters.",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
     },
     {
       "path": "crates/alkat-distributions/src/multivariate.rs",
@@ -2557,9 +2665,27 @@
     },
     {
       "crate": "alkat-core",
+      "item": "#[non_exhaustive] pub enum alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "#[non_exhaustive] pub enum alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "#[non_exhaustive] pub enum alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "#[non_exhaustive] pub enum alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -2607,6 +2733,24 @@
     },
     {
       "crate": "alkat-core",
+      "item": "#[non_exhaustive] pub struct alkat_core::model::assembly::AffinePlan",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "#[non_exhaustive] pub struct alkat_core::model::assembly::LikelihoodPlan",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "#[non_exhaustive] pub struct alkat_core::model::assembly::SamplingDecision",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl alkat_core::capability::BatchShape",
       "profile": "research_mixed",
       "promotion_gate": "Complete conformance suites for each externally implementable capability."
@@ -2649,6 +2793,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl alkat_core::model::assembly::BatchLikelihood",
       "profile": "research_component",
       "promotion_gate": "Qualify fixed-shape tensor/control-flow, rebinding and explicit lowering independently; source availability is not a backend AD or performance guarantee."
@@ -2670,6 +2820,12 @@
       "item": "impl alkat_core::model::assembly::FactorMetadata",
       "profile": "research_component",
       "promotion_gate": "Retain documented measure, coordinate, numerical and exactness limits; broaden independent validation before promotion."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl alkat_core::model::assembly::LikelihoodPlan",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -2699,6 +2855,12 @@
       "item": "impl alkat_core::model::assembly::PrimitiveMetadata",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl alkat_core::model::assembly::SamplingCosts",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
     },
     {
       "crate": "alkat-core",
@@ -2810,6 +2972,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl alkat_core::model::tensor::RegionBuilder",
       "profile": "research_component",
       "promotion_gate": "Qualify scope and shape checking, registration and source/reporting composition across broader models/toolchains. Whole-edge block authoring remains under development."
@@ -2911,6 +3079,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::clone::Clone for alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::clone::Clone for alkat_core::model::assembly::ArgumentShape",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -3006,6 +3180,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::clone::Clone for alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::clone::Clone for alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -3067,6 +3247,18 @@
       "crate": "alkat-core",
       "item": "impl core::clone::Clone for alkat_core::model::assembly::Real",
       "profile": "validated_component_opt_in"
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::clone::Clone for alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::clone::Clone for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -3167,6 +3359,18 @@
       "item": "impl core::clone::Clone for alkat_core::model::tensor::ElementType",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::clone::Clone for alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::clone::Clone for alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -3335,6 +3539,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::cmp::Eq for alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::cmp::Eq for alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -3362,6 +3572,18 @@
       "item": "impl core::cmp::Eq for alkat_core::model::assembly::ProbabilitySemantics",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::Eq for alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::Eq for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -3433,6 +3655,18 @@
       "item": "impl core::cmp::Eq for alkat_core::model::tensor::ElementType",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::Eq for alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::Eq for alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -3521,6 +3755,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::cmp::PartialEq for alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::cmp::PartialEq for alkat_core::model::assembly::ArgumentShape",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -3580,6 +3820,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::cmp::PartialEq for alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::cmp::PartialEq for alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -3607,6 +3853,18 @@
       "item": "impl core::cmp::PartialEq for alkat_core::model::assembly::ProbabilitySemantics",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::PartialEq for alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::PartialEq for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -3678,6 +3936,18 @@
       "item": "impl core::cmp::PartialEq for alkat_core::model::tensor::ElementType",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::PartialEq for alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::cmp::PartialEq for alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -3789,8 +4059,20 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::default::Default for alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::default::Default for alkat_core::model::assembly::ModelBuilder",
       "profile": "validated_component_opt_in"
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::default::Default for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -3889,6 +4171,18 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::AffinePlan",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::fmt::Debug for alkat_core::model::assembly::ArgumentShape",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -3977,6 +4271,18 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::LikelihoodPlan",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::fmt::Debug for alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -4038,6 +4344,30 @@
       "crate": "alkat-core",
       "item": "impl core::fmt::Debug for alkat_core::model::assembly::Real",
       "profile": "validated_component_opt_in"
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::SamplingCosts",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::SamplingDecision",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -4132,6 +4462,18 @@
       "item": "impl core::fmt::Debug for alkat_core::model::tensor::ElementType",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::fmt::Debug for alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -4284,6 +4626,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::marker::Copy for alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::marker::Copy for alkat_core::model::assembly::ArgumentShape",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -4338,6 +4686,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::marker::Copy for alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::marker::Copy for alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -4369,6 +4723,18 @@
       "crate": "alkat-core",
       "item": "impl core::marker::Copy for alkat_core::model::assembly::Real",
       "profile": "validated_component_opt_in"
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::Copy for alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::Copy for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -4433,6 +4799,12 @@
       "item": "impl core::marker::Copy for alkat_core::model::tensor::ElementType",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::Copy for alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
     },
     {
       "crate": "alkat-core",
@@ -4520,6 +4892,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::marker::StructuralPartialEq for alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::marker::StructuralPartialEq for alkat_core::model::assembly::ArgumentShape",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -4579,6 +4957,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl core::marker::StructuralPartialEq for alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl core::marker::StructuralPartialEq for alkat_core::model::assembly::OperationKind",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -4606,6 +4990,18 @@
       "item": "impl core::marker::StructuralPartialEq for alkat_core::model::assembly::ProbabilitySemantics",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::StructuralPartialEq for alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::StructuralPartialEq for alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -4677,6 +5073,18 @@
       "item": "impl core::marker::StructuralPartialEq for alkat_core::model::tensor::ElementType",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::StructuralPartialEq for alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl core::marker::StructuralPartialEq for alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -4796,9 +5204,33 @@
     },
     {
       "crate": "alkat-core",
+      "item": "impl<'a> alkat_core::model::assembly::SamplingRequest<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "impl<'a> alkat_core::model::tensor::TensorBatch<'a>",
       "profile": "research_component",
       "promotion_gate": "Qualify broader deterministic control flow and execution policies before promotion."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl<'a> core::clone::Clone for alkat_core::model::assembly::SamplingRequest<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl<'a> core::fmt::Debug for alkat_core::model::assembly::SamplingRequest<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "impl<'a> core::marker::Copy for alkat_core::model::assembly::SamplingRequest<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -5662,6 +6094,42 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub alkat_core::model::ExecutionCost::accepted: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::ExecutionCost::context_setup: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::ExecutionCost::decline_probability: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::ExecutionCost::report: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::ExecutionCost::retry: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::ExecutionCost::shared_setup: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub alkat_core::model::ModelError::Dimension",
       "profile": "validated_component_reference"
     },
@@ -5714,6 +6182,36 @@
       "crate": "alkat-core",
       "item": "pub alkat_core::model::SumModelError::WorkspaceBusy",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AffinePlan::coefficients: core::ops::range::Range<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AffinePlan::factor: alloc::string::String",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AffinePlan::has_sampling_rule: bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AffinePlan::matrix: alkat_math::gemm::ResolvedMatrix",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AffinePlan::rows: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -5789,6 +6287,24 @@
       "crate": "alkat-core",
       "item": "pub alkat_core::model::assembly::AssemblyError::ForeignHandle",
       "profile": "validated_component_opt_in"
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AssemblyError::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AssemblyError::MapSchedule::node: usize",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::AssemblyError::MapSchedule::reason: &'static str",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
     },
     {
       "crate": "alkat-core",
@@ -6141,6 +6657,138 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::affine: alloc::vec::Vec<alkat_core::model::assembly::AffinePlan>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::authored_ns: core::option::Option<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::binding_identity: u64",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::budget: alloc::boxed::Box<[[f64; 2]]>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::decisions: alloc::vec::Vec<alkat_core::model::assembly::SamplingDecision>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::estimated_ns: core::option::Option<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::executable_identity: u64",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::expected_evaluations: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::likelihoods: alloc::vec::Vec<alloc::string::String>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::pattern_candidates: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::preparation_limit: core::option::Option<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::roots: alloc::vec::Vec<alkat_core::model::assembly::Value>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::route: alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::strategy: alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodPlan::workspace_limit: core::option::Option<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Authored",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Declined",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Isolated",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Ordered",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Pair",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Pattern",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::LikelihoodRoute::Unrecognized",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub alkat_core::model::assembly::NativeRules::batch: core::option::Option<alkat_core::model::assembly::BatchRule<D>>",
       "profile": "research_component",
       "promotion_gate": "Qualify graph-independent typed rule registration, numerical/admission and source/reporting composition across broader models/toolchains; no replay, higher-derivative, canonical-authoring, performance or maturity promotion."
@@ -6384,6 +7032,240 @@
       "item": "pub alkat_core::model::assembly::ProbabilitySemantics::support: alkat_core::distribution::Support",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::authored: alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::contexts: usize",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::joint: core::option::Option<alkat_core::model::ExecutionCost>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::minimum_gain: f64",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::reports: usize",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::rows: core::option::Option<alkat_core::model::ExecutionCost>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingCosts::summary: core::option::Option<alkat_core::model::ExecutionCost>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::estimated_ns: core::option::Option<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::kernel: &'static str",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::preparation_rows: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::rejection: core::option::Option<alkat_core::model::assembly::SamplingRejection>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::root: core::option::Option<alkat_core::model::assembly::Value>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::strategy: core::option::Option<alkat_core::model::assembly::SamplingStrategy>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingDecision::workspace_bytes: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Boundary",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Budget",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Chart",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Cost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::InsufficientRepetition",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::MatrixPolicy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::NoLikelihood",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::NoMatch",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::NoRule",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::OpaqueFactor",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Parameters",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Preparation",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::PreparationLimit",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Reuse",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Reuse::minimum: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Shape",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::Strategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::UnknownCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::UnspecifiedRule",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingRejection::WorkspaceLimit",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingStrategy::Authored",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingStrategy::Automatic",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingStrategy::Joint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingStrategy::Rows",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::assembly::SamplingStrategy::Summary",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -6683,6 +7565,24 @@
       "item": "pub alkat_core::model::tensor::ElementType::Real",
       "profile": "research_component",
       "promotion_gate": "Qualify typed block authoring, numerical admission and source/reporting composition across broader models and toolchains."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::tensor::ScheduleIdentity::graph: [u8; 32]",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::tensor::ScheduleIdentity::structure: [u8; 32]",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub alkat_core::model::tensor::ScheduleIdentity::values: [u8; 32]",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -8083,6 +8983,36 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::ExecutionCost::clone(&self) -> alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::ExecutionCost::default() -> alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::ExecutionCost::eq(&self, other: &alkat_core::model::ExecutionCost) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::ExecutionCost::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::ExecutionCost::total(self, evaluations: usize, contexts: usize, reports: usize) -> core::option::Option<f64>",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub fn alkat_core::model::ModelError<E>::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
       "profile": "validated_component_reference"
     },
@@ -8212,6 +9142,12 @@
       "item": "pub fn alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeCurvature<'_>>::potential_hvp(&self, q: &[f64], v: &[f64], output: &mut [f64]) -> core::result::Result<(), Self::Error>",
       "profile": "research_component",
       "promotion_gate": "Retain explicit native rule and chart qualification and independent numerical checks."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::AffinePlan::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -8556,9 +9492,21 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::Executable::into_target_with_plan(self, request: alkat_core::model::assembly::SamplingRequest<'_>) -> core::result::Result<(alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeModel>, alkat_core::model::assembly::LikelihoodPlan), alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub fn alkat_core::model::assembly::Executable::into_target_with_reuse(self, expected_evaluations: usize, budget: &[[f64; 2]]) -> core::result::Result<alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeModel>, alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>",
       "profile": "research_component",
       "promotion_gate": "Qualify automatic selection beyond the measured isolated shapes, budgets and native runtime policy."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::Executable::into_target_with_reuse_report(self, expected_evaluations: usize, budget: &[[f64; 2]]) -> core::result::Result<(alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeModel>, alkat_core::model::assembly::LikelihoodPlan), alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -8757,6 +9705,42 @@
       "item": "pub fn alkat_core::model::assembly::FloatWorkspace::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
       "profile": "research_component",
       "promotion_gate": "Qualify structured source lowering and fixed f64 workspace contracts across additional models and toolchains; source eligibility does not establish arbitrary higher derivative correctness."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::LikelihoodPlan::accepted(&self) -> usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::LikelihoodPlan::fallbacks(&self) -> usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::LikelihoodPlan::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::LikelihoodRoute::clone(&self) -> alkat_core::model::assembly::LikelihoodRoute",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::LikelihoodRoute::eq(&self, other: &alkat_core::model::assembly::LikelihoodRoute) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::LikelihoodRoute::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
     },
     {
       "crate": "alkat-core",
@@ -9437,6 +10421,108 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingCosts::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingCosts::new(model: &alkat_core::model::assembly::Executable, budget: &[[f64; 2]], authored: alkat_core::model::ExecutionCost) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingDecision::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRejection::clone(&self) -> alkat_core::model::assembly::SamplingRejection",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRejection::eq(&self, other: &alkat_core::model::assembly::SamplingRejection) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRejection::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::clone(&self) -> alkat_core::model::assembly::SamplingRequest<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::new(expected_evaluations: usize, budget: &'a [[f64; 2]]) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::with_costs(self, costs: &'a alkat_core::model::assembly::SamplingCosts) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::with_preparation_limit(self, rows: usize) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::with_strategy(self, strategy: alkat_core::model::assembly::SamplingStrategy) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingRequest<'a>::with_workspace_limit(self, bytes: usize) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingStrategy::clone(&self) -> alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingStrategy::default() -> alkat_core::model::assembly::SamplingStrategy",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingStrategy::eq(&self, other: &alkat_core::model::assembly::SamplingStrategy) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::assembly::SamplingStrategy::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub fn alkat_core::model::assembly::ScalarInput::clone(&self) -> alkat_core::model::assembly::ScalarInput",
       "profile": "research_component",
       "promotion_gate": "Broaden independent downstream, compiler-diagnostic and ergonomic validation; retain explicit model measure, transform and numerical contracts."
@@ -9934,6 +11020,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::BoundProgram::compile_map_recipe(&self, expected: &alkat_core::model::tensor::ScheduleIdentity, choices: &[(usize, usize, alkat_core::model::tensor::MapSchedule)], workspace_limit: usize) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub fn alkat_core::model::tensor::BoundProgram::dimension(&self) -> usize",
       "profile": "research_component",
       "promotion_gate": "Qualify fixed-shape tensor/control-flow, rebinding and explicit lowering independently; source availability is not a backend AD or performance guarantee."
@@ -9979,6 +11071,12 @@
       "item": "pub fn alkat_core::model::tensor::BoundProgram::rust_function(&self) -> core::result::Result<alloc::string::String, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify fixed-shape tensor/control-flow, rebinding and explicit lowering independently; source availability is not a backend AD or performance guarantee."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::BoundProgram::schedule_identity(&self) -> core::result::Result<alkat_core::model::tensor::ScheduleIdentity, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -10042,6 +11140,42 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::MapSchedule::clone(&self) -> alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::MapSchedule::distributed(width: usize) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::MapSchedule::eq(&self, other: &alkat_core::model::tensor::MapSchedule) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::MapSchedule::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::MapSchedule::fused(width: usize) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::MapSchedule::interchange(self, a: usize, b: usize) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub fn alkat_core::model::tensor::RegionBuilder::allow_independent_lanes(&mut self, output: alkat_core::model::assembly::Value) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify broader deterministic control flow and execution policies before promotion."
@@ -10069,6 +11203,12 @@
       "item": "pub fn alkat_core::model::tensor::RegionBuilder::compile(self, output: alkat_core::model::assembly::Value) -> core::result::Result<alkat_core::model::tensor::TensorProgram, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify scope and shape checking, registration and source/reporting composition across broader models/toolchains. Whole-edge block authoring remains under development."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::RegionBuilder::compile_with_immutable_views(self, output: alkat_core::model::assembly::Value) -> core::result::Result<alkat_core::model::tensor::TensorProgram, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, binding, storage and evaluation controls before promoting immutable view planning."
     },
     {
       "crate": "alkat-core",
@@ -10174,6 +11314,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::RegionBuilder::schedule_maps(&mut self, first: alkat_core::model::assembly::Value, last: alkat_core::model::assembly::Value, schedule: alkat_core::model::tensor::MapSchedule) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub fn alkat_core::model::tensor::RegionBuilder::sum(&mut self, value: alkat_core::model::assembly::Value) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify scope and shape checking, registration and source/reporting composition across broader models/toolchains. Whole-edge block authoring remains under development."
@@ -10195,6 +11341,24 @@
       "item": "pub fn alkat_core::model::tensor::RegionBuilder::with_matrix_request(self, request: alkat_math::gemm::MatrixRequest) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Broaden independent matrix numerical/provider/platform qualification; external scratch and host BLAS threading remain outside compensated/default guarantees. No curvature or performance promotion."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::ScheduleIdentity::clone(&self) -> alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::ScheduleIdentity::eq(&self, other: &alkat_core::model::tensor::ScheduleIdentity) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::ScheduleIdentity::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -10315,6 +11479,12 @@
       "item": "pub fn alkat_core::model::tensor::TensorProgram::bind(&self, bindings: &[(&str, &[f64])]) -> core::result::Result<alkat_core::model::tensor::BoundProgram, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify fixed-shape tensor/control-flow, rebinding and explicit lowering independently; source availability is not a backend AD or performance guarantee."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub fn alkat_core::model::tensor::TensorProgram::bind_rows(&self, rows: usize, row_data: &[&str], bindings: &[(&str, &[f64])]) -> core::result::Result<alkat_core::model::tensor::BoundProgram, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify row specialization across a wider range of graph shapes and observation operations."
     },
     {
       "crate": "alkat-core",
@@ -11006,6 +12176,12 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub struct alkat_core::model::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub struct alkat_core::model::PrimitiveModel<P, const N: usize>(pub P)",
       "profile": "validated_component_reference"
     },
@@ -11168,6 +12344,18 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub struct alkat_core::model::assembly::SamplingCosts",
+      "profile": "research_component",
+      "promotion_gate": "Validate whole-query costs, retry forecasts and placement selection on held-out workloads before changing any default."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub struct alkat_core::model::assembly::SamplingRequest<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify resource estimates and guarded choices across additional laws, provider policies and complete workloads."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub struct alkat_core::model::assembly::ScalarPreparation<P: alkat_core::model::assembly::OperationDescriptor>",
       "profile": "research_component",
       "promotion_gate": "Qualify graph-independent typed rule registration, numerical/admission and source/reporting composition across broader models/toolchains; no replay, higher-derivative, canonical-authoring, performance or maturity promotion."
@@ -11274,9 +12462,21 @@
     },
     {
       "crate": "alkat-core",
+      "item": "pub struct alkat_core::model::tensor::MapSchedule",
+      "profile": "research_component",
+      "promotion_gate": "Require matched compilation, storage and complete-call controls before promoting explicit map schedules."
+    },
+    {
+      "crate": "alkat-core",
       "item": "pub struct alkat_core::model::tensor::RegionBuilder",
       "profile": "research_component",
       "promotion_gate": "Qualify scope and shape checking, registration and source/reporting composition across broader models/toolchains. Whole-edge block authoring remains under development."
+    },
+    {
+      "crate": "alkat-core",
+      "item": "pub struct alkat_core::model::tensor::ScheduleIdentity",
+      "profile": "research_component",
+      "promotion_gate": "Require qualified replay across bindings and held-out total costs against stock controls before default selection."
     },
     {
       "crate": "alkat-core",
@@ -11781,6 +12981,18 @@
       "item": "#[non_exhaustive] pub enum alkat_distributions::modeling::regression::RegressionExecution",
       "profile": "research_component",
       "promotion_gate": "Qualify broader native CPU-plan and numerical conformance before promotion; no measured cost-optimal scheduling or speed guarantee."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "#[non_exhaustive] pub struct alkat_distributions::modeling::GaussianEffect",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "#[non_exhaustive] pub struct alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -13169,6 +14381,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl alkat_distributions::modeling::ModelBuilderExt for alkat_core::model::assembly::ModelBuilder",
       "profile": "research_component",
       "promotion_gate": "Broaden independent downstream, compiler-diagnostic and ergonomic validation; retain explicit model measure, transform and numerical contracts."
@@ -13211,15 +14429,33 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>",
       "profile": "research_component",
       "promotion_gate": "Qualify stopping, restart behavior, full-budget start-bank results and end-to-end throughput before primary use."
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -13828,6 +15064,18 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::modeling::GaussianEffect",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::clone::Clone for alkat_distributions::modeling::NormalFactor",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -13843,6 +15091,12 @@
       "item": "impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -13870,9 +15124,21 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -14461,6 +15727,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::cmp::Eq for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::cmp::Eq for alkat_distributions::modeling::gaussian_lpa::LpaServerWork",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
@@ -14565,6 +15837,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::cmp::PartialEq for alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::cmp::PartialEq for alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
@@ -14598,6 +15876,12 @@
       "item": "impl core::cmp::PartialEq for alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::cmp::PartialEq for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -15090,6 +16374,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::default::Default for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::default::Default for alkat_distributions::modeling::gaussian_lpa::LpaServerWork",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
@@ -15251,6 +16541,18 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::modeling::GaussianEffect",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::fmt::Debug for alkat_distributions::modeling::NormalFactor",
       "profile": "research_component",
       "promotion_gate": "Broaden independent semantic-model and backend-capability conformance; retain explicit measure, shape, numerical and ownership contracts."
@@ -15260,6 +16562,12 @@
       "item": "impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -15299,9 +16607,21 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -15995,6 +17315,18 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::marker::Copy for alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::marker::Copy for alkat_distributions::modeling::GaussianEffect",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::marker::Copy for alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
@@ -16028,6 +17360,12 @@
       "item": "impl core::marker::Copy for alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::marker::Copy for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -16497,6 +17835,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::marker::StructuralPartialEq for alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::marker::StructuralPartialEq for alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
@@ -16530,6 +17874,12 @@
       "item": "impl core::marker::StructuralPartialEq for alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::marker::StructuralPartialEq for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -17283,6 +18633,24 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::GaussianEffect::latent: alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Real>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::GaussianEffect::log_prior: alkat_core::model::assembly::Value",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::GaussianEffect::physical: alkat_core::model::assembly::Value",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub alkat_distributions::modeling::gaussian_lpa::LpaCovariance::EqualDiagonal",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
@@ -17466,6 +18834,30 @@
       "item": "pub alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel::VvvSimd",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::moment_masks: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::replayed_rows: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::scalar_masks: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::simd_masks: usize",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -18427,6 +19819,18 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub const alkat_distributions::modeling::GaussianCoordinates::CENTERED: Self",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub const alkat_distributions::modeling::GaussianCoordinates::NONCENTERED: Self",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub const alkat_distributions::prelude::Wiener4Params::DIM: usize",
       "profile": "validated_component_reference"
     },
@@ -19150,6 +20554,60 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::clone(&self) -> alkat_distributions::modeling::GaussianCoordinates",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::declare(self, b: &mut alkat_core::model::assembly::ModelBuilder, name: &str, mu: alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Real>, tau: alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Positive>) -> core::result::Result<alkat_distributions::modeling::GaussianEffect, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::encode(self, mu: f64, tau: f64, physical: f64) -> core::result::Result<f64, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::eq(&self, other: &alkat_distributions::modeling::GaussianCoordinates) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::new(fraction: f64) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianCoordinates::recover(self, mu: f64, tau: f64, latent: f64) -> core::result::Result<f64, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianEffect::clone(&self) -> alkat_distributions::modeling::GaussianEffect",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::GaussianEffect::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::ModelBuilderExt::bernoulli_logit_likelihood(&mut self, name: &str, event: bool, logit: impl core::convert::Into<alkat_core::model::assembly::inputs::ScalarInput>) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Broaden independent downstream, compiler-diagnostic and ergonomic validation; retain explicit model measure, transform and numerical contracts."
@@ -19377,6 +20835,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::compile_with_score_observer(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, kernel: alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel, ordered_byte_limit: core::option::Option<usize>, observe: impl core::ops::function::Fn(alkat_distributions::modeling::gaussian_lpa::LpaScoreWork) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::em(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, initial: &[f64]) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify stopping, restart behavior, full-budget start-bank results and end-to-end throughput before primary use."
@@ -19503,6 +20967,60 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::as_slice(&self) -> &[f64]",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::em<'a>(&self, data: &'a alkat_distributions::modeling::gaussian_lpa::GaussianLpaData, map: alkat_distributions::modeling::gaussian_lpa::LpaEmMap) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::fitted(&self) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::FittedGaussianLpa, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::new(spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, values: alloc::vec::Vec<f64>) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::observed_information(&self, data: &alkat_distributions::modeling::gaussian_lpa::GaussianLpaData, clusters: &[usize]) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaInformation, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::spec(&self) -> alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::unconstrain(&self, layout: &alkat_core::transform::layout::ParameterLayout) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaCovariance::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaCovariance",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
@@ -19518,6 +21036,12 @@
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaCovariance::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
       "profile": "research_component",
       "promotion_gate": "Qualify matched full-grid starts and retries, expanded frequency weights, and independent downstream outputs before primary use."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::constrained_point(&self) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -19611,6 +21135,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>::fit_points(&self, executable: &std::path::Path, starts: &[alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'a>::fit(&self, executable: &std::path::Path, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, starts: &[&[f64]], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
@@ -19620,6 +21150,12 @@
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer::fit(&mut self, sample: &alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, starts: &[&[f64]], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer::fit_points(&mut self, sample: &alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>, starts: &[alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -19671,6 +21207,42 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::as_slice(&self) -> &[f64]",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::constrain(&self, layout: &alkat_core::transform::layout::ParameterLayout) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::new(spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, values: alloc::vec::Vec<f64>) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::spec(&self) -> alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaPrediction::log_density(&self) -> f64",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
@@ -19704,6 +21276,30 @@
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::default() -> alkat_distributions::modeling::gaussian_lpa::LpaScoreWork",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::eq(&self, other: &alkat_distributions::modeling::gaussian_lpa::LpaScoreWork) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -19758,6 +21354,12 @@
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::generated_sample(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::prepared(&self) -> &alkat_distributions::modeling::gaussian_lpa::GaussianLpaData",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -20928,6 +22530,42 @@
       "item": "pub fn alkat_distributions::modeling::wiener4(builder: &mut alkat_core::model::assembly::ModelBuilder, event: alkat_distributions::prelude::WienerObservation, parameters: [alkat_core::model::assembly::Value; 4], options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>",
       "profile": "research_component",
       "promotion_gate": "Qualify scope and shape checking, registration and source/reporting composition across broader models/toolchains. Whole-edge block authoring remains under development."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::wiener4_trial(builder: &mut alkat_core::model::assembly::ModelBuilder, trial: alkat_distributions::wiener::WienerTrial, parameters: [alkat_core::model::assembly::Value; 4], window: core::option::Option<(f64, f64)>, options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::wiener4_trials(builder: &mut alkat_core::model::assembly::ModelBuilder, data: &alkat_distributions::wiener::WienerTrials, parameters: [alkat_core::model::assembly::Value; 4]) -> core::result::Result<alloc::vec::Vec<alkat_core::model::assembly::Value>, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::wiener5_trial(builder: &mut alkat_core::model::assembly::ModelBuilder, trial: alkat_distributions::wiener::WienerTrial, parameters: [alkat_core::model::assembly::Value; 5], window: core::option::Option<(f64, f64)>, options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::wiener5_trials(builder: &mut alkat_core::model::assembly::ModelBuilder, data: &alkat_distributions::wiener::WienerTrials, parameters: [alkat_core::model::assembly::Value; 5]) -> core::result::Result<alloc::vec::Vec<alkat_core::model::assembly::Value>, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::wiener7_trial(builder: &mut alkat_core::model::assembly::ModelBuilder, trial: alkat_distributions::wiener::WienerTrial, parameters: [alkat_core::model::assembly::Value; 7], window: core::option::Option<(f64, f64)>, options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::wiener7_trials(builder: &mut alkat_core::model::assembly::ModelBuilder, data: &alkat_distributions::wiener::WienerTrials, parameters: [alkat_core::model::assembly::Value; 7]) -> core::result::Result<alloc::vec::Vec<alkat_core::model::assembly::Value>, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Broaden independent cumulative and hierarchical mixed-observation fit qualification before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -26531,6 +28169,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub struct alkat_distributions::modeling::GaussianCoordinates(_)",
+      "profile": "research_component",
+      "promotion_gate": "Qualify physical recovery, precision and diagnostics across hierarchy shapes and fixed centering choices."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub struct alkat_distributions::modeling::NormalBatch",
       "profile": "research_component",
       "promotion_gate": "Broaden broadcast, extreme-value, alias and compiler conformance; no universal batching, numerical-equivalence or speed promotion."
@@ -26573,6 +28217,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub struct alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub struct alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>",
       "profile": "research_component",
       "promotion_gate": "Qualify stopping, restart behavior, full-budget start-bank results and end-to-end throughput before primary use."
@@ -26606,6 +28256,12 @@
       "item": "pub struct alkat_distributions::modeling::gaussian_lpa::LpaInformation",
       "profile": "research_component",
       "promotion_gate": "Qualify stationary fits, family and site covariance, contrast parity and repeated-sampling coverage before primary use."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub struct alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint",
+      "profile": "research_component",
+      "promotion_gate": "Qualify complete recurrent searches and cross-engine coordinate handoffs before promotion."
     },
     {
       "crate": "alkat-distributions",

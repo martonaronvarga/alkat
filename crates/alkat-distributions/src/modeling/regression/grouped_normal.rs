@@ -59,6 +59,13 @@ impl GroupSum {
 }
 
 impl PreparedGroupedNormal {
+    // Includes the inputs, scores and bounds allocated by bind_grouped.
+    pub(in crate::modeling) fn sampling_scratch_bytes(columns: usize, groups: usize) -> usize {
+        let sums = (columns + 1).saturating_mul(size_of::<GroupSum>());
+        let slots = columns.saturating_add(groups).saturating_add(1);
+        sums.saturating_add(slots.saturating_mul(5 * size_of::<f64>()))
+    }
+
     /// Prepare one square root of [X, 1, y-offset] per nonempty group.
     /// Empty groups keep a coordinate and contribute an exact zero score.
     /// A numerical preparation decline leaves the original model evaluable.

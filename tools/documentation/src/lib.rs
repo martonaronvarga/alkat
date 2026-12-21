@@ -1,4 +1,6 @@
 //! Executable examples from the Alkat user guide.
+#[doc = include_str!("../../../README.md")]
+pub mod first_fit {}
 #[doc = include_str!("../../../docs/getting-started.md")]
 pub mod getting_started {}
 #[doc = include_str!("../../../docs/modeling.md")]
@@ -17,6 +19,8 @@ pub mod tracing {}
 pub mod distributions {}
 #[doc = include_str!("../../../docs/wiener.md")]
 pub mod wiener {}
+#[doc = include_str!("../../../docs/lpa-optimization.md")]
+pub mod lpa_optimization {}
 
 #[doc = include_str!("../../../docs/installation.md")]
 pub mod installation {}

@@ -162,6 +162,8 @@ struct ValueFacts {
 }
 
 pub(super) struct CompileFacts {
+    pub(super) plan_views: bool,
+    pub(super) views: Option<Box<views::Recipe>>,
     values: Box<[ValueFacts]>,
     pub(super) lowered: lowering::Contract,
     pub(super) binding_data: Box<[usize]>,
@@ -348,6 +350,8 @@ impl CompileFacts {
         }
 
         Ok(Self {
+            plan_views: false,
+            views: None,
             values: values.into_boxed_slice(),
             binding_data: binding_data.into_boxed_slice(),
             result: output,
@@ -367,6 +371,16 @@ impl CompileFacts {
 
     pub(super) fn binding_fixed(&self, node: usize) -> bool {
         self.values[node].binding_fixed
+    }
+
+    // Necessary, never sufficient. Only checked read-only views rooted
+    // directly at an immutable leaf may discharge their admission check.
+    pub(super) fn immutable_source(&self, node: usize) -> bool {
+        let v = &self.values[node];
+        v.admission
+            && matches!(v.sources, Sources::DATA | Sources::CONSTANT)
+            && !v.effects.opaque
+            && !v.effects.scan
     }
     pub(super) fn last_binding_fixed(&self) -> Option<usize> {
         self.last_binding_fixed

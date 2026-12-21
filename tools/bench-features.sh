@@ -76,6 +76,15 @@ export CARGO_INCREMENTAL=0
 output=$(cd "$output" && pwd)
 export OPENBLAS_NUM_THREADS=$threads OMP_NUM_THREADS=$threads MKL_NUM_THREADS=$threads
 export RAYON_NUM_THREADS=$threads STAN_NUM_THREADS=$threads ALKAT_BENCH_THREADS=$threads
+# Descriptive probes can fail in containers without /sys. Timed runs still
+# require the allocation checks above and taskset when executing the command.
+record_optional_metadata() {
+  if command -v "$1" >/dev/null; then
+    "$@" 2>&1 || printf '%s: exit %s\n' "$1" "$?"
+  else
+    printf '%s: unavailable\n' "$1"
+  fi
+}
 succeeded=()
 failed=0
 for i in "${!feature_sets[@]}"; do
@@ -85,8 +94,8 @@ for i in "${!feature_sets[@]}"; do
   printf '%s\n' "$features" > "$cell/features.txt"
   { uname -a; rustc -Vv; cargo -V; printf 'RUSTFLAGS=%s\nTHREADS=%s\nSLURM_JOB_ID=%s\n' "${RUSTFLAGS:-}" "$threads" "${SLURM_JOB_ID:-}"; } > "$cell/environment.txt"
   printf 'MEASUREMENT_CPUS=%s\n' "$cpu_list" >> "$cell/environment.txt"
-  if command -v taskset >/dev/null; then taskset -pc $$ >> "$cell/environment.txt"; fi
-  if command -v lscpu >/dev/null; then lscpu >> "$cell/environment.txt"; fi
+  record_optional_metadata taskset -pc $$ >> "$cell/environment.txt"
+  record_optional_metadata lscpu >> "$cell/environment.txt"
   extra=()
   [[ -z $features ]] || extra=(--features "$features")
   target_dir="$build_root/cell-$i"

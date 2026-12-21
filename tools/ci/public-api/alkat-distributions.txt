@@ -311,6 +311,7 @@ impl alkat_distributions::modeling::gaussian_lpa::GaussianLpaData
 pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::compile(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::compile_with_ordered_score_reuse(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, byte_limit: usize) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::compile_with_score_kernel(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, kernel: alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::compile_with_score_observer(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, kernel: alkat_distributions::modeling::gaussian_lpa::LpaScoreKernel, ordered_byte_limit: core::option::Option<usize>, observe: impl core::ops::function::Fn(alkat_distributions::modeling::gaussian_lpa::LpaScoreWork) + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::indicator_summaries(&self) -> core::result::Result<[alkat_distributions::modeling::gaussian_lpa::LpaIndicatorSummary; 4], alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::new(rows: &[[core::option::Option<f64>; 4]]) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::GaussianLpaData::observation_count(&self) -> u64
@@ -347,8 +348,22 @@ impl alkat_distributions::modeling::gaussian_lpa::LpaClassification
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaClassification::expected_sizes(&self) -> &[f64]
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaClassification::modal_log_posterior_sum(&self) -> f64
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaClassification::modal_sizes(&self) -> &[u64]
+pub struct alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint
+impl alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::as_slice(&self) -> &[f64]
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::em<'a>(&self, data: &'a alkat_distributions::modeling::gaussian_lpa::GaussianLpaData, map: alkat_distributions::modeling::gaussian_lpa::LpaEmMap) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::fitted(&self) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::FittedGaussianLpa, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::new(spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, values: alloc::vec::Vec<f64>) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::observed_information(&self, data: &alkat_distributions::modeling::gaussian_lpa::GaussianLpaData, clusters: &[usize]) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaInformation, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::spec(&self) -> alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::unconstrain(&self, layout: &alkat_core::transform::layout::ParameterLayout) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint, alkat_core::model::assembly::AssemblyError>
+impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint
+impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>
 impl alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::constrained_point(&self) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::evaluations(&self) -> usize
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::log_likelihood(&self) -> f64
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::point(&self) -> &[f64]
@@ -363,6 +378,8 @@ pub alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit::stop: alkat_di
 impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'a>
+impl alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>::fit_points(&self, executable: &std::path::Path, starts: &[alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>
 impl<'a> alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'a>
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'a>::fit(&self, executable: &std::path::Path, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, starts: &[&[f64]], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer
@@ -370,6 +387,8 @@ impl alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer::fit(&mut self, sample: &alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, starts: &[&[f64]], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer::start(executable: &std::path::Path, covariance: alkat_distributions::modeling::gaussian_lpa::LpaCovariance) -> core::result::Result<Self, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer::work(&self) -> core::option::Option<alkat_distributions::modeling::gaussian_lpa::LpaServerWork>
+impl alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaGeneratedServer::fit_points(&mut self, sample: &alkat_distributions::modeling::gaussian_lpa::LpaGeneratedSample<'_>, starts: &[alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint], cap: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit>, alkat_distributions::modeling::gaussian_lpa::LpaGeneratedError>
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaIndicatorSummary
 pub alkat_distributions::modeling::gaussian_lpa::LpaIndicatorSummary::count: u64
 pub alkat_distributions::modeling::gaussian_lpa::LpaIndicatorSummary::mean: f64
@@ -387,10 +406,36 @@ pub alkat_distributions::modeling::gaussian_lpa::LpaInformation::cluster_scores:
 pub alkat_distributions::modeling::gaussian_lpa::LpaInformation::information: alloc::vec::Vec<f64>
 pub alkat_distributions::modeling::gaussian_lpa::LpaInformation::log_likelihood: f64
 pub alkat_distributions::modeling::gaussian_lpa::LpaInformation::score: alloc::vec::Vec<f64>
+pub struct alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint
+impl alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::as_slice(&self) -> &[f64]
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::constrain(&self, layout: &alkat_core::transform::layout::ParameterLayout) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::new(spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, values: alloc::vec::Vec<f64>) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::spec(&self) -> alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec
+impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint
+impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaOptimizerPoint::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaPrediction
 impl alkat_distributions::modeling::gaussian_lpa::LpaPrediction
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaPrediction::log_density(&self) -> f64
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaPrediction::probabilities(&self) -> &[f64]
+#[non_exhaustive] pub struct alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::moment_masks: usize
+pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::replayed_rows: usize
+pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::scalar_masks: usize
+pub alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::simd_masks: usize
+impl core::clone::Clone for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::clone(&self) -> alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+impl core::cmp::Eq for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+impl core::cmp::PartialEq for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::eq(&self, other: &alkat_distributions::modeling::gaussian_lpa::LpaScoreWork) -> bool
+impl core::default::Default for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::default() -> alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+impl core::fmt::Debug for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaScoreWork::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::gaussian_lpa::LpaScoreWork
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaServerWork
 pub alkat_distributions::modeling::gaussian_lpa::LpaServerWork::batches: usize
 pub alkat_distributions::modeling::gaussian_lpa::LpaServerWork::bindings: usize
@@ -411,6 +456,7 @@ pub struct alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData
 impl alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::centers(&self) -> &[f64; 4]
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::compile(&self, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::prepared(&self) -> &alkat_distributions::modeling::gaussian_lpa::GaussianLpaData
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::scales(&self) -> &[f64; 4]
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData::training_log_jacobian(&self) -> f64
 impl alkat_distributions::modeling::gaussian_lpa::LpaStandardizedData
@@ -780,6 +826,31 @@ pub fn alkat_distributions::modeling::CholeskyNormalBatch::rules(&self) -> alkat
 impl core::fmt::Debug for alkat_distributions::modeling::CholeskyNormalBatch
 pub fn alkat_distributions::modeling::CholeskyNormalBatch::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct alkat_distributions::modeling::CholeskyNormalBatchWorkspace
+pub struct alkat_distributions::modeling::GaussianCoordinates(_)
+impl alkat_distributions::modeling::GaussianCoordinates
+pub const alkat_distributions::modeling::GaussianCoordinates::CENTERED: Self
+pub const alkat_distributions::modeling::GaussianCoordinates::NONCENTERED: Self
+pub fn alkat_distributions::modeling::GaussianCoordinates::declare(self, b: &mut alkat_core::model::assembly::ModelBuilder, name: &str, mu: alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Real>, tau: alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Positive>) -> core::result::Result<alkat_distributions::modeling::GaussianEffect, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::GaussianCoordinates::encode(self, mu: f64, tau: f64, physical: f64) -> core::result::Result<f64, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::GaussianCoordinates::new(fraction: f64) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::GaussianCoordinates::recover(self, mu: f64, tau: f64, latent: f64) -> core::result::Result<f64, alkat_core::model::assembly::AssemblyError>
+impl core::clone::Clone for alkat_distributions::modeling::GaussianCoordinates
+pub fn alkat_distributions::modeling::GaussianCoordinates::clone(&self) -> alkat_distributions::modeling::GaussianCoordinates
+impl core::cmp::PartialEq for alkat_distributions::modeling::GaussianCoordinates
+pub fn alkat_distributions::modeling::GaussianCoordinates::eq(&self, other: &alkat_distributions::modeling::GaussianCoordinates) -> bool
+impl core::fmt::Debug for alkat_distributions::modeling::GaussianCoordinates
+pub fn alkat_distributions::modeling::GaussianCoordinates::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::GaussianCoordinates
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::GaussianCoordinates
+#[non_exhaustive] pub struct alkat_distributions::modeling::GaussianEffect
+pub alkat_distributions::modeling::GaussianEffect::latent: alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Real>
+pub alkat_distributions::modeling::GaussianEffect::log_prior: alkat_core::model::assembly::Value
+pub alkat_distributions::modeling::GaussianEffect::physical: alkat_core::model::assembly::Value
+impl core::clone::Clone for alkat_distributions::modeling::GaussianEffect
+pub fn alkat_distributions::modeling::GaussianEffect::clone(&self) -> alkat_distributions::modeling::GaussianEffect
+impl core::fmt::Debug for alkat_distributions::modeling::GaussianEffect
+pub fn alkat_distributions::modeling::GaussianEffect::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::GaussianEffect
 pub struct alkat_distributions::modeling::NormalBatch
 impl alkat_distributions::modeling::NormalBatch
 pub fn alkat_distributions::modeling::NormalBatch::batch_workspace(&self) -> alkat_distributions::modeling::NormalBatchWorkspace
@@ -843,6 +914,12 @@ pub fn alkat_distributions::modeling::observation<D, F, O>(builder: &mut alkat_c
 pub fn alkat_distributions::modeling::observations<D, F, O>(builder: &mut alkat_core::model::assembly::ModelBuilder, events: alloc::vec::Vec<O>, parameters: &[alkat_core::model::assembly::Value], construct: F) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError> where D: alkat_core::distribution::ParameterScore + 'static, O: core::borrow::Borrow<<D as alkat_core::distribution::Distribution>::Event> + core::marker::Send + core::marker::Sync + 'static, F: core::ops::function::Fn(&[f64]) -> core::result::Result<D, <D as alkat_core::distribution::Distribution>::Error> + core::marker::Send + core::marker::Sync + 'static
 pub fn alkat_distributions::modeling::poisson_log_region_observations<O>(region: &mut alkat_core::model::tensor::RegionBuilder, events: alloc::vec::Vec<O>, log_rates: alkat_core::model::assembly::Value) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError> where O: core::borrow::Borrow<u64> + core::marker::Send + core::marker::Sync + 'static
 pub fn alkat_distributions::modeling::wiener4(builder: &mut alkat_core::model::assembly::ModelBuilder, event: alkat_distributions::prelude::WienerObservation, parameters: [alkat_core::model::assembly::Value; 4], options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::wiener4_trial(builder: &mut alkat_core::model::assembly::ModelBuilder, trial: alkat_distributions::wiener::WienerTrial, parameters: [alkat_core::model::assembly::Value; 4], window: core::option::Option<(f64, f64)>, options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::wiener4_trials(builder: &mut alkat_core::model::assembly::ModelBuilder, data: &alkat_distributions::wiener::WienerTrials, parameters: [alkat_core::model::assembly::Value; 4]) -> core::result::Result<alloc::vec::Vec<alkat_core::model::assembly::Value>, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::wiener5_trial(builder: &mut alkat_core::model::assembly::ModelBuilder, trial: alkat_distributions::wiener::WienerTrial, parameters: [alkat_core::model::assembly::Value; 5], window: core::option::Option<(f64, f64)>, options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::wiener5_trials(builder: &mut alkat_core::model::assembly::ModelBuilder, data: &alkat_distributions::wiener::WienerTrials, parameters: [alkat_core::model::assembly::Value; 5]) -> core::result::Result<alloc::vec::Vec<alkat_core::model::assembly::Value>, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::wiener7_trial(builder: &mut alkat_core::model::assembly::ModelBuilder, trial: alkat_distributions::wiener::WienerTrial, parameters: [alkat_core::model::assembly::Value; 7], window: core::option::Option<(f64, f64)>, options: alkat_distributions::prelude::WienerOptions) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::wiener7_trials(builder: &mut alkat_core::model::assembly::ModelBuilder, data: &alkat_distributions::wiener::WienerTrials, parameters: [alkat_core::model::assembly::Value; 7]) -> core::result::Result<alloc::vec::Vec<alkat_core::model::assembly::Value>, alkat_core::model::assembly::AssemblyError>
 pub mod alkat_distributions::multivariate
 pub struct alkat_distributions::multivariate::Categorical
 impl alkat_distributions::multivariate::Categorical

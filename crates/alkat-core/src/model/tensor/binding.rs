@@ -8,7 +8,20 @@ use super::*;
 const MAX_FIXED_BYTES: usize = 8 * 1024 * 1024;
 pub(super) enum Fixed {
     Value(Arc<[f64]>),
+    View(Box<views::Window>),
+    // A total, immutable read used only by other prepared views. Its
+    // canonical slot has no remaining native reader.
+    Elided,
     Numerical,
+}
+impl Fixed {
+    pub(super) fn values(&self) -> Option<&[f64]> {
+        match self {
+            Self::Value(data) => Some(data),
+            Self::View(window) => Some(window.values()),
+            Self::Numerical | Self::Elided => None,
+        }
+    }
 }
 pub(super) fn materialize(plan: &Plan, data: &[Arc<[f64]>]) -> Vec<Option<Fixed>> {
     materialize_with_limit(plan, data, MAX_FIXED_BYTES)
@@ -20,36 +33,43 @@ fn materialize_with_limit(plan: &Plan, data: &[Arc<[f64]>], limit: usize) -> Vec
     if limit == 0 {
         return Vec::new();
     }
-    let mut known: Vec<Option<Arc<[f64]>>> = vec![None; last + 1];
-    let mut fixed = Vec::new();
-    let mut bytes = 0;
+    let (mut fixed, mut bytes) = plan
+        .facts
+        .views
+        .as_ref()
+        .and_then(|recipe| recipe.prepare(plan, data, limit))
+        .unwrap_or_default();
+    // Resolve reshapes to an original owner. Borrow the owner's actual
+    // span, which can be a strict subrange of a shared allocation.
+    let mut owners: Vec<usize> = (0..=last).collect();
     for (i, node) in plan.nodes[..=last].iter().enumerate() {
         if !plan.active[i] {
             continue;
         }
         match &node.op {
-            Op::Data(j) => {
-                known[i] = Some(Arc::clone(&data[*j]));
-                continue;
-            }
-            Op::Constant(value) => {
-                known[i] = Some(Arc::clone(value));
-                continue;
-            }
+            Op::Data(_) | Op::Constant(_) => continue,
             Op::Alias(v) => {
-                known[i] = known[v.node].clone();
+                owners[i] = owners[v.node];
                 continue;
             }
             _ => {}
         }
-        if !plan.facts.binding_fixed(i) {
+        if !plan.facts.binding_fixed(i) || fixed.get(i).is_some_and(Option::is_some) {
             continue;
         }
         let needed = node.shape.elements * size_of::<f64>();
-        if needed > limit - bytes || node.inputs().iter().any(|v| known[v.node].is_none()) {
+        let known = |v: Value| {
+            let owner = owners[v.node];
+            match &plan.nodes[owner].op {
+                Op::Data(j) => Some(&*data[*j]),
+                Op::Constant(values) => Some(&**values),
+                _ => fixed.get(owner)?.as_ref()?.values(),
+            }
+        };
+        if needed > limit - bytes || node.inputs().iter().any(|&v| known(v).is_none()) {
             continue;
         }
-        let value = |v: Value| known[v.node].as_deref().expect("checked fixed dependency");
+        let value = |v| known(v).expect("checked fixed dependency");
         let mut out = vec![0.; node.shape.elements];
         match &node.op {
             Op::Unary(op, v) => kernels::unary_forward(*op, value(*v), &mut out),
@@ -68,14 +88,14 @@ fn materialize_with_limit(plan: &Plan, data: &[Arc<[f64]>], limit: usize) -> Vec
             }
             _ => unreachable!("checked binding builtin"),
         }
-        fixed.resize_with(i + 1, || None);
+        if i >= fixed.len() {
+            fixed.resize_with(i + 1, || None);
+        }
         if alkat_math::numeric::first_nonfinite(&out).is_some() {
             fixed[i] = Some(Fixed::Numerical);
         } else {
             bytes += needed;
-            let out: Arc<[f64]> = Arc::from(out);
-            known[i] = Some(Arc::clone(&out));
-            fixed[i] = Some(Fixed::Value(out));
+            fixed[i] = Some(Fixed::Value(out.into()));
         }
     }
     fixed
@@ -190,6 +210,7 @@ mod tests {
             .map(|f| match f {
                 Fixed::Value(v) => v.len() * 8,
                 Fixed::Numerical => 0,
+                Fixed::View(_) | Fixed::Elided => unreachable!("ordinary compilation"),
             })
             .sum();
         assert_eq!(bytes, 32);
@@ -203,6 +224,33 @@ mod tests {
         let p = b.compile(out).unwrap().bind(&[("data", &[2.])]).unwrap();
         assert!(matches!(p.fixed(out.node), Some(Fixed::Value(v)) if **v == [-2.]));
     }
+    #[test]
+    fn view_payload_limits_fall_back_before_eliding_any_dependencies() {
+        let mut b = RegionBuilder::new();
+        let data = b.data("x", Shape::new(vec![8]).unwrap()).unwrap();
+        let perm = b
+            .gather(
+                data,
+                Shape::new(vec![8]).unwrap(),
+                vec![7, 2, 1, 6, 0, 5, 4, 3],
+            )
+            .unwrap();
+        let output = b
+            .gather(perm, Shape::new(vec![3]).unwrap(), vec![2, 5, 7])
+            .unwrap();
+        let program = b.compile_with_immutable_views(output).unwrap();
+        let bound = program
+            .bind(&[("x", &[0., 1., 2., 3., 4., 5., 6., 7.])])
+            .unwrap();
+        let fixed = materialize_with_limit(&bound.plan, &bound.data, 24);
+        assert!(matches!(fixed[perm.node], Some(Fixed::Elided)));
+        assert_eq!(
+            fixed[output.node].as_ref().unwrap().values().unwrap(),
+            [1., 5., 3.]
+        );
+        assert!(materialize_with_limit(&bound.plan, &bound.data, 23).is_empty());
+    }
+
     #[test]
     fn deferred_builtin_errors_do_not_execute_callbacks_or_factories_at_binding() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

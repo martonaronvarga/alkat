@@ -93,6 +93,38 @@ fn fitted_predictions_agree_with_distribution_scores_for_all_families_and_masks(
             fitted.log_likelihood(&bound).unwrap().to_bits(),
             expected.total().to_bits()
         );
+        let standardized = bound.standardized().unwrap();
+        let scales = standardized.scales();
+        let mut scaled_point = weights.to_vec();
+        for mean in means {
+            scaled_point.extend((0..4).map(|j| (mean[j] - standardized.centers()[j]) / scales[j]));
+        }
+        for covariance in &covariances {
+            for i in 0..4 {
+                for j in 0..4 {
+                    if full || i == j {
+                        scaled_point.push(covariance[i][j] / (scales[i] * scales[j]));
+                    }
+                }
+            }
+        }
+        let scaled_fit = FittedGaussianLpa::new(spec, &scaled_point).unwrap();
+        let sample = standardized.prepared();
+        let raw = scaled_fit.log_likelihood(sample).unwrap() - standardized.training_log_jacobian();
+        assert!((raw - expected.total()).abs() < 1e-12);
+        let actual = scaled_fit.classify(sample).unwrap();
+        let reference = fitted.classify(&bound).unwrap();
+        assert_eq!(actual.modal_sizes(), reference.modal_sizes());
+        for (a, b) in actual
+            .expected_sizes()
+            .iter()
+            .zip(reference.expected_sizes())
+        {
+            assert!((a - b).abs() < 1e-12);
+        }
+        assert!(
+            (actual.modal_log_posterior_sum() - reference.modal_log_posterior_sum()).abs() < 1e-12
+        );
         // A shared large quadratic invokes the far-tail log-odds path.
         let tail = [[Some(1e12), None, Some(0.1), None]];
         let mut reference = Vec::new();

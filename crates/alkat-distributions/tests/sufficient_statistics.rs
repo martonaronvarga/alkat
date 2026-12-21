@@ -2,7 +2,10 @@
 use alkat_core::{
     model::{
         TransformedTarget,
-        assembly::{ModelBuilder, NativeModel},
+        assembly::{
+            LikelihoodRoute, ModelBuilder, NativeModel, SamplingRejection as Reject,
+            SamplingRequest, SamplingStrategy,
+        },
     },
     target::LogDensityGradient,
 };
@@ -129,7 +132,97 @@ fn bernoulli_counts_preserve_normalized_values_scores_and_original_rows() {
         let joint = b.sum_value(terms).unwrap();
         b.likelihood("responses", joint).unwrap();
         let model = b.finish().unwrap().bind().compile().unwrap();
-        let selected = model.clone().into_target_with_reuse(1024, &budget).unwrap();
+        let (_, recipe) = model
+            .likelihood_lowering::<AffineRows<BernoulliLogit>>(joint)
+            .unwrap();
+        // A scoped request that skips grouping must not initialize its shared cache.
+        let request = SamplingRequest::new(1024, &budget);
+        let (_, constrained) = model
+            .clone()
+            .into_target_with_plan(request.with_strategy(SamplingStrategy::Rows))
+            .unwrap();
+        assert_eq!(constrained.decisions[0].rejection, Some(Reject::Strategy));
+        assert_eq!(constrained.decisions[1].kernel, "bernoulli-logit.rows");
+        assert_eq!(constrained.decisions[1].rejection, None);
+        let (_, forbidden) = model
+            .clone()
+            .into_target_with_plan(request.with_preparation_limit(rows - 1))
+            .unwrap();
+        assert_eq!(forbidden.route, LikelihoodRoute::Declined);
+        assert!(
+            forbidden
+                .decisions
+                .iter()
+                .all(|d| d.rejection == Some(Reject::PreparationLimit))
+        );
+        assert_eq!(recipe.prepared_group_storage(), None);
+
+        use alkat_core::model::{ExecutionCost, assembly::SamplingCosts};
+        let cost = |accepted| ExecutionCost {
+            accepted,
+            ..ExecutionCost::default()
+        };
+        let mut costs = SamplingCosts::new(&model, &budget, cost(10.));
+        costs.rows = Some(cost(5.));
+        costs.summary = Some(cost(7.));
+        let (_, ranked) = model
+            .clone()
+            .into_target_with_plan(request.with_costs(&costs))
+            .unwrap();
+        assert_eq!(ranked.decisions[0].rejection, Some(Reject::Cost));
+        assert_eq!(ranked.decisions[1].rejection, None);
+        assert_eq!(recipe.prepared_group_storage(), None);
+
+        // A cheap but inapplicable summary must fall through to the next
+        // complete alternative, including a real evaluation of that target.
+        costs.summary = Some(cost(1.));
+        let (ranked_target, ranked) = model
+            .clone()
+            .into_target_with_plan(request.with_costs(&costs))
+            .unwrap();
+        assert_eq!(
+            ranked.decisions[0].rejection,
+            (distinct == rows).then_some(Reject::InsufficientRepetition)
+        );
+        assert_eq!(
+            ranked.decisions[1].rejection,
+            (distinct != rows).then_some(Reject::Cost)
+        );
+        assert_eq!(
+            ranked.estimated_ns,
+            Some(if distinct == rows { 5120. } else { 1024. })
+        );
+        ranked_target.logp_grad(&[0.2, 0.1], &mut [0.; 2]).unwrap();
+        assert_eq!(ranked.accepted(), 1);
+
+        let (selected, plan) = model
+            .clone()
+            .into_target_with_reuse_report(1024, &budget)
+            .unwrap();
+        assert_eq!(plan.expected_evaluations, 1024);
+        assert_eq!(plan.decisions[0].kernel, "bernoulli-logit.groups");
+        assert_eq!(
+            plan.decisions[0].rejection,
+            (distinct == rows).then_some(Reject::InsufficientRepetition)
+        );
+        assert_eq!(plan.decisions.last().unwrap().rejection, None);
+        if distinct == rows {
+            assert_eq!(plan.decisions[1].kernel, "bernoulli-logit.rows");
+        }
+        assert_eq!(plan.likelihoods, ["responses"]);
+        assert_eq!(plan.binding_identity, model.binding().identity());
+        assert_eq!(&*plan.budget, &budget);
+        assert_eq!(plan.affine.len(), 1);
+        assert_eq!(plan.affine[0].rows, rows);
+        assert_eq!(plan.affine[0].coefficients, 0..2);
+        assert!(plan.affine[0].has_sampling_rule);
+        assert_eq!(plan.route, LikelihoodRoute::Ordered);
+        let (_, short) = model
+            .clone()
+            .into_target_with_reuse_report(1, &budget)
+            .unwrap();
+        assert_eq!(short.route, LikelihoodRoute::Declined);
+        assert_eq!(short.affine[0].matrix, plan.affine[0].matrix);
         let reference = model.clone().into_target().unwrap();
         let report = model
             .clone()
@@ -137,9 +230,6 @@ fn bernoulli_counts_preserve_normalized_values_scores_and_original_rows() {
             .unwrap()
             .into_model()
             .batch_likelihood()
-            .unwrap();
-        let (_, recipe) = model
-            .likelihood_lowering::<AffineRows<BernoulliLogit>>(joint)
             .unwrap();
         assert_eq!(
             recipe.prepared_group_storage().map(|(groups, _)| groups),
@@ -151,16 +241,19 @@ fn bernoulli_counts_preserve_normalized_values_scores_and_original_rows() {
         if let Some(event) = constant_event {
             points.push([if event { f64::MAX } else { -f64::MAX }, 0.]);
         }
-        for q in points {
+        for (index, q) in points.into_iter().enumerate() {
             assert_eq!(
                 selected.probe_likelihood_replacement(&q),
                 Some(true),
                 "{distinct} {constant_event:?} {q:?}"
             );
             report.evaluate(&q, &mut reported).unwrap();
+            assert_eq!(plan.accepted(), index);
+            assert_eq!(plan.fallbacks(), 0);
             let mut actual_gradient = [0.; 2];
             let mut authored_gradient = [0.; 2];
             let actual = selected.logp_grad(&q, &mut actual_gradient).unwrap();
+            assert_eq!(plan.accepted(), index + 1);
             let authored = reference.logp_grad(&q, &mut authored_gradient).unwrap();
             let mut expected = 0.;
             let mut expected_gradient = [0.; 2];
@@ -206,6 +299,7 @@ fn bernoulli_counts_preserve_normalized_values_scores_and_original_rows() {
                 [1e9, 0.]
             };
             assert_eq!(selected.probe_likelihood_replacement(&stress), Some(false));
+            assert_eq!(plan.fallbacks(), 0);
             assert_eq!(strict.probe_likelihood_replacement(&stress), Some(true));
             let (mut g, mut h) = ([0.; 2], [0.; 2]);
             assert_eq!(
@@ -213,10 +307,73 @@ fn bernoulli_counts_preserve_normalized_values_scores_and_original_rows() {
                 reference.logp_grad(&stress, &mut h).unwrap().to_bits()
             );
             assert_eq!(g.map(f64::to_bits), h.map(f64::to_bits));
+            assert_eq!(plan.fallbacks(), 1);
+            assert_eq!((short.accepted(), short.fallbacks()), (0, 0));
             assert_eq!(
                 selected.probe_likelihood_replacement(&[0.25, -0.5]),
                 Some(true)
             );
         }
     }
+}
+
+#[test]
+fn authored_only_does_not_count_as_a_fallback() {
+    let mut b = ModelBuilder::new();
+    let x = b.real("x").unwrap();
+    b.likelihood("term", x.expr()).unwrap();
+    use alkat_core::model::{ExecutionCost, assembly::SamplingCosts};
+    let model = b.finish().unwrap().bind().compile().unwrap();
+    let budget = [[1e-8; 2]; 2];
+    let direct = ExecutionCost {
+        accepted: 4.,
+        ..ExecutionCost::default()
+    };
+    let mut costs = SamplingCosts::new(&model, &budget, direct);
+    costs.rows = Some(ExecutionCost {
+        accepted: 1.,
+        ..direct
+    });
+    let (_, unrecognized) = model
+        .clone()
+        .into_target_with_plan(SamplingRequest::new(64, &budget).with_costs(&costs))
+        .unwrap();
+    assert_eq!(unrecognized.route, LikelihoodRoute::Unrecognized);
+    assert_eq!(unrecognized.estimated_ns, Some(256.));
+    assert_eq!(unrecognized.decisions[0].rejection, Some(Reject::NoMatch));
+    let (target, report) = model.into_target_with_reuse_report(64, &budget).unwrap();
+    assert_eq!(report.route, LikelihoodRoute::Unrecognized);
+    assert_eq!(report.likelihoods, ["term"]);
+    assert_eq!(report.decisions[0].rejection, Some(Reject::NoMatch));
+    assert_eq!(target.logp_grad(&[0.25], &mut [0.]).unwrap(), 0.25);
+    assert_eq!((report.accepted(), report.fallbacks()), (0, 0));
+}
+
+#[test]
+fn opaque_callbacks_keep_authored_semantics_and_explain_the_boundary() {
+    let mut b = ModelBuilder::new();
+    let x = b.real("x").unwrap().expr();
+    let root = b
+        .custom(&[x], |p, g| {
+            g[0] = -p[0];
+            Ok(-0.5 * p[0] * p[0])
+        })
+        .unwrap();
+    b.likelihood("opaque", root).unwrap();
+    let request =
+        SamplingRequest::new(1024, &[[1e-8; 2]; 2]).with_strategy(SamplingStrategy::Summary);
+    let (target, plan) = b
+        .finish()
+        .unwrap()
+        .bind()
+        .compile()
+        .unwrap()
+        .into_target_with_plan(request)
+        .unwrap();
+    assert_eq!(plan.route, LikelihoodRoute::Unrecognized);
+    assert_eq!(plan.decisions[0].root, Some(root));
+    assert_eq!(plan.decisions[0].rejection, Some(Reject::OpaqueFactor));
+    let mut g = [0.];
+    assert_eq!(target.logp_grad(&[2.], &mut g).unwrap(), -2.);
+    assert_eq!(g, [-2.]);
 }

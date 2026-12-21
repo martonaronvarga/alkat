@@ -440,3 +440,72 @@ starts close to an absorbing boundary can exhaust the refinement budget,
 especially for scores. Unresolved evaluations return a numerical error.
 For numerical exploration, `WienerOptions::new(1e-8)` is a practical starting
 tolerance. Check sensitivity on the time ranges and parameter regimes you fit.
+
+An [independent score test](../tools/downstream-conformance/tests/wiener_variability.rs)
+integrates the spectral survival modes over delay, start and drift, then
+differences the resulting log probabilities. It checks all Wiener5 and
+Wiener7 parameter scores for both boundaries, both drift signs, CDF,
+survival and finite bins. The deadlines in this test exceed the full
+nondecision interval. It provides no error guarantee near zero decision time.
+The same reference checks a two-coefficient Wiener7 drift fit with the
+other six parameters held fixed. This example estimates a baseline and
+contrast from exact responses, timeouts and window-selected choices.
+
+### Assemble participant-specific likelihoods
+
+Use `wiener4_trial`, `wiener5_trial` or `wiener7_trial` for one observation.
+Each takes a parameter-expression array in the order shown above, an optional
+inclusion window and numerical options. For observations sharing every
+parameter expression, pass a prepared `WienerTrials` to the corresponding
+plural helper. It returns one log likelihood per trial in input order.
+
+```rust
+use alkat::{
+    distributions::modeling::{normal, wiener4_trial, wiener4_trials},
+    model::assembly::ModelBuilder,
+    wiener::{Boundary, WienerOptions, WienerTrial, WienerTrials},
+};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let mut b = ModelBuilder::new();
+let mu = b.real("population_drift")?;
+let prior = normal(&mut b, mu, 0., 1.)?;
+b.prior("population", prior)?;
+let alpha = b.constant(1.2)?;
+let tau = b.constant(0.15)?;
+let beta = b.constant(0.5)?;
+let timeout = WienerTrial::RightCensored { deadline: 0.65, boundary: None };
+let trials = WienerTrials::new(vec![timeout, timeout])?;
+for i in 0..2 {
+    let z = b.real(&format!("offset{i}"))?;
+    let prior = normal(&mut b, z, 0., 1.)?;
+    b.prior(&format!("subject_prior{i}"), prior)?;
+    let offset = b.multiply(0.5, z)?;
+    let drift = b.add(mu, offset)?;
+    let parameters = [alpha, tau, beta, drift];
+    let terms = wiener4_trials(&mut b, &trials, parameters)?;
+    for (row, term) in terms.into_iter().enumerate() {
+        b.likelihood(&format!("subject{i}/timeout{row}"), term)?;
+    }
+
+    // A separate protocol records bins only for responses in (0.35, 0.9].
+    let bin = WienerTrial::Interval {
+        lower_rt: 0.31, upper_rt: 0.6, boundary: Some(Boundary::Upper),
+    };
+    let term = wiener4_trial(&mut b, bin, parameters, Some((0.35, 0.9)), WienerOptions::default())?;
+    b.likelihood(&format!("subject{i}/retained"), term)?;
+}
+let posterior = b.compile()?.select_posterior()?.into_objective()?;
+# let _ = posterior;
+# Ok(())
+# }
+```
+
+Each call shares repeated deadlines, bins and the inclusion probability
+only within its own parameter tuple. Two participants can have the same
+deadline and different drift derivatives even when their current drifts
+coincide. A new evaluation recomputes probabilities at the new parameters.
+Register every occurrence as a named likelihood. For pointwise reports,
+use `PredictiveUnit` to specify which trials belong together and which
+participant effects are held conditional. Grouping trials performs no
+integration over those effects.

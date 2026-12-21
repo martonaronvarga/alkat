@@ -1,8 +1,9 @@
 //! AOT-specialized observed-data density and gradient reduction.
 
 use super::{
-    CompensatedSum, E, GaussianLpaData, GaussianLpaSpec, INDICATORS, LpaCovariance, MAX_PROFILES,
-    ObservedCovariance, Pattern, center_tail, normalize, validate_weights,
+    CompensatedSum, E, GaussianLpaData, GaussianLpaSpec, INDICATORS, LpaCovariance, LpaScoreKernel,
+    LpaScoreWork, MAX_PROFILES, ObservedCovariance, Pattern, center_tail, normalize,
+    validate_weights,
 };
 mod moments;
 mod ordered;
@@ -46,7 +47,8 @@ struct Evaluation<'a> {
     likelihood: CompensatedSum,
 }
 
-pub(super) fn evaluate(
+#[cfg(test)]
+fn evaluate(
     data: &GaussianLpaData,
     spec: GaussianLpaSpec,
     point: &[f64],
@@ -54,58 +56,60 @@ pub(super) fn evaluate(
     scores: &mut [CompensatedSum],
     ordered: Option<(&OrderedReuse, &mut [RowScore])>,
 ) -> Result<f64, E> {
-    evaluate_impl(
+    evaluate_impl::<false>(
         data,
         spec,
         point,
         gradient,
         scores,
         ordered,
-        RowKernel::Scalar,
+        LpaScoreKernel::Scalar,
     )
+    .map(|(value, _)| value)
 }
 
 /// Opt-in row-local SIMD for high-K varying-full covariance. The scalar
 /// likelihood, normalization, admission, and accumulation are unchanged.
-pub(super) fn evaluate_vvv_simd(
+#[cfg(test)]
+fn evaluate_vvv_simd(
     data: &GaussianLpaData,
     spec: GaussianLpaSpec,
     point: &[f64],
     gradient: &mut [f64],
     scores: &mut [CompensatedSum],
 ) -> Result<f64, E> {
-    let kernel = if spec.covariance == LpaCovariance::VaryingFull && spec.profiles >= 7 {
-        RowKernel::Simd(pulp::Arch::new())
-    } else {
-        RowKernel::Scalar
-    };
-    evaluate_impl(data, spec, point, gradient, scores, None, kernel)
+    evaluate_impl::<false>(
+        data,
+        spec,
+        point,
+        gradient,
+        scores,
+        None,
+        LpaScoreKernel::VvvSimd,
+    )
+    .map(|(value, _)| value)
 }
 
-pub(super) fn evaluate_vvv_moments(
-    data: &GaussianLpaData,
-    spec: GaussianLpaSpec,
-    point: &[f64],
-    gradient: &mut [f64],
-    scores: &mut [CompensatedSum],
-) -> Result<f64, E> {
-    let kernel = if spec.covariance == LpaCovariance::VaryingFull && spec.profiles >= 7 {
-        RowKernel::Moments
-    } else {
-        RowKernel::Scalar
-    };
-    evaluate_impl(data, spec, point, gradient, scores, None, kernel)
-}
-
-fn evaluate_impl(
+pub(super) fn evaluate_impl<const REPORT: bool>(
     data: &GaussianLpaData,
     spec: GaussianLpaSpec,
     point: &[f64],
     gradient: &mut [f64],
     scores: &mut [CompensatedSum],
     mut ordered: Option<(&OrderedReuse, &mut [RowScore])>,
-    kernel: RowKernel,
-) -> Result<f64, E> {
+    requested: LpaScoreKernel,
+) -> Result<(f64, LpaScoreWork), E> {
+    let kernel = match (spec.covariance, spec.profiles, requested) {
+        (LpaCovariance::VaryingFull, 7..=8, LpaScoreKernel::VvvSimd) => {
+            RowKernel::Simd(pulp::Arch::new())
+        }
+        (LpaCovariance::VaryingFull, 7..=8, LpaScoreKernel::VvvMoments) => RowKernel::Moments,
+        _ => RowKernel::Scalar,
+    };
+    let mut work = LpaScoreWork::default();
+    if REPORT && let Some((plan, _)) = &ordered {
+        work.replayed_rows = plan.replayed_rows();
+    }
     let weights = &point[..spec.profiles];
     validate_weights(weights)?;
     data.validate_covariances::<true>(spec, point)?;
@@ -120,14 +124,26 @@ fn evaluate_impl(
     for (index, (pattern, active)) in data.patterns().enumerate() {
         match kernel {
             RowKernel::Simd(arch) => {
-                evaluator.by_width_simd(pattern, active, arch)?;
+                let used = evaluator.by_width_simd(pattern, active, arch)?;
+                if REPORT {
+                    work.simd_masks += usize::from(used);
+                    work.scalar_masks += usize::from(!used);
+                }
                 continue;
             }
             RowKernel::Moments => {
-                evaluator.by_width::<true, false, true>(pattern, active, None)?;
+                let used = evaluator.by_width::<true, false, true>(pattern, active, None)?;
+                if REPORT {
+                    work.moment_masks += usize::from(used);
+                    work.scalar_masks += usize::from(!used);
+                }
                 continue;
             }
-            RowKernel::Scalar => {}
+            RowKernel::Scalar => {
+                if REPORT {
+                    work.scalar_masks += 1;
+                }
+            }
         }
         // OrderedReuse is built only for the unweighted binding. Its pattern
         // indices therefore match the traversal, which skips no masks.
@@ -168,7 +184,7 @@ fn evaluate_impl(
     for (out, sum) in gradient.iter_mut().zip(scores) {
         *out = sum.total();
     }
-    Ok(likelihood)
+    Ok((likelihood, work))
 }
 
 impl Evaluation<'_> {
@@ -177,7 +193,7 @@ impl Evaluation<'_> {
         pattern: &Pattern,
         active: Option<&[(usize, u64)]>,
         ordered: Option<OrderedVisits<'_>>,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         match pattern.columns.len() {
             1 => self.pattern::<1, FULL, SHARED, MOMENTS>(pattern, active, ordered),
             2 => self.pattern::<2, FULL, SHARED, MOMENTS>(pattern, active, ordered),
@@ -192,7 +208,7 @@ impl Evaluation<'_> {
         pattern: &Pattern,
         active: Option<&[(usize, u64)]>,
         ordered: Option<OrderedVisits<'_>>,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         let columns: &[usize; D] = pattern
             .columns
             .as_slice()
@@ -203,7 +219,7 @@ impl Evaluation<'_> {
         debug_assert!(remainder.is_empty());
         if MOMENTS && moments::try_accumulate(&mut kernel, rows, active, self) {
             kernel.write_back(self, columns);
-            return Ok(());
+            return Ok(true);
         }
         // Choose traversal once, not inside the row loop. The weighted view
         // continues to skip zero occurrences in ascending packed row order.
@@ -234,7 +250,7 @@ impl Evaluation<'_> {
             }
         }
         kernel.write_back(self, columns);
-        Ok(())
+        Ok(false)
     }
 }
 

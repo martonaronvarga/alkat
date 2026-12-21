@@ -16,17 +16,25 @@ mod fusion;
 mod kernels;
 mod lowering;
 mod pullback;
+mod recipe;
 mod registration;
+mod rows;
 pub(super) use registration::{LikelihoodNode, LikelihoodOperation};
 mod source;
 mod sparse;
 mod storage;
+mod views;
 pub use alkat_math::gemm::{
     MatrixArithmetic, MatrixCpu, MatrixPolicyError, MatrixProvider, MatrixRequest, MatrixThreads,
     ResolvedMatrix,
 };
 pub(super) use execute::RegionCurvature;
+#[cfg(any(test, alkat_l42_joint))]
+#[doc(hidden)]
+pub use execute::{QualificationDemand, QualificationQuery, neural};
 pub use execute::{TensorBatch, TensorJvp, TensorPotential, TensorWorkspace};
+pub use fusion::loops::MapSchedule;
+pub use recipe::ScheduleIdentity;
 pub use registration::{
     BindingInputs, BlockInputs, BlockJvp, BlockPreparation, BlockRules, BlockTangents, BlockType,
     BlockVjp, BlockVjpJvp, ElementType,
@@ -371,6 +379,7 @@ pub struct RegionBuilder {
     dimension: usize,
     slots: usize,
     matrix_kernel: ResolvedMatrix,
+    map_requests: Vec<fusion::loops::Request>,
 }
 impl RegionBuilder {
     pub(super) fn new() -> Self {
@@ -382,6 +391,7 @@ impl RegionBuilder {
             dimension: 0,
             slots: 0,
             matrix_kernel: ResolvedMatrix::COMPENSATED,
+            map_requests: Vec::new(),
         }
     }
     /// Sets the request for subsequent matrix operations in this lexical builder.
@@ -796,8 +806,25 @@ impl RegionBuilder {
     /// Compiles a fixed-shape region, pruning unreachable operations. Regions
     /// retain structured conditionals/loops; tensor elements are not scalar nodes.
     /// # Errors
-    /// Rejects a foreign output value or overflowing nested workspace storage.
-    pub fn compile(mut self, output: Value) -> Result<TensorProgram, E> {
+    /// Rejects a foreign output value, an unproved [map schedule](Self::schedule_maps)
+    /// or overflowing nested workspace storage.
+    pub fn compile(self, output: Value) -> Result<TensorProgram, E> {
+        self.compile_region(output, false)
+    }
+
+    /// Also search for equivalent ways to prepare gathers and reshapes of
+    /// immutable data and constants. A bounded search can share slices or
+    /// compose indices before binding. Exhausted limits keep ordinary
+    /// preparation. Logical nodes, native workspace sizes and derivative
+    /// order are unchanged. This option makes no runtime speed guarantee.
+    ///
+    /// # Errors
+    /// Same as [`Self::compile`].
+    pub fn compile_with_immutable_views(self, output: Value) -> Result<TensorProgram, E> {
+        self.compile_region(output, true)
+    }
+
+    fn compile_region(mut self, output: Value, plan_views: bool) -> Result<TensorProgram, E> {
         self.real_node(output)?;
         let mut active = vec![false; self.nodes.len()];
         active[output.node] = true;
@@ -832,10 +859,12 @@ impl RegionBuilder {
             execution: None,
             adjoint_writes: None,
         };
-        let schedule = fusion::schedule(&plan, true);
-        if !schedule.is_empty() {
-            plan.execution = Some(Box::new(fusion::Schedule::new(&plan, schedule)));
-        } else {
+        if plan_views {
+            plan.facts.plan_views = true;
+            plan.facts.views = views::compile(&plan);
+        }
+        plan.execution = fusion::Schedule::compile(&plan, self.map_requests)?;
+        if plan.execution.is_none() {
             storage::reuse_primals(&mut plan)?;
             plan.adjoint_writes = lowering::AdjointWrites::compile(&plan);
         }

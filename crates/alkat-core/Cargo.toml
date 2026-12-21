@@ -23,6 +23,7 @@ bench = false
 [dependencies]
 tracing = { workspace = true, optional = true }
 rand.workspace = true
+sha2.workspace = true
 alkat-math.workspace = true
 thiserror.workspace = true
 

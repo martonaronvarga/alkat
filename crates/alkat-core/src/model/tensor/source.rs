@@ -125,7 +125,7 @@ impl BoundProgram {
                 continue;
             }
             writeln!(source, "let (n{i}, rest)=rest.split_at_mut({len});").unwrap();
-            if let Some(binding::Fixed::Value(values)) = self.fixed(i) {
+            if let Some(values) = self.fixed(i).and_then(binding::Fixed::values) {
                 // Keep the existing scratch/residual layout: a prepared read
                 // replaces arithmetic, not its identity or publication boundary.
                 // Scalar FP stores retain type information for the pinned AD

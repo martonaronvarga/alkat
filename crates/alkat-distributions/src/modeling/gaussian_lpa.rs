@@ -17,6 +17,7 @@ mod em;
 mod fitted;
 mod generated;
 mod information;
+mod point;
 mod relative;
 mod scoring;
 pub use em::{LpaEm, LpaEmMap};
@@ -26,6 +27,7 @@ pub use generated::{
     LpaServerWork,
 };
 pub use information::LpaInformation;
+pub use point::{LpaConstrainedPoint, LpaOptimizerPoint};
 use relative::center_tail;
 
 const INDICATORS: usize = 4;
@@ -64,6 +66,21 @@ pub enum LpaScoreKernel {
     /// mean and covariance scores are rounded differently, so solver
     /// trajectories are not promised to match the reference.
     VvvMoments,
+}
+
+/// Work actually completed by one constrained likelihood and score evaluation.
+/// The three mask counts partition the positive-frequency observation patterns.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LpaScoreWork {
+    /// Reference groups, including scalar fallbacks and ordered reuse.
+    pub scalar_masks: usize,
+    /// Groups with at least one vector packet, including any scalar component tail.
+    pub simd_masks: usize,
+    /// Groups whose whitened moment reduction passed all numerical guards.
+    pub moment_masks: usize,
+    /// Duplicate occurrences served by the ordered cache within scalar groups.
+    pub replayed_rows: usize,
 }
 
 impl LpaCovariance {
@@ -218,6 +235,16 @@ pub struct LpaStandardizedData {
 }
 
 impl LpaStandardizedData {
+    /// Borrows the transformed training sample, including its frequencies.
+    ///
+    /// Use standardized means and covariances for scoring, classification and
+    /// fitted likelihoods. Subtract [`Self::training_log_jacobian`] once to
+    /// report a training log likelihood in original units. For a new resample,
+    /// bind frequencies on the original data and standardize again.
+    pub fn prepared(&self) -> &GaussianLpaData {
+        &self.data
+    }
+
     /// The observed frequency-weighted means used to center the indicators.
     pub fn centers(&self) -> &[f64; INDICATORS] {
         &self.centers
@@ -296,7 +323,8 @@ impl GaussianLpaData {
     ///
     /// # Errors
     /// Rejects the wrong number of weights, a total above 2^53 or missing
-    /// indicator support in the resulting sample.
+    /// indicator support in the resulting sample. A standardized sample
+    /// cannot restore rows discarded at zero frequency during preparation.
     pub fn with_frequencies(&self, frequencies: &[u64]) -> Result<Self, E> {
         if frequencies.len() != self.source_count {
             return Err(E::Shape);
@@ -307,6 +335,9 @@ impl GaussianLpaData {
                 .filter(|&sum| sum <= MAX_FREQUENCY_TOTAL)
                 .ok_or(E::Shape)
         })?;
+        // A standardized binding retains original indices but only stores
+        // positive-frequency rows. Never count an omitted row as observed.
+        let mut retained_count = 0;
         let mut observed = 0;
         let active = self
             .patterns
@@ -318,6 +349,7 @@ impl GaussianLpaData {
                     .enumerate()
                     .filter_map(|(row, &source)| {
                         let frequency = frequencies[source];
+                        retained_count += frequency;
                         (frequency != 0).then_some((row, frequency))
                     })
                     .collect::<Vec<_>>();
@@ -329,7 +361,7 @@ impl GaussianLpaData {
                 rows
             })
             .collect::<Arc<[_]>>();
-        if observed != (1 << INDICATORS) - 1 {
+        if retained_count != observation_count || observed != (1 << INDICATORS) - 1 {
             return Err(E::Shape);
         }
         Ok(Self {
@@ -525,7 +557,7 @@ impl GaussianLpaData {
     /// Propagates model construction errors. Evaluation rejects nonrepresentable
     /// points, scores and factorizations.
     pub fn compile(&self, spec: GaussianLpaSpec) -> Result<Executable, E> {
-        self.compile_scored(spec, None, LpaScoreKernel::Scalar)
+        self.compile_with_score_kernel(spec, LpaScoreKernel::Scalar)
     }
 
     /// Compiles a likelihood that can reuse identical row scores on expanded data.
@@ -543,10 +575,11 @@ impl GaussianLpaData {
         spec: GaussianLpaSpec,
         byte_limit: usize,
     ) -> Result<Executable, E> {
-        self.compile_scored(
+        self.compile_scored::<false>(
             spec,
             self.prepare_ordered_scores(byte_limit),
             LpaScoreKernel::Scalar,
+            |_| {},
         )
     }
 
@@ -579,14 +612,40 @@ impl GaussianLpaData {
         spec: GaussianLpaSpec,
         kernel: LpaScoreKernel,
     ) -> Result<Executable, E> {
-        self.compile_scored(spec, None, kernel)
+        self.compile_scored::<false>(spec, None, kernel, |_| {})
     }
 
-    fn compile_scored(
+    /// Compiles with an observer for qualifying an explicit score policy.
+    ///
+    /// The observer runs once per successful constrained score computation,
+    /// before the enclosing optimizer chart or fit is checked. Failed kernels
+    /// publish no partial work. All contexts share the observer, so use a
+    /// separate compilation per candidate when attributing totals. Its cost
+    /// is part of evaluation time. Ordinary compilation omits instrumentation.
+    ///
+    /// # Errors
+    /// Rejects an ordered cache combined with a non-scalar kernel and
+    /// propagates model construction errors.
+    pub fn compile_with_score_observer(
+        &self,
+        spec: GaussianLpaSpec,
+        kernel: LpaScoreKernel,
+        ordered_byte_limit: Option<usize>,
+        observe: impl Fn(LpaScoreWork) + Send + Sync + 'static,
+    ) -> Result<Executable, E> {
+        if ordered_byte_limit.is_some() && kernel != LpaScoreKernel::Scalar {
+            return Err(E::Shape);
+        }
+        let ordered = ordered_byte_limit.and_then(|limit| self.prepare_ordered_scores(limit));
+        self.compile_scored::<true>(spec, ordered, kernel, observe)
+    }
+
+    fn compile_scored<const REPORT: bool>(
         &self,
         spec: GaussianLpaSpec,
         ordered: Option<Arc<scoring::OrderedReuse>>,
         kernel: LpaScoreKernel,
+        observe: impl Fn(LpaScoreWork) + Send + Sync + 'static,
     ) -> Result<Executable, E> {
         let mut model = ModelBuilder::new();
         let k = spec.profiles;
@@ -648,35 +707,26 @@ impl GaussianLpaData {
         }
         let input_count = inputs.len();
         let data = self.clone();
-        let likelihood = if let Some(plan) = ordered {
-            let cache_len = plan.scratch_len();
-            model.custom_with_scratch(
-                &inputs,
-                move || {
-                    (
-                        vec![CompensatedSum::default(); input_count],
-                        vec![scoring::RowScore::default(); cache_len],
-                    )
-                },
-                move |point, gradient, (sums, cache)| {
-                    scoring::evaluate(&data, spec, point, gradient, sums, Some((&plan, cache)))
-                },
-            )?
-        } else {
-            model.custom_with_scratch(
-                &inputs,
-                move || vec![CompensatedSum::default(); input_count],
-                move |point, gradient, sums| match kernel {
-                    LpaScoreKernel::Scalar => data.evaluate(spec, point, gradient, sums),
-                    LpaScoreKernel::VvvSimd => {
-                        scoring::evaluate_vvv_simd(&data, spec, point, gradient, sums)
-                    }
-                    LpaScoreKernel::VvvMoments => {
-                        scoring::evaluate_vvv_moments(&data, spec, point, gradient, sums)
-                    }
-                },
-            )?
-        };
+        let cache_len = ordered.as_ref().map_or(0, |plan| plan.scratch_len());
+        let likelihood = model.custom_with_scratch(
+            &inputs,
+            move || {
+                (
+                    vec![CompensatedSum::default(); input_count],
+                    vec![scoring::RowScore::default(); cache_len],
+                )
+            },
+            move |point, gradient, (sums, cache)| {
+                let reuse = ordered.as_deref().map(|plan| (plan, cache.as_mut_slice()));
+                let (value, work) = scoring::evaluate_impl::<REPORT>(
+                    &data, spec, point, gradient, sums, reuse, kernel,
+                )?;
+                if REPORT {
+                    observe(work);
+                }
+                Ok(value)
+            },
+        )?;
         model.likelihood("observed Gaussian mixture", likelihood)?;
         let definition = model.finish()?;
         definition.bind().compile()
@@ -710,16 +760,6 @@ impl GaussianLpaData {
             }
         }
         Ok(())
-    }
-
-    fn evaluate(
-        &self,
-        spec: GaussianLpaSpec,
-        point: &[f64],
-        gradient: &mut [f64],
-        scores: &mut [CompensatedSum],
-    ) -> Result<f64, E> {
-        scoring::evaluate(self, spec, point, gradient, scores, None)
     }
 }
 

@@ -347,6 +347,20 @@ impl<'a> Program<'a> {
             .checked_add(child_slots)
             .filter(|&n| n <= isize::MAX as usize / size_of::<f64>())
             .ok_or(E::Shape)?;
+        if plan
+            .execution
+            .as_ref()
+            .is_some_and(|s| !s.requests.is_empty())
+        {
+            // Validate the actual requested directions after activity, aliases
+            // and the curvature path have been resolved. A zero direction
+            // still needs its slot. No tile-local primal or tangent may escape.
+            for step in &steps {
+                if matches!(step.rule, Rule::Unary(..) | Rule::Binary(_)) {
+                    step.check_map_reads(plan, curvature.then_some(&tangents))?;
+                }
+            }
+        }
         Ok(Self {
             plan,
             inputs: inputs.into_boxed_slice(),
@@ -469,6 +483,30 @@ impl<'a> Program<'a> {
 }
 
 impl Step<'_> {
+    fn check_map_reads(&self, plan: &Plan, paired: Option<&[Option<Slot>]>) -> Result<(), E> {
+        let call = plan.facts.lowered.call(self.node).expect("checked map");
+        let retained = |v: Value| fusion::loops::retained(plan, v.node);
+        let mut valid = call.retained_primals().all(retained);
+        for (i, operand) in call.operands().enumerate() {
+            let range = self.inputs.as_slice()[i].as_ref();
+            valid &= range.is_none_or(|r| r.end <= self.tangent.0);
+            if let Some(slots) = paired {
+                // Differentiated transpose reads these directions again
+                // from the per-node table after all tangent steps have run.
+                valid &= range.map(|r| r.start) == slots[operand].map(|s| s.0);
+            }
+        }
+        if !valid
+            || paired.is_some_and(|slots| slots[self.node].map(|s| s.0) != Some(self.tangent.0))
+        {
+            return Err(E::MapSchedule {
+                node: self.node,
+                reason: "missing directional residual",
+            });
+        }
+        Ok(())
+    }
+
     fn apply(
         &self,
         plan: &Plan,

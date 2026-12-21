@@ -35,6 +35,13 @@ cargo run --manifest-path tools/downstream-conformance/Cargo.toml --locked --exa
 See [the modeling guide](../../docs/modeling.md) for support, measure,
 Jacobian, metadata and prediction semantics and the bounded validation scope.
 
+`tests/wiener_variability.rs` checks both boundaries against an independent
+spectral calculation. It differences CDF, survival and interval log
+probabilities for all Wiener5 and Wiener7 score coordinates. A second test
+fits two Wiener7 drift coefficients under exact, censored and window-selected
+observations. The design admits a reference calculation by independent
+one-dimensional maximizations. This test fixes the other six parameters.
+
 The normalized-distribution extension point has its own independent external
 implementation and reusable value/measure fixture helper in `tests/distribution.rs`
 and `assert_distribution_conformance`.
@@ -81,6 +88,14 @@ against analytic results, the distinct transformed-density mode, and a conjugate
 posterior mode. Optimizer fault/budget/cancellation and nonlinear tests live in
 runtime `tests/optimize.rs`; the shared inverse-BFGS action has an independent
 dense-update oracle in math `tests/quasi_newton.rs`.
+
+`tests/lpa_scoring.rs` checks the 30 distinct four-indicator Gaussian LPA
+candidates through the public crate. It maps matched physical points into
+raw and standardized coordinates on expanded and frequency-weighted samples.
+The test compares likelihoods in original units and checks fitted class
+summaries. It compares eligible score policies with the scalar gradient
+in the same chart and checks actual kernel use. This fixed-point check
+does not measure convergence, recurrence or timing.
 
 The fixed-design batch factors are checked against scalar assembly and finite
 differences in `crates/alkat-distributions/tests/regression.rs`. Named fitted

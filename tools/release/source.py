@@ -63,8 +63,16 @@ def allowed_source_path(relative: PurePosixPath) -> bool:
             return len(parts) == 3 and relative.suffix in {".fut", ".md", ".py", ".sh"}
         if parts[1] in VERIFICATION_TOOLS:
             if str(relative) in {"tools/native-benchmark/gaussian-pairs.csv",
-                                 "tools/native-benchmark/covariance-fits.json"}:
-                return True  # Reviewed aggregate measurements for the public case study.
+                                 "tools/native-benchmark/covariance-fits.json",
+                                 "tools/native-benchmark/logit-replay.json",
+                                 "tools/native-benchmark/logit-mixed.json"}:
+                return True  # Reviewed measurement tables with public replay scripts.
+            if str(relative) in {"tools/native-benchmark/tests/schedule.rs",
+                                 "tools/native-benchmark/corpus/statistical-v1.json",
+                                 "tools/native-benchmark/corpus/statistical-v1.coverage.json",
+                                 "tools/native-benchmark/corpus/statistical-v2.json",
+                                 "tools/native-benchmark/corpus/statistical-v2.coverage.json"}:
+                return True  # Reviewed untimed cases and aggregate coverage only.
             # Do not admit arbitrary generated outputs or extensionless Stan binaries.
             tail = parts[2:]
             return ((len(tail) == 1 and tail[0] in {

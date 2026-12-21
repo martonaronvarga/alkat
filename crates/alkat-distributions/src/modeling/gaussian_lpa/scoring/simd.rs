@@ -11,7 +11,7 @@ impl Evaluation<'_> {
         pattern: &Pattern,
         active: Option<&[(usize, u64)]>,
         arch: Arch,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         match pattern.columns.len() {
             1 => self.simd_pattern::<1>(pattern, active, arch),
             2 => self.simd_pattern::<2>(pattern, active, arch),
@@ -26,7 +26,7 @@ impl Evaluation<'_> {
         pattern: &Pattern,
         active: Option<&[(usize, u64)]>,
         arch: Arch,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         let columns = pattern
             .columns
             .as_slice()
@@ -41,9 +41,9 @@ impl Evaluation<'_> {
             kernel: &mut kernel,
             output: self,
         };
-        arch.dispatch(visit)?;
+        let vectorized = arch.dispatch(visit)?;
         kernel.write_back(self, columns);
-        Ok(())
+        Ok(vectorized)
     }
 }
 
@@ -55,7 +55,7 @@ struct ScoreRows<'a, 'point, const D: usize> {
 }
 
 impl<const D: usize> WithSimd for ScoreRows<'_, '_, D> {
-    type Output = Result<(), E>;
+    type Output = Result<bool, E>;
 
     #[inline(always)]
     fn with_simd<S: Simd>(self, simd: S) -> Self::Output {
@@ -69,7 +69,7 @@ impl<const D: usize> WithSimd for ScoreRows<'_, '_, D> {
 
 impl<const D: usize> ScoreRows<'_, '_, D> {
     #[inline(always)]
-    fn evaluate<const K: usize, S: Simd>(self, simd: S) -> Result<(), E> {
+    fn evaluate<const K: usize, S: Simd>(self, simd: S) -> Result<bool, E> {
         let Self {
             rows,
             active,
@@ -87,7 +87,7 @@ impl<const D: usize> ScoreRows<'_, '_, D> {
                 let (row, frequency) = at(i);
                 kernel.add(row, frequency, output)?;
             }
-            return Ok(());
+            return Ok(false);
         }
         // Pack a lane per component only once for this mask and point.
         // The odd profile in K=7 uses the unchanged scalar tail.
@@ -135,7 +135,7 @@ impl<const D: usize> ScoreRows<'_, '_, D> {
             };
             kernel.accumulate(&score, frequency, output);
         }
-        Ok(())
+        Ok(true)
     }
 }
 

@@ -1,9 +1,13 @@
 //! Match the same checked affine grammar across lexical regions and local SSA.
 use super::*;
 use crate::model::tensor::LikelihoodNode as Node;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_MATCH_STEPS: usize = 128;
+
+// Scoped to discovery on one immutable binding. Even a declined pack shared
+// by several likelihoods needs only one scan of its authored input edges.
+pub(super) type Packs = BTreeMap<usize, Option<Range<usize>>>;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Site {
@@ -30,15 +34,16 @@ pub(super) struct Cut {
     pub design: usize,
 }
 
-struct Matcher<'a> {
+struct Matcher<'a, 'p> {
     checked: &'a Recognition<'a>,
+    packs: &'p mut Packs,
     seen: BTreeSet<Site>,
     formals: BTreeSet<(usize, usize)>,
     steps: usize,
     design: Option<usize>,
 }
 
-impl<'a> Matcher<'a> {
+impl<'a> Matcher<'a, '_> {
     fn region(&self, site: Site) -> Option<(&'a Call, &'a BoundProgram)> {
         self.checked.region(site.outer)
     }
@@ -136,16 +141,12 @@ impl<'a> Matcher<'a> {
         if site.local.is_some() {
             return None;
         }
-        let (call, _) = self.region(site)?;
-        if call.inputs.len() > self.steps {
-            return None;
-        }
-        let range = self.checked.parameter_pack(site.outer)?;
-        for &input in &call.inputs {
-            self.steps = self.steps.checked_sub(1)?;
-            self.seen.insert(Site::assembly(input));
-        }
-        Some(range)
+        // normalize already visited the pack. Its scalar leaves are covered
+        // by that node and have no expressions left to traverse.
+        self.packs
+            .entry(site.outer)
+            .or_insert_with(|| self.checked.parameter_pack(site.outer))
+            .clone()
     }
 
     fn offset(&mut self, site: Site, scalar_map: bool, rows: usize) -> Option<AffineOffset> {
@@ -248,9 +249,11 @@ pub(super) fn discover(
     factor: usize,
     metadata: &FactorMetadata,
     uses: &mut Option<Vec<usize>>,
+    packs: &mut Packs,
 ) -> Option<AffineCandidate> {
     let mut matcher = Matcher {
         checked,
+        packs,
         seen: BTreeSet::new(),
         formals: BTreeSet::new(),
         steps: MAX_MATCH_STEPS,
@@ -315,4 +318,87 @@ pub(super) fn discover(
         argument,
         cut,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{assembly::ModelBuilder, tensor::Shape};
+
+    #[test]
+    fn pack_width_does_not_grow_the_traversal_or_cut() {
+        for width in [4, 4096, 4097] {
+            let mut b = ModelBuilder::new();
+            let first = b.real("first").unwrap().expr();
+            b.prior("prior", first).unwrap();
+            let labels: Vec<_> = (0..width).map(|i| i.to_string()).collect();
+            let names: Vec<_> = labels.iter().map(String::as_str).collect();
+            let u = b.real_vector("effect", &names).unwrap();
+            let pack = b
+                .vector_value(&u, Shape::new(vec![width]).unwrap())
+                .unwrap();
+            let binding = b.finish().unwrap().bind();
+            let checked = Recognition {
+                binding: &binding,
+                dynamic: &[],
+            };
+            let mut packs = Packs::new();
+            let mut matcher = Matcher {
+                checked: &checked,
+                packs: &mut packs,
+                seen: BTreeSet::new(),
+                formals: BTreeSet::new(),
+                steps: MAX_MATCH_STEPS,
+                design: None,
+            };
+            for visits in 1..=2 {
+                let site = matcher.normalize(Site::assembly(pack.node)).unwrap();
+                assert_eq!(matcher.parameter_pack(site), Some(1..1 + width));
+                assert_eq!(matcher.steps, MAX_MATCH_STEPS - visits);
+                assert_eq!(matcher.seen.len(), 1);
+                assert_eq!(matcher.packs.len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_complete_ordered_identity_block_is_a_pack() {
+        let mut b = ModelBuilder::new();
+        let u = b.real_vector("u", &["a", "b", "c"]).unwrap();
+        let v = b.positive_vector("v", &["a", "b", "c"]).unwrap();
+        let shape = Shape::new(vec![3]).unwrap();
+        let positive = b.vector_value(&v, shape.clone()).unwrap();
+        let fixed = b.constant(1.).unwrap();
+        b.prior("prior", fixed).unwrap();
+        // The public builder cannot spell these corrupt input lists. Exercise
+        // just the recognizer, without running a graph with invalid edges.
+        let [a, b1, c] = std::array::from_fn(|i| u.expressions()[i].node);
+        let malformed = [
+            vec![a, c, b1],
+            vec![a, b1, b1],
+            vec![a, b1, fixed.node],
+            vec![b1, c, v.expressions()[0].node],
+            vec![a, b1, usize::MAX],
+            vec![usize::MAX, b1, c],
+            vec![a, b1],
+            vec![],
+        ]
+        .map(|inputs| {
+            let node = b.vector_value(&u, shape.clone()).unwrap().node;
+            let Op::Region(call) = &mut b.nodes[node] else {
+                unreachable!()
+            };
+            call.inputs = inputs.into_boxed_slice();
+            node
+        });
+        let binding = b.finish().unwrap().bind();
+        let checked = Recognition {
+            binding: &binding,
+            dynamic: &[],
+        };
+        assert!(checked.parameter_pack(positive.node).is_none());
+        for node in malformed {
+            assert!(checked.parameter_pack(node).is_none());
+        }
+    }
 }

@@ -9,12 +9,18 @@ use crate::model::tensor::{BoundProgram, LikelihoodOperation as L};
 use alkat_math::gemm::ResolvedMatrix;
 use alkat_math::numeric::CompensatedSum;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{any::Any, ops::Range, sync::Arc};
 
 mod affine;
 mod composed;
 mod elimination;
 mod pattern;
+mod planning;
+pub use planning::{
+    SamplingCosts, SamplingDecision, SamplingRejection, SamplingRequest, SamplingRule,
+    SamplingStrategy,
+};
 mod replacement;
 pub use elimination::GroupedElimination;
 pub(in crate::model) use pattern::RowPattern;
@@ -33,10 +39,118 @@ struct OrderedExecution {
 type GroupedCut = (Box<[bool]>, Box<[Vec<(usize, usize)>]>);
 
 enum SamplingExecution {
+    Pattern(Box<SamplingTarget>),
     Isolated(Box<BoundedLikelihoodEvaluation>),
     Ordered(OrderedExecution),
     Pair(composed::PairExecution),
 }
+
+/// Outcome of the sampling planner for this binding and numerical budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LikelihoodRoute {
+    /// The caller explicitly requested authored evaluation.
+    Authored,
+    /// No eligible statistical structure was recognized.
+    Unrecognized,
+    /// Recognized structure had no implementation for this request.
+    Declined,
+    /// A law-owned pattern spanning one or more likelihood terms.
+    Pattern,
+    /// An isolated likelihood replaces the entire constrained density.
+    Isolated,
+    /// A replacement preserves the order of the retained factors.
+    Ordered,
+    /// Two likelihoods are prepared together.
+    Pair,
+}
+
+#[derive(Debug, Default)]
+pub(in crate::model) struct ReuseCounts {
+    accepted: AtomicUsize,
+    declined: AtomicUsize,
+}
+
+impl ReuseCounts {
+    pub(in crate::model) fn record(&self, accepted: bool) {
+        let counter = if accepted {
+            &self.accepted
+        } else {
+            &self.declined
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// A recognized affine likelihood in the selected model. The matrix policy
+/// describes the authored predictor, even when a replacement avoids the product.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct AffinePlan {
+    /// Likelihood factor name.
+    pub factor: String,
+    /// Number of observations before grouping.
+    pub rows: usize,
+    /// Coefficient slots in the constrained layout.
+    pub coefficients: Range<usize>,
+    /// Provider and arithmetic resolved for the authored matrix operation.
+    pub matrix: ResolvedMatrix,
+    /// Whether this law provides a sampling preparation rule.
+    pub has_sampling_rule: bool,
+}
+
+/// Cold selection and live evaluation counts for one sampling target.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct LikelihoodPlan {
+    /// Identity of the selected executable, including its factor selection.
+    pub executable_identity: u64,
+    /// Original retained likelihood handles in declaration order.
+    pub roots: Vec<Value>,
+    /// Requested family of implementations.
+    pub strategy: SamplingStrategy,
+    /// Whole-binding authored cost in nanoseconds for a matched forecast.
+    pub authored_ns: Option<f64>,
+    /// Whole-binding selected cost in nanoseconds for a matched forecast.
+    pub estimated_ns: Option<f64>,
+    /// Maximum estimated numeric scratch in bytes, if set.
+    pub workspace_limit: Option<usize>,
+    /// Maximum cold input rows per proposed implementation, if set.
+    pub preparation_limit: Option<usize>,
+    /// Rules visited before selection stopped, including rejected attempts.
+    pub decisions: Vec<SamplingDecision>,
+    /// Selected implementation or reason for retaining the authored path.
+    pub route: LikelihoodRoute,
+    /// Caller-supplied reuse estimate for this binding.
+    pub expected_evaluations: usize,
+    /// Retained likelihood names, in declaration order.
+    pub likelihoods: Vec<String>,
+    /// Identity of the immutable data binding in this process.
+    pub binding_identity: u64,
+    /// Absolute and relative tolerances in density and unconstrained score order.
+    pub budget: Box<[[f64; 2]]>,
+    /// Recognized affine candidates before sampling policy checks.
+    pub affine: Vec<AffinePlan>,
+    /// Recognized multi-operation pattern candidates.
+    pub pattern_candidates: usize,
+    counts: Arc<ReuseCounts>,
+}
+
+impl LikelihoodPlan {
+    /// Evaluations served by the prepared implementation after checking
+    /// the chart pullback and the full numerical budget.
+    pub fn accepted(&self) -> usize {
+        self.counts.accepted.load(Ordering::Relaxed)
+    }
+
+    /// Prepared attempts that retried the authored evaluation, including
+    /// retries where the authored implementation also returned an error.
+    pub fn fallbacks(&self) -> usize {
+        self.counts.declined.load(Ordering::Relaxed)
+    }
+}
+
+type SamplingTarget = crate::model::TransformedTarget<super::NativeModel>;
 
 struct OrderedWorkspace {
     scores: Vec<f64>,
@@ -318,6 +432,11 @@ pub struct LikelihoodSamplingRequest<'a> {
     pub retained_factors: usize,
     pub likelihood_factors: usize,
     pub isolated: bool,
+    root: Option<Value>,
+    pair_rows: Option<usize>,
+    #[cfg(alkat_l42_joint)]
+    ordered_rows: Option<(&'a BoundProgram, usize)>,
+    inspection: Option<&'a planning::Inspection<'a>>,
 }
 
 /// Qualified local evaluator and its supported replacement boundary.
@@ -638,6 +757,15 @@ impl Executable {
         let mut needed = vec![false; self.nodes.len()];
         for &node in &candidate.cut.nodes {
             needed[node] = true;
+            // Expand validated packs only when materializing the cut. Use the
+            // authored node IDs here, not the constrained parameter slots.
+            if let Op::Region(call) = &self.nodes[node]
+                && call.parameter_pack
+            {
+                for &input in &call.inputs {
+                    needed[input] = true;
+                }
+            }
         }
         Some(needed)
     }
@@ -705,7 +833,137 @@ impl Executable {
         crate::model::TransformedTarget<super::NativeModel>,
         crate::model::ModelError<AssemblyError>,
     > {
+        self.plan_reuse(SamplingRequest::new(expected_evaluations, budget), None)
+            .map(|(target, _)| target)
+    }
+
+    /// Selects the same implementation as [`Self::into_target_with_reuse`]
+    /// and returns an inspection handle for this target alone. Only actual
+    /// replacement attempts contribute to the counters. Authored-only calls,
+    /// invalid chart inputs and explicit probes leave them unchanged.
+    ///
+    /// # Errors
+    /// Rejects invalid dimensions or budget entries as in the ordinary constructor.
+    pub fn into_target_with_reuse_report(
+        self,
+        expected_evaluations: usize,
+        budget: &[[f64; 2]],
+    ) -> Result<(SamplingTarget, LikelihoodPlan), crate::model::ModelError<AssemblyError>> {
+        self.into_target_with_plan(SamplingRequest::new(expected_evaluations, budget))
+    }
+
+    /// Resolves one native sampling request against the current binding and
+    /// factor selection. An unavailable replacement leaves the authored
+    /// density, derivatives and reporting semantics intact. The returned
+    /// inspection handle belongs only to this target.
+    ///
+    /// # Errors
+    /// Rejects invalid dimensions or budget entries even for authored execution.
+    pub fn into_target_with_plan(
+        self,
+        request: SamplingRequest<'_>,
+    ) -> Result<(SamplingTarget, LikelihoodPlan), crate::model::ModelError<AssemblyError>> {
+        let inspection = planning::Inspection::new(&self, request);
+        let (mut target, route) = self.plan_reuse(request, Some(&inspection))?;
+        let mut decisions = inspection.decisions.into_inner();
+        if route == LikelihoodRoute::Declined {
+            // A legal local kernel can still fail the cut, the other member
+            // of a pair, or the retained-factor replay checks.
+            for decision in &mut decisions {
+                decision
+                    .rejection
+                    .get_or_insert(SamplingRejection::Boundary);
+            }
+            if decisions.is_empty() {
+                decisions.push(SamplingDecision {
+                    kernel: "likelihood cut",
+                    strategy: None,
+                    root: None,
+                    preparation_rows: 0,
+                    workspace_bytes: 0,
+                    estimated_ns: None,
+                    rejection: Some(SamplingRejection::Boundary),
+                });
+            }
+        }
+        let model = target.model().executable();
+        let candidates = model.likelihoods.as_deref().unwrap_or_default();
+        let mut likelihoods = Vec::new();
+        let mut roots = Vec::new();
+        let mut affine = Vec::new();
+        for (node, metadata) in model.selected_factor_entries() {
+            if metadata.role() != FactorRole::Likelihood {
+                continue;
+            }
+            let root = Value {
+                node,
+                owner: model.owner,
+            };
+            roots.push(root);
+            let Some(name) = metadata.name() else {
+                continue;
+            };
+            likelihoods.push(name.to_owned());
+            if let Some(c) = model.likelihood(root) {
+                affine.push(AffinePlan {
+                    factor: name.to_owned(),
+                    rows: c.predictor.rows,
+                    coefficients: c.predictor.coefficients.clone(),
+                    matrix: c.predictor.matrix,
+                    has_sampling_rule: c.sampling.is_some(),
+                });
+            }
+        }
+        let pattern_candidates = candidates.iter().filter(|c| {
+            matches!(c, Candidate::Pattern(p) if p.roots.iter().all(|v| model.retained_factors().contains(&v.node)))
+        }).count();
+        let plan = LikelihoodPlan {
+            route: if route == LikelihoodRoute::Declined
+                && affine.is_empty()
+                && pattern_candidates == 0
+            {
+                LikelihoodRoute::Unrecognized
+            } else {
+                route
+            },
+            expected_evaluations: request.expected_evaluations,
+            executable_identity: model.identity(),
+            binding_identity: model.binding().identity(),
+            budget: request.budget.into(),
+            strategy: request.strategy,
+            authored_ns: inspection.reference_ns,
+            estimated_ns: decisions
+                .iter()
+                .find(|d| d.rejection.is_none())
+                .and_then(|d| d.estimated_ns)
+                .or(inspection.reference_ns),
+            workspace_limit: request.workspace_limit,
+            preparation_limit: request.preparation_limit,
+            decisions,
+            roots,
+            likelihoods,
+            affine,
+            pattern_candidates,
+            counts: Arc::default(),
+        };
+        if let Some(kernel) = &mut target.workspace.get_mut().isolated {
+            kernel.counts = Some(Arc::clone(&plan.counts));
+        }
+        Ok((target, plan))
+    }
+
+    fn plan_reuse(
+        self,
+        options: SamplingRequest<'_>,
+        inspection: Option<&planning::Inspection<'_>>,
+    ) -> Result<(SamplingTarget, LikelihoodRoute), crate::model::ModelError<AssemblyError>> {
         use crate::{model::ModelError, target::EvaluationError};
+        let SamplingRequest {
+            expected_evaluations,
+            budget,
+            strategy,
+            ..
+        } = options;
         if budget.len() != self.layout.unconstrained_dimension() + 1 {
             return Err(ModelError::Dimension);
         }
@@ -714,7 +972,15 @@ impl Executable {
                 AssemblyError::Numerical,
             )));
         }
+        if strategy == SamplingStrategy::Authored {
+            return Ok((self.into_target()?, LikelihoodRoute::Authored));
+        }
         let request = LikelihoodSamplingRequest {
+            inspection,
+            root: None,
+            pair_rows: None,
+            #[cfg(alkat_l42_joint)]
+            ordered_rows: None,
             expected_evaluations,
             budget,
             constrained_dimension: self.layout.constrained_dimension(),
@@ -728,29 +994,59 @@ impl Executable {
                 .count(),
             isolated: false,
         };
+        let prepared = match inspection {
+            Some(inspection) => inspection.resolve(|trial| {
+                self.sampling_execution(LikelihoodSamplingRequest {
+                    inspection: Some(trial),
+                    ..request
+                })
+            }),
+            None => self.sampling_execution(request),
+        };
+        Ok(match prepared {
+            Some(SamplingExecution::Pattern(target)) => (*target, LikelihoodRoute::Pattern),
+            Some(SamplingExecution::Isolated(kernel)) => {
+                let mut target = self.into_target()?;
+                target.attach_isolated_likelihood(kernel, budget);
+                (target, LikelihoodRoute::Isolated)
+            }
+            Some(SamplingExecution::Ordered(execution)) => {
+                let mut target = self.into_target()?;
+                Self::attach_ordered_execution(&mut target, budget, execution);
+                (target, LikelihoodRoute::Ordered)
+            }
+            Some(SamplingExecution::Pair(execution)) => {
+                let mut target = self.into_target()?;
+                execution.attach(&mut target, budget);
+                (target, LikelihoodRoute::Pair)
+            }
+            None => (self.into_target()?, LikelihoodRoute::Declined),
+        })
+    }
+
+    fn sampling_execution(
+        &self,
+        request: LikelihoodSamplingRequest<'_>,
+    ) -> Option<SamplingExecution> {
         if let Some(target) = self.likelihoods.as_deref().and_then(|candidates| {
             candidates.iter().find_map(|candidate| {
                 let Candidate::Pattern(candidate) = candidate else {
                     return None;
                 };
-                candidate.sampling?(&self, candidate, request)
+                if !candidate
+                    .roots
+                    .iter()
+                    .all(|v| self.retained_factors().contains(&v.node))
+                {
+                    return None;
+                }
+                let prepare = candidate.sampling?;
+                request.checked(|| prepare(self, candidate, request))
             })
         }) {
-            return Ok(target);
+            return Some(SamplingExecution::Pattern(Box::new(target)));
         }
-        let prepared = self.prepare_likelihood_sampling(request);
-        let mut target = self.into_target()?;
-        match prepared {
-            Some(SamplingExecution::Isolated(kernel)) => {
-                target.attach_isolated_likelihood(kernel, budget)
-            }
-            Some(SamplingExecution::Ordered(execution)) => {
-                Self::attach_ordered_execution(&mut target, budget, execution);
-            }
-            Some(SamplingExecution::Pair(execution)) => execution.attach(&mut target, budget),
-            None => {}
-        }
-        Ok(target)
+        self.prepare_likelihood_sampling(request)
     }
 
     fn prepare_likelihood_sampling(
@@ -762,11 +1058,21 @@ impl Executable {
             .iter()
             .copied()
             .zip(self.selected_factors());
-        let (node, _) = active.find(|(_, metadata)| metadata.role() == FactorRole::Likelihood)?;
+        let Some((node, _)) =
+            active.find(|(_, metadata)| metadata.role() == FactorRole::Likelihood)
+        else {
+            request.reject(SamplingRejection::NoLikelihood);
+            return None;
+        };
+        if !self.likelihood_sampling_charts() {
+            request.reject(SamplingRejection::Chart);
+            return None;
+        }
         if let Some((second, _)) =
             active.find(|(_, metadata)| metadata.role() == FactorRole::Likelihood)
         {
             if request.likelihood_factors != 2 {
+                request.reject(SamplingRejection::Shape);
                 return None;
             }
             return self
@@ -777,14 +1083,21 @@ impl Executable {
             node,
             owner: self.owner,
         };
-        let candidate = self.likelihood(factor)?;
+        request.root = Some(factor);
+        let candidate = self.sampling_candidate(factor, request)?;
         let prepare = candidate.sampling.as_ref()?;
-        if !self.likelihood_sampling_charts() {
-            return None;
-        }
         request.isolated =
             request.retained_factors == 1 && self.isolated_likelihood(factor).is_some();
-        let prepared = prepare(&candidate.predictor, candidate.law.as_ref(), request)?;
+        #[cfg(alkat_l42_joint)]
+        let request = {
+            let (region, row, _) = candidate.cut.report;
+            LikelihoodSamplingRequest {
+                ordered_rows: Some((&self.binding.regions[region], row)),
+                ..request
+            }
+        };
+        let prepared =
+            request.checked(|| prepare(&candidate.predictor, candidate.law.as_ref(), request))?;
         match prepared {
             PreparedLikelihoodSampling::Isolated { kernel, .. } => {
                 if !request.isolated {
@@ -807,6 +1120,29 @@ impl Executable {
         }
     }
 
+    fn sampling_candidate(
+        &self,
+        factor: Value,
+        request: LikelihoodSamplingRequest<'_>,
+    ) -> Option<&AffineCandidate> {
+        let Some(candidate) = self.likelihood(factor) else {
+            let reason = if matches!(self.nodes[factor.node], Op::Factor { .. })
+                && !self.primitives.iter().any(|(node, _)| *node == factor.node)
+            {
+                SamplingRejection::OpaqueFactor
+            } else {
+                SamplingRejection::NoMatch
+            };
+            request.reject(reason);
+            return None;
+        };
+        if candidate.sampling.is_none() {
+            request.reject(SamplingRejection::NoRule);
+            return None;
+        }
+        Some(candidate)
+    }
+
     fn likelihood_sampling_charts(&self) -> bool {
         self.layout.blocks().iter().all(|block| {
             let chart = block.transform();
@@ -819,6 +1155,7 @@ impl Executable {
 pub(super) fn discover(binding: &DataBinding, dynamic: &[bool]) -> Candidates {
     let checked = Recognition { binding, dynamic };
     let mut uses = None;
+    let mut packs = affine::Packs::new();
     let mut candidates = Vec::new();
     for (index, (&factor, metadata)) in binding
         .factors
@@ -831,7 +1168,8 @@ pub(super) fn discover(binding: &DataBinding, dynamic: &[bool]) -> Candidates {
         {
             continue;
         }
-        if let Some(candidate) = affine::discover(&checked, factor, metadata, &mut uses) {
+        if let Some(candidate) = affine::discover(&checked, factor, metadata, &mut uses, &mut packs)
+        {
             candidates.push(Candidate::Affine(candidate));
         }
         if let Some(rule) = checked.pattern_rule(factor)
@@ -921,32 +1259,27 @@ impl Recognition<'_> {
     }
 
     fn parameter_pack(&self, node: usize) -> Option<Range<usize>> {
-        let (pack, _) = self.region(node)?;
+        let (pack, program) = self.region(node)?;
         let len = pack.inputs.len();
-        if !pack.parameter_pack || len == 0 {
+        if !pack.parameter_pack || len == 0 || program.output_shape().elements() != len {
             return None;
         }
-        let Op::Parameter(first) = self.binding.nodes[pack.inputs[0]] else {
+        let &Op::Parameter(first) = self.binding.nodes.get(pack.inputs[0])? else {
             return None;
         };
         let coefficients = first..first.checked_add(len)?;
-        if !pack
-            .inputs
-            .iter()
-            .zip(coefficients.clone())
-            .all(|(&node, slot)| matches!(self.binding.nodes[node], Op::Parameter(i) if i == slot))
+        // The layout bounds the entire range before we scan any remaining leaves.
+        let blocks = self.binding.layout.blocks();
+        let block = blocks.get(blocks.partition_point(|b| b.constrained_range().end <= first))?;
+        if block.constrained_range() != coefficients
+            || *block.transform() != Transform::identity(len).ok()?
         {
             return None;
         }
-        let chart = Transform::identity(len).ok()?;
-        if !self
-            .binding
-            .layout
-            .blocks()
-            .iter()
-            .any(|b| b.constrained_range() == coefficients && *b.transform() == chart)
-        {
-            return None;
+        for (&node, slot) in pack.inputs.iter().zip(coefficients.clone()) {
+            if !matches!(self.binding.nodes.get(node)?, Op::Parameter(i) if *i == slot) {
+                return None;
+            }
         }
         Some(coefficients)
     }

@@ -9,6 +9,22 @@ This is research infrastructure, not a claim of theoretical novelty, optimal
 tensor kernels, or speed parity with Stan/JAX. Those claims require independent
 measurements and broader qualification than a richer representation supplies.
 
+## Binding a different number of observations
+
+Use `TensorProgram::bind_rows(n, &["design", "response"], bindings)` on a
+one-row program. A design declared as `[1, p]` and response declared as
+`[1]` specialize to `[n, p]` and `[n]`. The coefficient vector and other
+unlisted inputs keep their shapes. Each call rebuilds the concrete maps
+and storage before allocating an evaluation workspace. Keep that workspace
+with its binding. For repeated data with an unchanged shape, ordinary
+`bind` on a fixed-size program avoids specialization.
+
+The leading axis can pass through elementwise operations, a left matrix
+operand, reshapes that preserve rows and gathers that repeat the one-row
+index list at each row offset. A sum includes all rows. Empty samples are
+allowed. This route rejects control flow, registered blocks and operations
+that would move or contract the observation axis.
+
 ## Shared compile-time facts
 
 Compilation records immutable dependency and effect facts beside each region
@@ -299,6 +315,482 @@ local score derivatives for `TensorPotential`, including scalar broadcasts
 and repeated parameter occurrences. `NormalBatch` retains its preparation,
 event-score and reporting contracts. The adapters remain ineligible for source
 lowering and checkpoint replay.
+
+### Plan immutable tensor views
+
+Use `RegionBuilder::compile_with_immutable_views` when several gathers
+select from the same immutable data or constant. The compiler compares
+preparing each result directly with preparing a shared intermediate and
+borrowing slices of it. Ordinary `compile()` keeps its existing policy.
+
+For example, the two four-element windows below overlap. Preparing the
+six-element permutation once lets both windows borrow from one buffer.
+
+```rust
+use alkat::model::{assembly::ModelBuilder, tensor::{BinaryOp, Shape}};
+
+let mut region = ModelBuilder::new().region();
+let data = region.data("d", Shape::new(vec![7])?)?;
+let scale = region.input("scale", Shape::scalar())?;
+let packed = region.gather(data, Shape::new(vec![2, 3])?, vec![2, 5, 1, 6, 0, 4])?;
+let flat = region.reshape(packed, Shape::new(vec![6])?)?;
+let left = region.gather(flat, Shape::new(vec![4])?, vec![0, 1, 2, 3])?;
+let right = region.gather(flat, Shape::new(vec![4])?, vec![1, 2, 3, 4])?;
+let product = region.binary(BinaryOp::Multiply, left, scale)?;
+let result = region.binary(BinaryOp::Add, product, right)?;
+let program = region.compile_with_immutable_views(result)?;
+let bound = program.bind(&[("d", &[0., 1., 2., 3., 4., 5., 6.])])?;
+let mut workspace = bound.workspace();
+let mut out = [0.; 4];
+bound.evaluate(&[2.], &mut out, &mut workspace)?;
+assert_eq!(out, [9., 11., 8., 12.]);
+let next = bound.rebind("d", &[1., 2., 3., 4., 5., 6., 7.])?;
+next.evaluate(&[2.], &mut out, &mut workspace)?;
+assert_eq!(out, [12., 14., 11., 15.]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The private search groups reads with the same leaf, shape and exact
+row-major indices. It composes maps through checked reshapes and gathers,
+including repeated and reversed reads. A contiguous span borrows storage.
+Other maps use a constant stride when possible or retain explicit indices.
+Arithmetic, callbacks, control flow and parameter-dependent operations
+end the search. Even a gather selecting only valid elements of a failed
+logarithm must still report the original numerical error.
+
+The compiler counts each selected producer once across all outputs.
+It minimizes derived `f64` payload plus newly retained index bytes for
+one plan and one binding. The count excludes metadata, allocator overhead,
+temporary compiler allocations and execution workspace. Equal payloads
+favor fewer derived values, indirect reads and preparation steps, in that
+order. Only a strict payload decrease over ordinary preparation qualifies.
+The execution workspace retains its original layout. Binding rebuilds
+the selected values for each snapshot. `bind_rows` reruns the search
+after specializing the observation count.
+
+Search limits are 4,096 region nodes, 64 equivalence classes, 256 read
+alternatives, 1,048,576 units of map and graph work and 4,096 extraction
+states. Saturation adds only dependencies on earlier classes. Exhaustion
+discards the partial result. The ordinary 8 MiB preparation limit still
+applies. These bounds permit a deterministic search without claiming
+global optimality or a speedup.
+
+Run `cargo bench --manifest-path crates/Cargo.toml -p alkat-core --bench tensor_tape -- tensor_immutable_views`
+to compare compilation, binding, workspace allocation and steady value
+and gradient evaluation. Each `ALKAT_IMMUTABLE_VIEWS_V1` record lists
+input length, policy, retained program bytes, peak bytes during construction,
+retained binding bytes and the execution workspace budget. Compare both
+setup costs and retained storage for the intended number of bindings.
+
+### Schedule native tensor maps
+
+Use `RegionBuilder::schedule_maps` to try an explicit traversal of unary
+and binary operations on a CPU. In this example the maps negate and
+square six entries. Exchanging the two loop axes visits the columns first.
+A tile width of four gives a first tile with flat indices `[0, 3, 1, 4]`
+and a final tile with `[2, 5]`. The result keeps its row-major layout.
+
+```rust
+use alkat::model::{assembly::ModelBuilder, tensor::{BinaryOp, MapSchedule, Shape, UnaryOp}};
+
+let mut region = ModelBuilder::new().region();
+let x = region.input("x", Shape::new([2, 3])?)?;
+let neg = region.unary(UnaryOp::Neg, x)?;
+let square = region.binary(BinaryOp::Multiply, neg, neg)?;
+region.schedule_maps(neg, square, MapSchedule::fused(4).interchange(0, 1))?;
+let bound = region.compile(square)?.bind(&[])?;
+let mut work = bound.workspace_with_limit(bound.workspace_bytes())?;
+let mut output = [0.; 6];
+let mut gradient = [0.; 6];
+bound.value_and_vjp(&[1., 2., 3., 4., 5., 6.], &[1.; 6],
+                    &mut output, &mut gradient, &mut work)?;
+assert_eq!(output, [1., 4., 9., 16., 25., 36.]);
+assert_eq!(gradient, [2., 4., 6., 8., 10., 12.]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+With `fused(4)` both maps finish the first tile before starting the second.
+With `distributed(4)` negation finishes every tile before squaring begins.
+Omit `interchange` for row-major traversal. Tile widths must be positive
+and the two axes must be distinct and in range. The endpoints are inclusive
+and may be the same map. Multiple requests must cover disjoint spans.
+A region with explicit requests runs its remaining nodes in construction
+order. Omitting all requests keeps automatic scheduling.
+
+Compilation requires live endpoints and checks each span again when
+`bind_rows` specializes the shape. Fusion requires equal element counts
+and same-lane reads of earlier maps, including reads through reshapes.
+Interchanged maps in one fused tile must have identical axes. Validated
+input and data copies may precede the tile. Reachable reductions, gathers,
+matrix products, binding-time arithmetic, callbacks, branches and scans
+divide spans. Request maps on each side separately. An unsupported request
+returns `AssemblyError::MapSchedule` with the node and reason.
+
+Every intermediate keeps its admission check and storage. Check
+`workspace_bytes()` for the chosen plan since materialization can increase
+memory use. Ordinary reverse execution uses the traversal only when the
+active adjoint writes are independent across lanes and the seeds and
+primals are available. An active broadcast with shared writes keeps the
+original addition order. JVP and differentiated transpose use the admitted
+primals and their own ordered sweeps. Batch and generated code retain
+their existing scheduling policies.
+
+Run `cargo bench --manifest-path crates/Cargo.toml -p alkat-core --bench tensor_tape -- tensor_map_schedules`
+to compare compilation with binding, workspace creation, first and repeated
+value and VJP calls. Each `ALKAT_MAP_SCHEDULE_V1` record lists element count,
+policy, retained and peak program construction bytes, retained workspace
+bytes and the workspace budget. The fixture checks value and gradient bits
+and verifies allocation-free evaluation before timing.
+
+### Replay a checked map schedule
+
+Save a traversal using **logical node positions**. In the example below
+the input occupies position 0. Negation and multiplication occupy positions
+1 and 2. A recipe spans both maps, including its endpoints. Enumerate
+`TensorProgram::nodes()` in construction order, counting unused nodes too.
+
+```rust
+use alkat::model::{assembly::ModelBuilder, tensor::{BinaryOp, MapSchedule, Shape, UnaryOp}};
+
+let mut region = ModelBuilder::new().region();
+let x = region.input("x", Shape::new([2, 3])?)?;
+let neg = region.unary(UnaryOp::Neg, x)?;
+let square = region.binary(BinaryOp::Multiply, neg, neg)?;
+let original = region.compile(square)?.bind(&[])?;
+let identity = original.schedule_identity()?;
+let spans = [(1, 2, MapSchedule::fused(4).interchange(0, 1))];
+let limit = 1024 * 1024;
+let replay = original.compile_map_recipe(&identity, &spans, limit)?;
+let mut work = replay.workspace_with_limit(limit)?;
+let mut output = [0.; 6];
+let mut gradient = [0.; 6];
+replay.value_and_vjp(&[1., 2., 3., 4., 5., 6.], &[1.; 6],
+                     &mut output, &mut gradient, &mut work)?;
+assert_eq!(gradient, [2., 4., 6., 8., 10., 12.]);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`ScheduleIdentity` separates the versioned graph and concrete shapes,
+ordered gather indices, and immutable values. This first format supports
+dense real builtins in the root region, including compensated reference
+matrix products. It declines opaque calls, nested regions and accelerated
+providers. The identities exclude parameter points and physical placement.
+
+On each new binding, pass the **saved** identity to `compile_map_recipe`.
+It checks the binding, reruns legality and placement, and checks the
+workspace budget before returning an executable. Supply disjoint spans
+in ascending order. An empty list requests automatic placement. Create a
+fresh workspace for that executable. An error leaves the original binding
+available for deterministic fallback.
+
+A file cache must also match its format, executable, compiler, target,
+provider, thread count, arithmetic, active inputs, derivative and reporting
+request, call forecast and memory limit. The [native benchmark](../tools/native-benchmark/README.md#offline-tensor-schedule-study)
+implements that outer check, atomic publication, ordinary fallback and
+strict replay for named fixtures. Compilation and cache lookup never time
+a model. Only an explicit offline study measures candidates.
+
+### Inspect neural schedule search
+
+The [native benchmark guide](../tools/native-benchmark/README.md#neural-schedule-search)
+shows how to try a small beam search with external weights. This experiment
+requires the joint qualification build. Ordinary compilation and execution
+keep their existing deterministic policy.
+
+The search compares retained CPU workspaces for one scalar value and its
+VJP with all inputs active. It completes each partial map schedule, checks
+legality and memory, then predicts the cost of one repeated call. It rebuilds
+the chosen placement and checks the prediction again. The executor receives
+ordinary workspace storage and runs without the network. The trace lists
+the choices, exclusions and score for each admitted completion. For the
+winner it also shows the work counts and predicted cost per event.
+
+The example uses untrained weights to check reproducibility. Evaluating a
+performance claim would require measured training data, held-out timings
+and a separate account of preparation and search costs.
+
+### Ordered scalar loss placements
+
+The joint qualification build has a separate [structural experiment](../tools/native-benchmark/README.md#checking-ordered-scalar-losses).
+It checks the entire scalar expression before allocating the candidate.
+An input may be used directly, gathered by fixed indices, or multiplied
+by an immutable design with the native compensated matrix-vector kernel.
+A contiguous reshape of the predictor is allowed. The residual may
+subtract one fixed array of the same flat extent and apply `tanh`.
+The remaining operations, in order, are an optional square, fixed scalar
+multiplication and negation, then a compensated sum. At least one of the
+square and scale must be present.
+
+A scalar consumer may square the sum, add a separate scalar input squared
+and multiply by a fixed scalar. The reverse seed includes the external
+cotangent and every scalar derivative. If the seed requires the completed
+sum, the executor first checks which values the derivative needs. When
+a fixed scale multiplies an unsquared residual without tanh, only the
+final scalar seed is needed. The forward sweep still checks every dot,
+subtraction, multiplication and reduction. The reverse sweep uses the
+original indices or the ordered design transpose without predicting again.
+
+For a row square or tanh, a direct input saves the needed value in its
+future gradient slot. The original structural placement regenerates
+delayed gather and matrix-product residuals because multiple rows share
+gradient destinations.
+The optional retained placement stores one value per row. With an early
+seed the executor forms the value and derivative together. Fixed leaves are read from the
+current binding on every call. The input gradient remains private until
+all intermediate and final checks pass.
+
+* Each square contributes twice in operand order. Multiplication by zero
+  cannot mask an earlier overflow. Grouped rows update each destination
+  in occurrence order, including repeated indices.
+* Affine blocks interleave four independent row dots, finishing any
+  short tail in order. Predictions and scores share a tile of up to
+  128 entries. The transpose processes panels of eight coefficients
+  and a possible short tail. Every dot
+  product retains the original compensated order and each coefficient
+  receives its contributions one row at a time.
+* Independent scalar inputs have disjoint gradient ranges. Shared priors,
+  active scales, empty domains, expanding residual broadcasts, explicit
+  map schedules, immutable-view compilation, accelerated matrix policies
+  and registered laws fall outside this experiment. Split reverse
+  still requires the ordinary residual storage.
+
+The experimental `neural::structural_workspace` constructor checks both
+the ordinary workspace budget and the candidate's retained bytes. It
+constructs the direct placement without a model. The same checked recipe
+can compete against the incumbent in `Strategy::Pair` or enter the full
+beam under the [version 3 scoring contract](../tools/native-benchmark/README.md#features-and-weights).
+A saved residual, a regenerated row and an ordered scatter have different
+costs. The scorer records both traversals of a delayed affine or gather
+expression and the reads required by the coefficient panels.
+
+For an explicit [replay comparison](../tools/native-benchmark/README.md#learning-structural-loss-placements),
+`neural::plan_structural` uses the direct placement whenever a single
+row evaluation suffices. A delayed direct input also qualifies because
+it retains the residual. With a delayed gather or design, the caller
+can retain the incumbent or supply weights for a two-way comparison.
+Fixed decisions have no predicted price. Only a scored branch reads the
+weights. This experiment requires the value and VJP query with no minimum
+predicted gain. Unsupported requests retain the incumbent.
+
+The [retained-row experiment](../tools/native-benchmark/README.md#retaining-delayed-residuals)
+uses `neural::retained_structural_workspace` for exactly the affine and
+gather cases that would regenerate rows. The forward sweep stores each
+residual after the optional subtraction and `tanh`. Once the sum determines
+the seed, a gather reads this buffer and scatters in the original order.
+An affine traversal replaces residuals in place with row scores and
+applies the same ordered transpose in blocks of up to 128 rows. It avoids
+a second prediction and still reads the design for the transpose.
+
+The retained buffer has one binary64 slot per row. It replaces the
+affine scratch tile. A short affine block therefore needs no additional
+slots. Both the ordinary and retained workspace limits are checked before
+installation. Every invocation fills the buffer from the current input
+and binding. Failed calls leave the caller's outputs untouched. This
+direct experiment has no version 3 model price and cannot enter search.
+
+#### Choosing storage within a budget
+
+The joint qualification build provides
+`neural::budgeted_structural_workspace(bound, limit, extra_limit)`.
+It checks the ordinary workspace against `limit` first and rejects an
+unsupported expression. For the structural placement it computes the
+baseline workspace from the allocator's layout, including metadata.
+If that exceeds `limit`, construction fails. Only the chosen execution
+workspace is allocated.
+
+The caller can also bound the extra space for saved rows. The baseline
+already includes the gradient and any affine prediction tile. Let B be
+its size and R the complete workspace size when retaining shared rows.
+The [budget study](../tools/native-benchmark/README.md#choosing-storage-within-a-budget)
+exercises the following decisions.
+
+| Condition | Storage | Selected workspace |
+|---|---|---|
+| Delayed linear residual without tanh | `SeedOnly` | B |
+| Immediate seed or direct input needing its residual | `Direct` | B |
+| Delayed shared rows, R fits `limit` and R − B fits `extra_limit` | `Retain` | R |
+| Delayed shared rows with insufficient space for retention | `Regenerate` | B |
+
+A zero allowance permits retention on a short affine block because
+the existing tile is large enough. A delayed gather of 16 observations
+needs 128 additional bytes. At 127 bytes it regenerates the rows.
+The result includes the selected storage, its workspace, the baseline
+and selected byte counts, and the optional full retention cost. The
+allowance applies to each simultaneous workspace separately. It does
+not reserve process memory or account for immutable bindings.
+
+#### Partial retention and checked CPU recipes
+
+`neural::partial_structural_workspace` uses the same limits and preserves
+the all-or-none constructor as a control. When full retention fails, it
+saves the first `min(extra_limit, limit - B) / 8` complete rows, rounded
+down. A suffix of affine predictions still needs its own tile. Reverse
+reads the prefix before regenerating the suffix and accumulates into the
+same gradient in occurrence order. For an 8,195-row gather with 65,536
+spare bytes, 8,192 rows are saved and three are regenerated. The counts
+from `neural::row_work` describe the last successful structural call.
+A prediction is a gather or a complete row dot. Index reads for the
+scatter and design reads for the transpose are additional work.
+
+In the joint qualification build, `neural::Portfolio::discover` takes one
+immutable binding and a request. The supported query is an all-active
+scalar value and VJP, one context, one CPU thread and no reports.
+`Scope::WithIncumbent` includes the ordinary control. `Scope::CompactOnly`
+limits selection to the checked row placements while retaining the
+ordinary workspace guard. The candidate cap includes the incumbent when
+present. The fixed rule uses the original row loop and saves as many
+delayed rows as permitted. `select` compares supplied whole-call
+`ExecutionCost` estimates against that rule. A tie, missing baseline
+estimate or insufficient gain leaves the fixed choice in place.
+
+A portable ticket carries the logical choice, versioned target and demand,
+both budgets, graph, ordered indices and exact immutable bits. Installation
+rechecks the current legal alternatives and the private workspace size.
+A cache miss falls back to the fixed choice in the requested scope. The
+version 3 network has no price for these new recipes or for the seed-only
+reverse sweep. The [paired CPU study](../tools/native-benchmark/README.md#checking-the-cpu-portfolio)
+measures the installations separately.
+
+* The affine alternatives change one property at a time. They try a
+  64-row tile, one or eight independent dots, four-column transpose
+  panels, fixed widths 1, 2, 4, 7, 8 and 9, or a matrix with groups of
+  four rows packed by column. The packed option retains the original
+  row-major matrix for the transpose. Its extra allowance includes the
+  shared allocation once. Repeated starts share the pack and keep their
+  scratch private. A workspace used with another matrix binding reads
+  that matrix directly. Fresh installation can pack it again.
+* For two sums of squared errors with distinct fixed offsets and the
+  exact same gather or design predictor, the compiler checks both readers
+  and excludes escaping aliases. Separate passes predict twice. The
+  common loop predicts once and consumes both residuals immediately.
+  Tile and region placements buffer predictions for a second consumer.
+  The two compensated sums stay distinct and the two adjoints meet at
+  the predictor before a single ordered scatter or transpose.
+* For a pointwise span feeding a sum, the existing map checker admits
+  fused or distributed traversal with an optional exchange of axes 0
+  and 1. The sum keeps its original order. Unknown callbacks, unsupported
+  domains and incompatible reader versions cannot enter these recipes.
+
+#### Registered likelihoods in a complete CPU fit
+
+The joint build can schedule a registered Bernoulli-logit sum through
+`Executable::into_target_with_plan`. The two tile strategies require
+owned Boolean events, a single local fixed design, a two-coefficient
+pack, a compensated reference matrix, no offsets and a terminal sum.
+The affine matcher and the registered tile must designate the same
+row operation. The existing ordered law checks still apply, including
+128–512 observations, a reuse forecast of at least 1,024 evaluations,
+the retained graph bounds and the checked chart and prior rules.
+A split predictor can still use the existing law-specific row rule.
+Opaque events, unrelated registrations and general callbacks cannot
+acquire a tile from their shape or a diagnostic name.
+
+In an `alkat_l42_joint` build, request `SamplingStrategy::AffineTilesV1`
+for the reference matrix tile or `SamplingStrategy::NarrowTilesV1` for
+a two-column dot and transpose. Both reuse the law's row and score
+admission, sum in original order and accumulate the transpose in
+observation order. Each target owns one scratch buffer with one sum,
+up to 256 logits, the corresponding log probabilities and scores.
+The planner adds the usual ordered-cut and mapped-score buffers to
+this estimate before it applies the workspace limit. The authored
+context remains available for a whole-model retry. The fitted
+`batch_likelihood_for_factor` report reads the original row identities.
+
+For repeated predictors, `SamplingStrategy::RepeatedRowsV1` uses the
+law's ordered affine cut. It accepts fixed scalar and per-row offsets
+as well as designs without offsets. The same row, matrix, reuse and
+graph limits apply. At most one eighth as many distinct predictors
+as observations may occur. The binding groups both design entries and
+the offset by their exact bits. Each evaluation computes a compensated
+dot per group, then the log probability and rounded score products for
+each observed Boolean outcome. A private buffer reserves two outcomes
+per possible group. The buffer is refreshed even after a failed call.
+
+The evaluator visits the immutable memberships and outcomes in row
+order. It adds each log probability to the compensated total, skipping
+transpose updates for zero residuals. This preserves the ordered
+arithmetic at zero tolerance. The separate `Summary` strategy multiplies
+terms by counts and requires a rounding allowance. A failed grouping
+allows the next priced legal alternative. A numerical failure during
+execution retries the original model and keeps caller outputs transactional.
+
+When there are more than `floor(n / 8)` distinct fixed predictors,
+`SamplingStrategy::PartialRowsV1` can still reuse the frequent ones.
+For each exact predictor key, count the occurrences of each outcome.
+If the counts are `[5, 2]`, caching saves five Bernoulli evaluations
+per call because the two outcomes each need one evaluation. Rank by
+these savings, then by frequency, then by first occurrence. Cache up to
+`floor(n / 8)` predictors with positive savings. If none qualify, the
+rule declines. A predictor seen once with each outcome saves no
+Bernoulli evaluations.
+
+The immutable plan retains one record per distinct predictor and one
+index per row. The original 512-row bound applies. The planner checks
+the same numeric workspace ceiling as full replay before grouping.
+Each target allocates slots only for the selected predictors. At each
+parameter point it refreshes their terms and computes the other terms
+directly during the ordered pass. Both paths use the same dot product,
+offset and score arithmetic. Reports retain the original observations.
+
+Supply matching `SamplingCosts` in `rows`, `affine_tiles_v1`,
+`narrow_tiles_v1`, `repeated_rows_v1` and `partial_rows_v1` to compare complete targets.
+A rebind invalidates old estimates. Unpriced automatic selection keeps
+its previous order.
+
+To select without calibration in the experimental build, use
+`SamplingRequest::new(expected_calls, &budget).with_strategy(SamplingStrategy::OrderedPortfolioV1)`.
+For a registered Bernoulli-logit sum this tries ordered reuse, then
+narrow tiles, then the law's ordered rows. Each proposal must fit the
+workspace and preparation limits before it prepares data. For example,
+a design with one distinct predictor per observation fails the grouping
+check. Narrow tiles can serve that design if the matched row operation
+is local and there are no offsets. Fixed row offsets leave the ordered
+law implementation available. An unsupported graph keeps the original
+target. A numerical failure after selection still retries the whole model.
+
+`SamplingStrategy::OrderedPortfolioV2` inserts partial reuse between
+full replay and narrow tiles. Without prices it requires at least
+`ceil(n / 8)` saved Bernoulli evaluations per call to cover the extra
+lookup work. This experimental heuristic can decline sparse repeats.
+An explicit `PartialRowsV1` request or a matching price can select
+smaller positive savings. The [partial reuse study](../tools/native-benchmark/README.md#partial-reuse-above-the-grouping-limit)
+compares both portfolios against direct dispatch.
+
+`LikelihoodPlan::strategy` records the request. The successful entry in
+`decisions` records the installed implementation and preceding entries
+explain declines. With explicit costs the portfolio restricts ranking to
+priced ordered alternatives in this set. It excludes tolerance-based
+summaries even when the budget would allow them. Other laws can only use
+their own registered ordered rows.
+
+The [complete fit study](../tools/native-benchmark/README.md#qualifying-ordered-bernoulli-logit-fits)
+keeps the fixed alternatives, offline calibration and sampling timings
+separate. These strategies are outside the ordinary public API.
+
+#### Screening a search
+
+The separate `neural::plan_guarded` entry point can screen a beam search
+using matched offline estimates for
+the current binding, target and query. It prices the two complete requests
+using `ExecutionCost`, adds the planning estimate once to the searched
+cost, and requires a strict improvement beyond the requested margin.
+Missing or invalid estimates, a reference-only budget, unsupported
+requests and insufficient savings keep the ordinary workspace and
+record the reason without loading the network. A hard workspace violation
+still fails. Default compilation and execution remain unchanged.
+
+`neural::Planner::plan_guarded` applies the same admission calculation to
+a portfolio. Supply an estimate matched to its direct choice. A skip or
+deadline returns that choice. The optional profile counts model loads,
+identity hashing, map rebuilding, placement, feature extraction, ranking
+and installation. The caller-owned cache holds one recipe of at most
+64 map spans and its exact price, borrowing the binding and artifact.
+Only identical live borrows and a matching request can hit. A hit
+revalidates placement and constructs new private scratch. Rebinding,
+changing a target or replacing the artifact requires a new search.
+Within a search, gathers keep their original consecutive-run counts
+and merge only footprint ranges, up to 4,096 ranges across the query.
+Larger footprints can use the original walk.
 
 ### Connected likelihood compilation
 
@@ -703,8 +1195,11 @@ inside each lane.
 Lanes share the checked plan and immutable binding. Each lane owns its
 mutable values, tangents, adjoints and callback workspace. Registered
 calls need both first-order rules and an explicit
-`RegionBuilder::allow_independent_lanes` declaration. Checked conditionals
-and scans require separate batching rules and currently decline.
+`RegionBuilder::allow_independent_lanes` declaration. Each lane evaluates
+only its chosen branch. Its derivatives use the same choice and the lane's
+own scan frames. Both branches and every nonempty scan body must support
+independent lanes. A zero-trip scan returns its initial carry. Explicit
+bounded replay plans that exclude JVP cannot be batched.
 
 Batch value, JVP and VJP calls publish all output buffers only after every
 lane succeeds. For scalar regions, `TensorBatch::into_target` supports both
@@ -2074,6 +2569,38 @@ governor nor live frequency.
 L4.2 completes the opt-in implementation. L4.6 owns conditional default
 admission under the [tiered policy](native-model-performance.md#performance-admission-for-composed-models).
 The failed opt-in release comparison retains its original disposition.
+
+### Compare terminal placements with offline costs
+
+In the joint-route build, `BoundProgram::qualification_plan` accepts a
+query, resource limits and a callback supplying offline
+[`ExecutionCost` estimates](modeling.md#rank-sampling-plans-with-offline-estimates).
+It returns the selected workspace and a record of the placements tried.
+Pass that workspace to the ordinary evaluator for the requested query.
+This explicit qualification request leaves `workspace()` unchanged.
+
+The search starts with materialization, then considers ordered execution,
+tiled forward with ordered reverse, and the admitted joint widths in stable
+order. The candidate limit includes the reference, which is always checked.
+A value-only request skips the duplicate forward loop. Split reverse needs
+saved primals and excludes joint tiles. Each candidate uses its checked
+storage placement. The workspace limit covers context-owned buffers and
+metadata, excluding shared plans, allocator overhead and caller storage.
+Over-budget choices receive no estimate. An affordable reference wins
+ties and survives an unknown reference cost. If the reference exceeds
+the limit, the search needs a priced feasible alternative or returns
+`None`. Other graphs keep their existing materialized route and matrix
+policy. A hard cap rejects unknown accelerated-provider scratch.
+
+Run the `tensor_tape` benchmark with the `tensor_plan_comparison` filter
+in this build to compare private setup and steady value and VJP calls.
+`ALKAT_TENSOR_PLAN_WORK_V1` records case, placement, workspace bytes,
+logical kernel bytes, operations, dispatches, packing bytes and provider
+calls. A shared producer counts once, while both reads of a repeated
+operand count toward traffic. Operations count map lanes, reduction
+contributions and active pullback writes. These estimates omit cache
+effects and differences in scalar instruction cost. The terminal group
+requires no packing, library calls or scan replay.
 
 ### Checked affine likelihood matching
 

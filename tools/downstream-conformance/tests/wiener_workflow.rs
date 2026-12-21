@@ -1,4 +1,4 @@
-//! Native hierarchy fit and joint prediction against an analytic posterior.
+//! Native hierarchy fits, mixed observations and joint prediction.
 //! Fixed separation/start/nondecision/group scale isolate drift inference.
 use alkat::{
     diagnostics::modern,
@@ -198,12 +198,11 @@ fn hierarchical_wiener_fit_matches_analytic_posterior_and_predicts_joint_events(
 fn fits_drift_with_exact_responses_and_deadline_timeouts() -> Result<(), Box<dyn std::error::Error>>
 {
     use alkat::{
-        model::{AnalyticModel, ConstrainedModel, TransformedTarget},
+        distributions::modeling::wiener4_trials,
         optimize::{
             LbfgsOptions, ObjectiveDescription, ObjectiveKind, OptimizationTermination, maximize,
         },
-        transform::{ParameterLayout, Transform},
-        wiener::{WienerModel, WienerTrial, WienerTrials},
+        wiener::{WienerTrial, WienerTrials},
     };
 
     let mut rng = SmallRng::seed_from_u64(90751);
@@ -227,15 +226,18 @@ fn fits_drift_with_exact_responses_and_deadline_timeouts() -> Result<(), Box<dyn
         }
     }
     assert!(exact_pairs > 0 && exact_pairs < 24);
-    let events = WienerModel::new(Wiener4, WienerTrials::new(trials)?);
-    let drift_only = AnalyticModel::new(1, |q: &[f64], g: &mut [f64]| {
-        let mut score = [0.; 4];
-        let value = events.logp_grad(&[1.2, 0.15, 0.5, q[0]], &mut score)?;
-        g[0] = score[3];
-        Ok::<_, alkat::wiener::WienerTrialModelError>(value)
-    });
-    let target =
-        TransformedTarget::new(drift_only, ParameterLayout::new([Transform::identity(1)?])?)?;
+    let mut b = ModelBuilder::new();
+    let p = [
+        b.constant(1.2)?,
+        b.constant(0.15)?,
+        b.constant(0.5)?,
+        b.real("drift")?.expr(),
+    ];
+    let terms = wiener4_trials(&mut b, &WienerTrials::new(trials)?, p)?;
+    for (i, term) in terms.into_iter().enumerate() {
+        b.likelihood(&format!("trial{i}"), term)?;
+    }
+    let target = b.compile()?.select_likelihood()?.into_objective()?;
     let fit = maximize(
         &target,
         &[0.5],
@@ -250,5 +252,101 @@ fn fits_drift_with_exact_responses_and_deadline_timeouts() -> Result<(), Box<dyn
     )?;
     assert_eq!(fit.termination, OptimizationTermination::ScoreTolerance);
     assert!(fit.candidate.unwrap().position[0].abs() < 1e-8);
+    Ok(())
+}
+
+#[test]
+fn hierarchical_mixed_trials_match_a_centered_start_reference()
+-> Result<(), Box<dyn std::error::Error>> {
+    use alkat::{
+        distributions::modeling::{wiener4_trial, wiener4_trials},
+        optimize::{
+            LbfgsOptions, ObjectiveDescription, ObjectiveKind, OptimizationTermination, maximize,
+        },
+        wiener::{WienerTrial, WienerTrials},
+    };
+
+    let mut b = ModelBuilder::new();
+    let mu = b.real("population")?;
+    let prior = normal(&mut b, mu, 0., 1.)?;
+    b.prior("population_prior", prior)?;
+    let (a, t, w) = (b.constant(1.2)?, b.constant(0.15)?, b.constant(0.5)?);
+    for (i, boundary) in [Boundary::Upper, Boundary::Lower].into_iter().enumerate() {
+        let z = b.real(&format!("z{i}"))?;
+        let prior = normal(&mut b, z, 0., 1.)?;
+        b.prior(&format!("subject_prior{i}"), prior)?;
+        let offset = b.multiply(0.5, z)?;
+        let drift = b.add(mu, offset)?;
+        let p = [a, t, w, drift];
+        let deadline = WienerTrial::RightCensored {
+            deadline: 0.65,
+            boundary: None,
+        };
+        let exact = WienerTrial::Exact(WienerObservation { rt: 0.4, boundary });
+        let data = WienerTrials::new(vec![exact, deadline, deadline])?;
+        for (row, term) in wiener4_trials(&mut b, &data, p)?.into_iter().enumerate() {
+            b.likelihood(&format!("subject{i}/row{row}"), term)?;
+        }
+        // A separate protocol records only binned responses inside its window.
+        let bin = WienerTrial::Interval {
+            lower_rt: 0.31,
+            upper_rt: 0.6,
+            boundary: Some(boundary),
+        };
+        let term = wiener4_trial(&mut b, bin, p, Some((0.35, 0.9)), WienerOptions::default())?;
+        b.likelihood(&format!("subject{i}/selected"), term)?;
+    }
+    let objective = b.compile()?.select_posterior()?.into_objective()?;
+    let fit = maximize(
+        &objective,
+        &[0.2, 0.1, -0.3],
+        ObjectiveDescription {
+            kind: ObjectiveKind::Posterior,
+            measure: "population drift and two standardized offsets".into(),
+            model: "Wiener4 with fixed group SD 0.5".into(),
+            data: "mirrored exact, censored and window-selected trials".into(),
+            source: "downstream Wiener conformance".into(),
+        },
+        LbfgsOptions::new(60, 180)?.with_score_tolerance(1e-7)?,
+    )?;
+    assert_eq!(fit.termination, OptimizationTermination::ScoreTolerance);
+
+    // At beta = 1/2, choice is independent of decision time. Integrate the
+    // odd sine modes of the two exit densities directly for these moderate
+    // times, then maximize the one-subject log posterior by interval search.
+    // Reflection symmetry gives mu = 0 and opposite standardized offsets.
+    let reference = |z: f64| {
+        let drift = 0.5 * z;
+        let tilt = 0.6 * drift;
+        let survival = |rt: f64| {
+            let rate = std::f64::consts::PI / 1.2;
+            let sum: f64 = (0..10)
+                .map(|j| {
+                    let k = f64::from(2 * j + 1);
+                    let lambda = ((k * rate).powi(2) + drift * drift) / 2.;
+                    let sign = if j % 2 == 0 { 1. } else { -1. };
+                    sign * k * (-lambda * (rt - 0.15)).exp() / lambda
+                })
+                .sum();
+            2. * tilt.cosh() * rate / 1.2 * sum
+        };
+        let upper = 1. / (1. + (-2. * tilt).exp());
+        let bin = upper * (survival(0.35) - survival(0.6)) / (survival(0.35) - survival(0.9));
+        -0.5 * z * z + tilt - 0.125 * drift * drift + 2. * survival(0.65).ln() + bin.ln()
+    };
+    let (mut lo, mut hi) = (-2., 2.);
+    for _ in 0..50 {
+        let (left, right) = ((2. * lo + hi) / 3., (lo + 2. * hi) / 3.);
+        if reference(left) < reference(right) {
+            lo = left;
+        } else {
+            hi = right;
+        }
+    }
+    let expected = 0.5 * (lo + hi);
+    let position = fit.candidate.unwrap().position;
+    for (actual, target) in position.iter().zip([0., expected, -expected]) {
+        assert!((actual - target).abs() < 1e-6, "{actual} vs {target}");
+    }
     Ok(())
 }

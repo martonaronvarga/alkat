@@ -265,3 +265,38 @@ fn predicate_only_coefficients_do_not_participate_in_pathwise_curvature() {
     ));
     assert_eq!(result, [0., -6.]);
 }
+
+#[test]
+fn explicit_map_tiles_preserve_directional_residuals_and_ordered_curvature() {
+    use alkat_core::model::tensor::MapSchedule;
+    let run = |order| {
+        let mut b = ModelBuilder::new().region();
+        let x = b.input("x", shape(&[2, 3])).unwrap();
+        let a = b.unary(U::Tanh, x).unwrap();
+        let alias = b.reshape(a, shape(&[2, 3])).unwrap();
+        let y = b.binary(B::Multiply, a, alias).unwrap();
+        let e = b.unary(U::Exp, y).unwrap();
+        let z = b.binary(B::Multiply, e, x).unwrap();
+        let total = b.sum(z).unwrap();
+        if let Some(policy) = order {
+            b.schedule_maps(a, z, policy).unwrap();
+        }
+        let p = b.compile(total).unwrap().bind(&[]).unwrap();
+        let target = p.potential_hvp_target().unwrap();
+        let x = [0.2, 0.5, -1., 2., -3., 0.];
+        let mut gradient = [0.; 6];
+        let value = target.logp_grad(&x, &mut gradient).unwrap();
+        let mut hvp = [0.; 6];
+        let direction = [0., 1., -0.125, 0.5, -2., -1.];
+        evaluate_hvp(&target, &x, &direction, &mut hvp).unwrap();
+        (
+            value.to_bits(),
+            gradient.map(f64::to_bits),
+            hvp.map(f64::to_bits),
+        )
+    };
+    let expected = run(None);
+    for order in [MapSchedule::fused(4), MapSchedule::distributed(1)] {
+        assert_eq!(run(Some(order.interchange(0, 1))), expected);
+    }
+}

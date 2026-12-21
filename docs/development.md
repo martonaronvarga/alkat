@@ -41,13 +41,15 @@ commitment. Independent adoption remains a separate question.
 
 | Area | Available today | Next work |
 |---|---|---|
-| Numerical execution | Immutable bindings, native derivatives on supported operations, bounded replay, opt-in generated code | Preserve lazy branches and scan state in deterministic batches, then allow row counts to vary at binding |
-| Statistical compilation | Guarded likelihood reuse, grouped Gaussian elimination and recovery within explicit limits | Explain eligible choices and select by total cost including setup, retries, workspace and reports |
-| Hierarchical inference | Explicit parameterizations and new-group prediction | Recover original coordinates after partial centering and compare full and marginalized fits at the same precision |
+| Numerical execution | [Independent conditional and scan lanes, checked row specialization](tensor-ir.md), [explicit native map schedules](tensor-ir.md#schedule-native-tensor-maps), bounded replay and opt-in generated code | Extend binding-time shapes to more observation operations and measure execution policies |
+| Statistical compilation | [Scoped sampling plans and optional cost ranking](modeling.md#rank-sampling-plans-with-offline-estimates), [terminal tensor placement comparisons](tensor-ir.md#compare-terminal-placements-with-offline-costs), [immutable view planning](tensor-ir.md#plan-immutable-tensor-views), [checked schedule replay](tensor-ir.md#replay-a-checked-map-schedule), grouped Gaussian elimination and recovery | Qualify offline tuning on held-out workloads against matched stock builds |
+| Hierarchical inference | [Fixed Gaussian centering and physical recovery](hierarchical-models.md#choose-coordinates-for-a-gaussian-effect), new-group prediction | Compare coordinate choices and marginalized fits at the same precision |
 | Specialized models | [Wiener](wiener.md) trial likelihoods and [Gaussian profiles](lpa-optimization.md) | Extend difficult-case validation and measure complete application workloads |
 
 Evaluate scheduling changes against the best measured legal alternatives
-on held-out workloads. Learned scheduling and general accelerator support
+on held-out workloads. [Neural schedule search](tensor-ir.md#inspect-neural-schedule-search)
+is an opt-in experiment with untrained example weights.
+Learned scheduling and general accelerator support
 are outside the 0.2 workflow. Historical [performance studies](native-model-performance.md)
 apply to the builds and workloads identified in each study.
 

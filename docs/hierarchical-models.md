@@ -200,6 +200,41 @@ recorded and have no qualified fitting-speed ratio. This is posterior-mode timin
 in explicitly declared sampled coordinates, not a NUTS efficiency or cross-engine
 performance comparison. Three repetitions on one host are not a speed guarantee.
 
+## Choose coordinates for a Gaussian effect
+
+For a scalar effect with physical law `Normal(mu, tau)`, the experimental
+`GaussianCoordinates` helper lets you choose where to put the group scale.
+Use `CENTERED` to sample the effect directly or `NONCENTERED` to sample a
+standard Normal offset. For a fixed fraction `c` between zero and one,
+the sampled coordinate has law `Normal(c * mu, tau^c)`. The physical effect
+is `mu + tau^(1-c) * (x - c * mu)`.
+
+```rust
+use alkat::distributions::modeling::{GaussianCoordinates, normal};
+use alkat::model::assembly::{AssemblyError, ModelBuilder};
+
+fn main() -> Result<(), AssemblyError> {
+    let mut b = ModelBuilder::new();
+    let mu = b.real("mu")?;
+    let tau = b.positive("tau")?;
+    let map = GaussianCoordinates::new(0.5)?;
+    let subject = map.declare(&mut b, "subject_x", mu, tau)?;
+    b.prior("subject prior", subject.log_prior)?;
+    let y = normal(&mut b, 0.75, subject.physical, 1.)?;
+    b.likelihood("response", y)?;
+    let x = map.encode(1., 4., 3.)?;
+    assert_eq!(map.recover(1., 4., x)?, 3.);
+    Ok(())
+}
+```
+
+This fragment supplies the conditional effect prior and observation. Add
+population priors before fitting. Register the effect prior once. Its scale
+already accounts for the change of coordinates. The sampler handles the
+positive chart for `tau`. Recover predictions from each draw of `mu`, physical
+`tau` and `subject_x` using the same fixed fraction. Changing it requires
+a fresh model and warmup. A posterior mode depends on the chosen measure.
+
 ## Qualify an unknown-scale Gaussian hierarchy
 
 The checkout example
@@ -303,6 +338,16 @@ have separate reference tests. Gates and seeds are not searched after a failure.
 The native session status is reported separately; passing these application gates
 does not overwrite a native diagnostic warning (which may use stricter transition
 gates or other observables).
+
+The [source reproduction check](reproduction.md) adds a separate release
+gate for this particular example. All 15 quantities must have R-hat below
+`1.01` and bulk, tail and mean ESS of at least `400`. Retained divergences
+and depth saturation must both be zero. The absolute MCSE limit is `0.03`
+for first moments, `0.06` for second moments and cross-products, and `0.15`
+for the expected squared difference between observations from different
+groups. The last two limits have squared observation units. These are
+fixture-specific precision choices. Set limits in the units that matter
+for your own analysis.
 
 The checked run retains all 8,000 draws, with zero retained divergences/depth
 saturation, maximum R-hat `1.00193`, minimum bulk/tail ESS about `2367`/`1770`, and

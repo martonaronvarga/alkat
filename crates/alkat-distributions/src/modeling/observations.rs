@@ -2,8 +2,8 @@
 use super::{
     E, NormalFactor, error,
     regression::{
-        BernoulliLogitRegression, PoissonLogRegression, PreparedGroupedNormal, RegressionData,
-        logit_groups::LogitGroups, normal_compression::PreparedReferenceNormal,
+        PreparedGroupedNormal, RegressionData, logit_groups::LogitGroups,
+        normal_compression::PreparedReferenceNormal,
     },
 };
 use crate::scalar::{BernoulliLogit, Normal, PoissonLog};
@@ -12,9 +12,8 @@ use alkat_core::{
     model::{
         assembly::{
             AffineOffset, AffinePredictor, BoundedLikelihoodEvaluation, EvaluationContext,
-            Executable, LikelihoodPatternRule, LikelihoodSamplingPreparation,
-            LikelihoodSamplingRequest, LikelihoodScalar, LikelihoodSourceRule, ModelBuilder,
-            PreparedLikelihoodSampling, Value,
+            Executable, LikelihoodPatternRule, LikelihoodSamplingPreparation, LikelihoodScalar,
+            LikelihoodSourceRule, ModelBuilder, Value,
         },
         tensor::{
             BlockInputs, BlockRules, BlockTangents, BlockType, ElementType, RegionBuilder, Shape,
@@ -26,6 +25,9 @@ use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::fmt::Write;
 use std::sync::{Arc, OnceLock};
+
+mod sampling;
+use sampling::{prepare_automatic_logit, prepare_automatic_normal, prepare_automatic_poisson};
 
 type RowScore<D, P> = fn(
     &D,
@@ -302,66 +304,6 @@ impl DirectionalScore for BernoulliLogit {
     }
 }
 
-fn prepare_automatic_logit(
-    predictor: &AffinePredictor,
-    rows: &AffineRows<BernoulliLogit>,
-    request: LikelihoodSamplingRequest<'_>,
-) -> Option<PreparedLikelihoodSampling> {
-    if !ordered_link_eligible(predictor, request) {
-        return None;
-    }
-    let grouped = request
-        .budget
-        .iter()
-        .all(|budget| budget[0] >= 1e-8)
-        .then(|| {
-            rows.logit_groups
-                .get_or_init(|| LogitGroups::prepare(predictor, &rows.events))
-        })
-        .and_then(Option::as_ref);
-    let kernel = match grouped {
-        Some(groups) => groups.bind(predictor.coefficients.clone()),
-        None => BernoulliLogitRegression::bind_ordered(predictor, &rows.events)?,
-    };
-    Some(ordered_link_sampling(kernel))
-}
-
-fn ordered_link_eligible(
-    predictor: &AffinePredictor,
-    request: LikelihoodSamplingRequest<'_>,
-) -> bool {
-    use alkat_math::gemm::MatrixArithmetic;
-    request.likelihood_factors == 1
-        && predictor.coefficients.len() == 2
-        && (128..=512).contains(&predictor.rows)
-        && request.expected_evaluations >= 1_024
-        && request.retained_nodes <= 64
-        && request.retained_factors <= 3
-        && !predictor.matrix.is_accelerated()
-        && predictor.matrix.requested().arithmetic == MatrixArithmetic::Compensated
-}
-
-fn ordered_link_sampling(kernel: Box<BoundedLikelihoodEvaluation>) -> PreparedLikelihoodSampling {
-    PreparedLikelihoodSampling::Ordered {
-        kernel,
-        replay_safe: |metadata| metadata.descriptor::<NormalFactor>().is_some(),
-    }
-}
-
-fn prepare_automatic_poisson(
-    predictor: &AffinePredictor,
-    rows: &AffineRows<PoissonLog>,
-    request: LikelihoodSamplingRequest<'_>,
-) -> Option<PreparedLikelihoodSampling> {
-    if !ordered_link_eligible(predictor, request) {
-        return None;
-    }
-    Some(ordered_link_sampling(PoissonLogRegression::bind_ordered(
-        predictor,
-        &rows.events,
-    )?))
-}
-
 impl DirectionalScore for PoissonLog {
     const SOURCE_CONSTRUCTOR: &'static str = "PoissonLog";
     const PARAMETERS: &'static str = "p[0]";
@@ -445,6 +387,8 @@ where
     pub scale: Option<LikelihoodScalar>,
     law: std::marker::PhantomData<fn() -> D>,
     logit_groups: OnceLock<Option<Arc<LogitGroups>>>,
+    #[cfg(alkat_l42_joint)]
+    partial_rows: OnceLock<Option<super::regression::logit_groups::PartialRows>>,
 }
 
 impl AffineRows<BernoulliLogit> {
@@ -601,102 +545,6 @@ impl AffineRows<Normal> {
     }
 }
 
-fn prepare_automatic_normal(
-    predictor: &AffinePredictor,
-    rows: &AffineRows<Normal>,
-    request: LikelihoodSamplingRequest<'_>,
-) -> Option<PreparedLikelihoodSampling> {
-    let p = predictor.coefficients.len();
-    if request.likelihood_factors == 2 {
-        if p != 2
-            || predictor.rows != 256
-            || request.expected_evaluations < 1_024
-            || !(3..=4).contains(&request.constrained_dimension)
-            || request.retained_nodes > 64
-            || request.retained_factors > 3
-            || !matches!(predictor.offset, AffineOffset::None)
-            || !matches!(rows.scale?, LikelihoodScalar::Parameter { .. })
-        {
-            return None;
-        }
-        return prepare_affine_normal(predictor, rows, request);
-    }
-    if let AffineOffset::Grouped { effects, .. } = &predictor.offset {
-        if (p, effects.len(), predictor.rows) != (2, 4, 8_192)
-            || request.expected_evaluations < 1_024
-            || request.constrained_dimension != 7
-            || request.retained_nodes > 64
-            || request.retained_factors > 5
-            || !matches!(rows.scale?, LikelihoodScalar::Parameter { .. })
-            || request.budget.iter().flatten().any(|&entry| entry < 1e-8)
-        {
-            return None;
-        }
-        return Some(PreparedLikelihoodSampling::Ordered {
-            kernel: AffineRows::<Normal>::bind_grouped(predictor, rows)?,
-            replay_safe: |metadata| metadata.descriptor::<NormalFactor>().is_some(),
-        });
-    }
-    // ELTE 2784647: one call above the largest paired crossover at each
-    // measured shape. Do not interpolate to unmeasured shapes.
-    let minimum = match (p, predictor.rows) {
-        (2, 256) => Some(7),
-        (2, 2_048) => Some(6),
-        (2, 8_192) => Some(5),
-        (8, 256) => Some(24),
-        (8, 2_048) => Some(19),
-        (8, 8_192) => Some(16),
-        _ => None,
-    };
-    let scale = rows.scale?;
-    if request.budget.iter().flatten().any(|&entry| entry < 1e-8) {
-        return None;
-    }
-    if minimum.is_some_and(|minimum| request.expected_evaluations >= minimum)
-        && request.isolated
-        && request.constrained_dimension == p + 1
-        && matches!(predictor.offset, AffineOffset::None)
-        && matches!(scale, LikelihoodScalar::Parameter { .. })
-        && let Some(prepared) = prepare_affine_normal(predictor, rows, request)
-    {
-        return Some(prepared);
-    }
-    if p != 2
-        || !(128..=512).contains(&predictor.rows)
-        || request.expected_evaluations < 1_024
-        || request.retained_nodes > 64
-        || request.retained_factors > 3
-    {
-        return None;
-    }
-    Some(PreparedLikelihoodSampling::Ordered {
-        kernel: super::regression::normal_rows::prepare(
-            predictor,
-            &rows.events,
-            scale,
-            request.constrained_dimension,
-        )?,
-        replay_safe: |metadata| metadata.descriptor::<NormalFactor>().is_some(),
-    })
-}
-
-fn prepare_affine_normal(
-    predictor: &AffinePredictor,
-    rows: &AffineRows<Normal>,
-    request: LikelihoodSamplingRequest<'_>,
-) -> Option<PreparedLikelihoodSampling> {
-    let candidate = PreparedReferenceNormal::new(
-        predictor,
-        &rows.events,
-        rows.scale?,
-        request.constrained_dimension,
-    )?;
-    Some(PreparedLikelihoodSampling::Isolated {
-        kernel: candidate.bind_bounded_evaluation(),
-        replay_safe: |metadata| metadata.descriptor::<NormalFactor>().is_some(),
-    })
-}
-
 fn register_region<D, F, O>(
     region: &mut RegionBuilder,
     events: Vec<O>,
@@ -766,6 +614,8 @@ where
                 scale: inputs.other.first().copied(),
                 law: std::marker::PhantomData,
                 logit_groups: OnceLock::new(),
+                #[cfg(alkat_l42_joint)]
+                partial_rows: OnceLock::new(),
             })
         },
         D::SAMPLING_PREPARATION,

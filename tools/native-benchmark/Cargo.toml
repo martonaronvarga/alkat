@@ -9,14 +9,18 @@ publish = false
 [workspace]
 
 [dependencies]
+allocation-counter = { version = "=0.8.1", optional = true }
 alkat = { path = "../../crates/alkat", features = ["distributions"] }
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10.9"
 rayon = "1.12"
 
 [build-dependencies]
 alkat = { path = "../../crates/alkat", features = ["autodiff", "distributions"], optional = true }
 
 [features]
+allocation-preflight = ["dep:allocation-counter"]
 default = ["classified"]
 classified = []
 simd = ["alkat/simd"]
@@ -31,3 +35,7 @@ analysis = ["alkat/analysis"]
 lto = "fat"
 codegen-units = 1
 debug = 1
+
+# Replay tests fingerprint the entire debug executable in every subprocess.
+[profile.test.package.sha2]
+opt-level = 3

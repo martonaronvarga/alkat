@@ -5,6 +5,26 @@
 mod conformance;
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(alkat_l42_joint)");
+    let compiler = std::process::Command::new(std::env::var_os("RUSTC").unwrap())
+        .arg("-vV")
+        .output()
+        .expect("query rustc");
+    assert!(compiler.status.success());
+    println!(
+        "cargo:rustc-env=ALKAT_COMPILER={}",
+        String::from_utf8(compiler.stdout)
+            .unwrap()
+            .replace('\n', " ")
+    );
+    println!(
+        "cargo:rustc-env=ALKAT_TARGET={}",
+        std::env::var("TARGET").unwrap()
+    );
+    println!(
+        "cargo:rustc-env=ALKAT_TARGET_FEATURES={}",
+        std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default()
+    );
     println!("cargo:rerun-if-changed=src/conformance.rs");
     #[cfg(feature = "enzyme")]
     {

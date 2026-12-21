@@ -207,6 +207,14 @@ impl LpaEm<'_> {
         &self.point[usize::from(self.spec.profiles == 1)..self.len]
     }
 
+    /// Copies the accepted point for typed refinement or fitted reporting.
+    ///
+    /// # Errors
+    /// Propagates physical parameter validation errors.
+    pub fn constrained_point(&self) -> Result<super::LpaConstrainedPoint, E> {
+        super::LpaConstrainedPoint::new(self.spec, self.point().to_vec())
+    }
+
     /// The normalized weighted observed-data log likelihood of the fitted point.
     pub fn log_likelihood(&self) -> f64 {
         self.expectation.likelihood

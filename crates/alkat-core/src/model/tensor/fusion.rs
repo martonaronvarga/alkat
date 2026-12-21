@@ -2,6 +2,11 @@
 use super::*;
 use alkat_math::numeric::{CompensatedSum, first_nonfinite};
 use std::num::NonZeroUsize;
+pub(super) mod loops;
+#[cfg(any(test, alkat_l42_joint))]
+pub(super) mod row_kernel;
+#[cfg(any(test, alkat_l42_joint))]
+pub(super) mod structural;
 
 pub(super) enum Step {
     Nodes(Range<usize>),
@@ -19,23 +24,37 @@ pub(super) enum Step {
 // Keep optional scheduler metadata out of their hot immutable plan layout.
 pub(super) struct Schedule {
     pub(super) materialized: Vec<Step>,
+    pub(super) requests: Box<[loops::Request]>,
     #[cfg(any(alkat_l42_joint, test))]
-    joint: Option<Box<[Option<Step>; JointTile::ALL.len()]>>,
+    joint: Option<Box<[Option<Step>; JointTile::PLACEMENTS.len()]>>,
 }
 
 impl Schedule {
-    pub(super) fn new(_p: &Plan, materialized: Vec<Step>) -> Self {
-        Self {
+    pub(super) fn compile(p: &Plan, requests: Vec<loops::Request>) -> Result<Option<Box<Self>>, E> {
+        if !requests.is_empty() {
+            return Ok(Some(Box::new(Self {
+                materialized: loops::place(p, &requests)?,
+                requests: requests.into_boxed_slice(),
+                #[cfg(any(alkat_l42_joint, test))]
+                joint: None,
+            })));
+        }
+        let materialized = schedule(p, true);
+        if materialized.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Box::new(Self {
             #[cfg(any(alkat_l42_joint, test))]
-            joint: JointGroup::check(_p, &materialized).map(|group| {
-                Box::new(JointTile::ALL.map(|tile| {
+            joint: JointGroup::check(p, &materialized).map(|group| {
+                Box::new(JointTile::PLACEMENTS.map(|tile| {
                     group
-                        .place(_p, &materialized, tile)
+                        .place(p, &materialized, tile)
                         .map(|step| Step::Joint(Box::new(step)))
                 }))
             }),
             materialized,
-        }
+            requests: Box::default(),
+        })))
     }
 
     #[cfg(any(alkat_l42_joint, test))]
@@ -62,6 +81,7 @@ pub(super) enum JointTile {
     Width128,
     Width512,
     Width1024,
+    Folded,
 }
 
 #[cfg(any(alkat_l42_joint, test))]
@@ -73,9 +93,18 @@ impl JointTile {
         Self::Width1024,
     ];
 
+    // Only the explicit neural and measured portfolios expose the extra
+    // placement. The incumbent and the original width study stay unchanged.
+    const PLACEMENTS: [Self; 5] = [
+        Self::Reference,
+        Self::Width128,
+        Self::Width512,
+        Self::Width1024,
+        Self::Folded,
+    ];
     fn width(self) -> NonZeroUsize {
         match self {
-            Self::Reference => REFERENCE_TILE_WIDTH,
+            Self::Reference | Self::Folded => REFERENCE_TILE_WIDTH,
             Self::Width128 => NonZeroUsize::new(128).unwrap(),
             Self::Width512 => NonZeroUsize::new(512).unwrap(),
             Self::Width1024 => NonZeroUsize::new(1024).unwrap(),
@@ -88,6 +117,7 @@ impl JointTile {
             Self::Width128 => "joint_128",
             Self::Width512 => "joint_512",
             Self::Width1024 => "joint_1024",
+            Self::Folded => "folded",
         }
     }
 }
@@ -97,6 +127,7 @@ pub(super) struct Group {
     pub(super) loads: Box<[usize]>,
     pub(super) domain: LoopDomain,
     pub(super) reduction: Option<usize>,
+    interchange: Option<Box<loops::Interchange>>,
 }
 // A split of one ordered, half-open element domain. Tiling changes execution
 // granularity without permuting lanes or the order of an attached reduction.
@@ -105,7 +136,7 @@ pub(super) struct LoopDomain {
     tile: NonZeroUsize,
 }
 impl LoopDomain {
-    #[cfg(alkat_l42_joint)]
+    #[cfg(any(test, alkat_l42_joint))]
     pub(super) fn tile_width(&self) -> usize {
         self.tile.get()
     }
@@ -258,6 +289,7 @@ pub(super) fn schedule(p: &Plan, native: bool) -> Vec<Step> {
                 tile: REFERENCE_TILE_WIDTH,
             },
             reduction,
+            interchange: None,
         };
         i = i.max(end);
         plain = end;
@@ -354,6 +386,51 @@ impl Schedule {
     }
 }
 
+// Assembly can quote a tile only at the exact registered site and with
+// the same packed coefficient input as the checked likelihood cut.
+#[cfg(alkat_l42_joint)]
+impl BoundProgram {
+    pub(in crate::model) fn ordered_tile_slots(&self, row: usize) -> Option<usize> {
+        let (site, joint) = self.plan.execution.as_ref()?.affine_joint()?;
+        if site != row || joint.full.primal.dimensions.1 != 2 {
+            return None;
+        }
+        let (values, scores) = joint.spans();
+        values.checked_add(scores)
+    }
+
+    pub(in crate::model) fn ordered_tile_kernel<const NARROW: bool>(
+        &self,
+        row: usize,
+        columns: Range<usize>,
+    ) -> Option<Box<crate::model::assembly::BoundedLikelihoodEvaluation>> {
+        let slots = self.ordered_tile_slots(row)?;
+        if columns.len() != 2 {
+            return None;
+        }
+        let bound = self.clone();
+        let buffer = std::cell::RefCell::new(vec![0.; slots]);
+        Some(Box::new(move |point, gradient, errors| {
+            let (_, joint) = bound.plan.execution.as_ref()?.affine_joint()?;
+            let mut work = buffer.try_borrow_mut().ok()?;
+            let (values, scores) = work.split_at_mut(joint.spans().0);
+            // Let assembly retry the entire authored model on decline. In
+            // particular, do not allocate a second tensor frame here.
+            joint
+                .run::<NARROW>(
+                    &bound,
+                    row,
+                    point.get(columns.clone())?,
+                    Some(1.),
+                    (values, scores, gradient.get_mut(columns.clone())?),
+                )
+                .ok()?;
+            errors.get_mut(columns.clone())?.fill(0.);
+            Some((values[0], 0.))
+        }))
+    }
+}
+
 #[cfg(alkat_l42_joint)]
 pub(super) struct AffineJoint {
     domain: LoopDomain,
@@ -370,7 +447,7 @@ impl AffineJoint {
     }
 
     #[inline(never)]
-    pub(super) fn run(
+    pub(super) fn run<const NARROW: bool>(
         &self,
         binding: &BoundProgram,
         site: usize,
@@ -402,7 +479,11 @@ impl AffineJoint {
             let eta = &mut eta[..count];
             let rows = &mut rows[..count];
             let scores = &mut scores[..count];
-            kernels::matmul_forward(design, x, eta, calls);
+            if NARROW {
+                row_kernel::narrow::<2>(design, x, eta);
+            } else {
+                kernels::matmul_forward(design, x, eta, calls);
+            }
             if first_nonfinite(eta).is_some() {
                 return Err(E::Numerical);
             }
@@ -417,6 +498,10 @@ impl AffineJoint {
                 }
                 if first_nonfinite(scores).is_some() {
                     return Err(E::Numerical);
+                }
+                if NARROW {
+                    row_kernel::transpose::<2>(design, scores, gradient);
+                    continue;
                 }
                 kernels::matmul_reverse(
                     kernels::Pullback {
@@ -450,27 +535,27 @@ pub(super) fn forward(p: &Plan, group: &Group, values: &mut [f64]) -> Result<(),
         for i in group.maps() {
             let node = &p.nodes[i];
             let (before, after) = values.split_at_mut(node.start);
-            let out = &mut after[start..end];
-            match &node.op {
-                Op::Unary(op, a) => {
-                    let base = p.nodes[a.node].start;
-                    for (out, &x) in out.iter_mut().zip(&before[base + start..base + end]) {
-                        *out = execute::unary(*op, x);
+            for Range { start, end } in group.runs(range.clone()) {
+                let out = &mut after[start..end];
+                match &node.op {
+                    Op::Unary(op, a) => {
+                        let base = p.nodes[a.node].start;
+                        kernels::unary_forward(*op, &before[base + start..base + end], out);
                     }
+                    Op::Binary(b) => binary(
+                        b,
+                        &before[p.nodes[b.a.node].range()],
+                        &before[p.nodes[b.b.node].range()],
+                        out,
+                        start,
+                    ),
+                    _ => unreachable!("compiled pointwise group"),
                 }
-                Op::Binary(b) => binary(
-                    b,
-                    &before[p.nodes[b.a.node].range()],
-                    &before[p.nodes[b.b.node].range()],
-                    out,
-                    start,
-                ),
-                _ => unreachable!("compiled pointwise group"),
-            }
-            // Check EVERY intermediate, including values whose consumer would
-            // turn infinity back into a finite value. Caller buffers stay staged.
-            if first_nonfinite(out).is_some() {
-                return Err(E::Numerical);
+                // Check EVERY intermediate, including values whose consumer would
+                // turn infinity back into a finite value. Caller buffers stay staged.
+                if first_nonfinite(out).is_some() {
+                    return Err(E::Numerical);
+                }
             }
         }
         if let Some(i) = group.reduction {
@@ -533,19 +618,22 @@ pub(super) fn reverse(
     for range in group.domain.tiles() {
         for i in group.maps().chain(group.reduction).rev() {
             if active[i] {
-                Rule::at(p, i).transpose::<true, true>(
-                    i,
-                    Reverse {
-                        plan: p,
-                        primals: values,
-                        adjoints,
-                        active,
-                        starts,
-                    },
-                    range.clone(),
-                    None,
-                    lowering::AdjointWrite::Add,
-                );
+                let rule = Rule::at(p, i);
+                for run in group.runs(range.clone()) {
+                    rule.transpose::<true, true>(
+                        i,
+                        Reverse {
+                            plan: p,
+                            primals: values,
+                            adjoints,
+                            active,
+                            starts,
+                        },
+                        run,
+                        None,
+                        lowering::AdjointWrite::Add,
+                    );
+                }
             }
         }
     }
@@ -655,17 +743,47 @@ impl JointGroup {
             tile: tile.width(),
         };
         let width = domain.tile.get();
+        let mut active = self.active.clone();
+        let folded = if tile == JointTile::Folded {
+            // Sum(Neg(v)) with a single live final consumer. Admit only a
+            // direct, active local producer and a proved first adjoint write.
+            let Op::Sum(result) = p.nodes[p.output.node].op else {
+                return None;
+            };
+            let Op::Unary(UnaryOp::Neg, source) = p.nodes[result.node].op else {
+                return None;
+            };
+            if group.maps().next_back() != Some(result.node)
+                || !active[result.node]
+                || !active[source.node]
+                || !group.maps().any(|i| i == source.node)
+                || !matches!(
+                    self.adjoint_writes[result.node],
+                    lowering::AdjointWrite::Replace
+                )
+            {
+                return None;
+            }
+            active[result.node] = false;
+            Some((result.node, source.node))
+        } else {
+            None
+        };
+        let maps = || {
+            group
+                .maps()
+                .filter(|&i| folded.is_none_or(|(neg, _)| i != neg))
+        };
         // Reserve a materialized scalar escape at offset zero.
-        let (primals, primal_slots) =
-            storage::tile_slots(p.nodes.len(), group.maps(), width, 1).ok()?;
+        let (primals, primal_slots) = storage::tile_slots(p.nodes.len(), maps(), width, 1).ok()?;
         let adjoints = storage::tiled_adjoints(
             p,
-            &self.active,
+            &active,
             &self.owners,
             self.inputs
                 .iter()
                 .map(|&(_, node)| node)
-                .chain(group.maps().filter(|&i| self.active[i])),
+                .chain(maps().filter(|&i| active[i])),
             width,
             self.writes.as_deref(),
         )
@@ -674,6 +792,9 @@ impl JointGroup {
             .owners
             .iter()
             .map(|&owner| {
+                if folded.is_some_and(|(neg, _)| owner == neg) {
+                    return None;
+                }
                 Some(match self.reads[owner].as_ref()? {
                     TileRead::Input(range) => TileRead::Input(range.clone()),
                     TileRead::Data(index) => TileRead::Data(*index),
@@ -686,7 +807,8 @@ impl JointGroup {
             group: self.group,
             domain,
             reads,
-            active: self.active.clone(),
+            active,
+            folded,
             inputs: self.inputs.clone(),
             adjoint_writes: self.adjoint_writes.clone(),
             primal_slots,
@@ -698,6 +820,7 @@ impl JointGroup {
 /// One placed joint step. Leaves are borrowed from the admitted call/binding.
 #[cfg(any(alkat_l42_joint, test))]
 pub(super) struct Joint {
+    pub(super) folded: Option<(usize, usize)>,
     group: usize,
     pub(super) domain: LoopDomain,
     reads: Vec<Option<TileRead<usize>>>,
@@ -710,6 +833,17 @@ pub(super) struct Joint {
 
 #[cfg(any(alkat_l42_joint, test))]
 impl Joint {
+    pub(super) fn local_start(&self, node: usize) -> Option<usize> {
+        match self.reads[node] {
+            Some(TileRead::Local(start)) => Some(start),
+            _ => None,
+        }
+    }
+
+    pub(super) fn write(&self, node: usize) -> lowering::AdjointWrite {
+        self.adjoint_writes[node]
+    }
+
     pub(super) fn group<'a>(&self, schedule: &'a Schedule) -> &'a Group {
         let Step::Fused(group) = &schedule.materialized[self.group] else {
             unreachable!("compiled joint group")
@@ -733,6 +867,16 @@ impl Joint {
         let Op::Sum(result) = p.nodes[p.output.node].op else {
             unreachable!("compiled joint sum")
         };
+        let source = self.folded.map_or(result.node, |(_, source)| source);
+        // Preserve the sum seed's positive-zero addition and the negation
+        // pullback's zero-seed skip. The source receives a replacement write.
+        let seed = seed.map(|s| {
+            if self.folded.is_some() {
+                0.0 - (0.0 + s)
+            } else {
+                0.0 + s
+            }
+        });
         let mut sum = CompensatedSum::default();
         for range in self.domain.tiles() {
             let n = range.len();
@@ -742,6 +886,9 @@ impl Joint {
                 range: &range,
             };
             for i in group.maps() {
+                if self.folded.is_some_and(|(neg, _)| i == neg) {
+                    continue;
+                }
                 let Some(TileRead::Local(start)) = self.reads[i] else {
                     unreachable!("compiled tile destination")
                 };
@@ -765,13 +912,22 @@ impl Joint {
                     return Err(E::Numerical);
                 }
             }
-            for &value in tile.read(&self.reads, result.node, &Map::Identity, primals) {
-                sum.add(value);
+            let values = tile.read(&self.reads, source, &Map::Identity, primals);
+            // Negating finite binary64 lanes is exact. Keep every add in
+            // its original order, including across tile boundaries.
+            if self.folded.is_some() {
+                for &value in values {
+                    sum.add(-value);
+                }
+            } else {
+                for &value in values {
+                    sum.add(value);
+                }
             }
-            let Some(seed) = seed.filter(|_| self.active[result.node]) else {
+            let Some(seed) = seed.filter(|_| self.active[source]) else {
                 continue;
             };
-            let result = self.adjoints.starts[result.node];
+            let result = self.adjoints.starts[source];
             if n == self.domain.tile.get() {
                 for clear in &self.adjoints.clear {
                     adjoints[clear.clone()].fill(0.);
@@ -781,7 +937,7 @@ impl Joint {
                 // padded lanes too so the whole-arena finite check is valid.
                 adjoints.fill(0.);
             }
-            adjoints[result..result + n].fill(0. + seed);
+            adjoints[result..result + n].fill(seed);
             for i in group.maps().rev() {
                 if !self.active[i] {
                     continue;

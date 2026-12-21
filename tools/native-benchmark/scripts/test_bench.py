@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import os
+import shutil
 from unittest.mock import patch
 import compare
 import kernel_compare
@@ -22,7 +23,7 @@ spec.loader.exec_module(bench)
 
 
 class SummaryTests(unittest.TestCase):
-    def feature_runner(self, root, arguments, **overrides):
+    def feature_runner(self, root, arguments, *, metadata=None, **overrides):
         executable = root/'bin'; executable.mkdir()
         (executable/'cargo').write_text('#!'+sys.executable+'\n'+
             'import os,sys,json\n'
@@ -34,10 +35,34 @@ class SummaryTests(unittest.TestCase):
         (executable/'rustc').chmod(0o755)
         env={k:v for k,v in os.environ.items() if not k.startswith('SLURM')}
         env.update(ALKAT_BUILD_CACHE=str(root/'cache'), PATH=str(executable)+os.pathsep+env.get('PATH',''), CALLS=str(root/'calls'), **overrides)
+        if metadata is not None:
+            # Isolate host utilities so even an installed lscpu can be absent.
+            env['PATH'] = str(executable)
+            for name in ('bash', 'uname', 'mkdir', 'mktemp', 'cat', 'tee', 'touch'):
+                (executable/name).symlink_to(shutil.which(name))
+            if metadata == 'failing':
+                for name in ('lscpu', 'taskset'):
+                    probe = executable/name
+                    probe.write_text('#!/bin/sh\necho probe-error >&2\nexit 7\n')
+                    probe.chmod(0o755)
         script=Path(__file__).resolve().parents[2]/'bench-features.sh'
         result=subprocess.run(['bash',str(script),'--output',str(root/'out'),*arguments],env=env,capture_output=True,text=True)
         calls=[json.loads(l) for l in (root/'calls').read_text().splitlines()] if (root/'calls').exists() else []
         return result,calls
+
+    def test_feature_runner_records_optional_metadata_problems_and_reaches_cargo(self):
+        for mode, count in [('--smoke', 2), ('--no-run', 1)]:
+            for metadata, reason in [('missing', 'unavailable'), ('failing', 'exit 7')]:
+                with self.subTest(mode=mode, metadata=metadata), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    result, calls = self.feature_runner(root, [mode], metadata=metadata)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(len(calls), count)
+                    log = (root/'out/cell-0/environment.txt').read_text()
+                    for probe in ('lscpu', 'taskset'):
+                        self.assertIn(f'{probe}: {reason}', log)
+                    if metadata == 'failing':
+                        self.assertIn('probe-error', log)
 
     def test_cargo_feature_runner_builds_all_cells_before_smoke_and_preserves_failures(self):
         with tempfile.TemporaryDirectory() as tmp:

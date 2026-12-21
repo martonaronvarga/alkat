@@ -5,6 +5,21 @@ import gaussian_hierarchy as hierarchy
 
 
 class HierarchyReferenceTests(unittest.TestCase):
+    def test_release_precision_includes_every_quantity_and_uses_its_units(self):
+        self.assertEqual(set(hierarchy.RELEASE_MCSE), set(hierarchy.NAMES))
+        summaries = {name: dict(rhat=1., bulk_ess=400., tail_ess=400., mean_ess=400.,
+                                mcse_mean=limit) for name, limit in hierarchy.RELEASE_MCSE.items()}
+        check = hierarchy.release_precision
+        self.assertEqual(check(summaries, 0, 0), dict.fromkeys(hierarchy.NAMES, 1.))
+        for field, value in (("rhat", 1.01), ("bulk_ess", 399.), ("tail_ess", 399.),
+                             ("mean_ess", 399.), ("mcse_mean", .031)):
+            bad = dict(summaries["mu"], **{field: value})
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "mu"):
+                check(dict(summaries, mu=bad), 0, 0)
+        for counts in [(0, 1), (1, 0)]:
+            with self.assertRaisesRegex(ValueError, "transition"):
+                check(summaries, *counts)
+
     def test_zero_group_scale_reduces_to_one_conjugate_mean(self):
         _,moments = hierarchy.conditional(0.)
         m = dict(zip(hierarchy.NAMES,moments))

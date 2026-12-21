@@ -48,19 +48,12 @@ impl TensorJvp<'_> {
     }
 }
 
-/// Work counted from the selected plan for a steady, successful VJP.
-#[cfg(alkat_l42_joint)]
-#[doc(hidden)]
-pub struct QualificationWork {
-    /// Explicit adjoint and gradient initialization and retirement bytes.
-    pub initialized_bytes: usize,
-    /// Input, seed and staged gradient copy bytes.
-    pub copied_bytes: usize,
-    /// Pointwise forward and reverse vector passes, excluding reduction.
-    pub map_passes: usize,
-    /// Additional forward advances from checkpoint replay.
-    pub replay_advances: usize,
-}
+#[cfg(any(test, alkat_l42_joint))]
+pub mod neural;
+#[cfg(any(test, alkat_l42_joint))]
+mod selection;
+#[cfg(any(test, alkat_l42_joint))]
+pub use selection::{QualificationDemand, QualificationQuery};
 
 impl BoundProgram {
     pub(in crate::model) fn is_input_view(&self) -> bool {
@@ -534,6 +527,8 @@ enum WorkspaceMode {
     ForwardTiles,
     #[cfg(any(alkat_l42_joint, test))]
     Joint(fusion::JointTile),
+    #[cfg(any(test, alkat_l42_joint))]
+    Structural(fusion::structural::RowStorage),
     #[cfg(alkat_l42_joint)]
     AffineJoint,
 }
@@ -545,7 +540,7 @@ impl WorkspaceMode {
         }
         #[cfg(any(alkat_l42_joint, test))]
         {
-            matches!(self, Self::Joint(_))
+            matches!(self, Self::Joint(_) | Self::Structural(_))
         }
         #[cfg(not(any(alkat_l42_joint, test)))]
         {
@@ -565,6 +560,8 @@ impl WorkspaceMode {
 pub struct TensorWorkspace {
     owner: u64,
     mode: WorkspaceMode,
+    #[cfg(any(test, alkat_l42_joint))]
+    structural: Option<Box<fusion::structural::Reduction>>,
     // A residual is usable only after a complete admitted forward. Clear this
     // before any fallible entry, including shape checks and callback unwinds.
     prepared: bool,
@@ -692,6 +689,16 @@ impl BoundProgram {
     pub fn qualification_workspaces(
         &self,
     ) -> impl Iterator<Item = (&'static str, TensorWorkspace)> + '_ {
+        self.qualification_placements()
+            .map(|(name, create)| (name, create()))
+    }
+
+    /// Keep placement enumeration outside the timed context construction.
+    #[cfg(any(alkat_l42_joint, test))]
+    #[doc(hidden)]
+    pub fn qualification_placements(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, impl Fn() -> TensorWorkspace + '_)> + '_ {
         let schedule = self.plan.execution.as_ref();
         let reference = schedule.and_then(|s| s.joint(fusion::JointTile::Reference));
         #[cfg(alkat_l42_joint)]
@@ -728,93 +735,12 @@ impl BoundProgram {
             .filter_map(|(name, mode)| Some((name, mode?)))
             .chain(joint)
             .map(move |(name, mode)| {
-                (
-                    name,
-                    self.workspace_for(&vec![true; self.plan.inputs.len()], mode),
-                )
+                (name, move || {
+                    self.workspace_for(&vec![true; self.plan.inputs.len()], mode)
+                })
             })
     }
 
-    /// Read the work of a qualified terminal group without executing it.
-    #[cfg(alkat_l42_joint)]
-    #[doc(hidden)]
-    pub fn qualification_work(&self, w: &TensorWorkspace) -> Option<QualificationWork> {
-        if w.mode == WorkspaceMode::AffineJoint {
-            return None;
-        }
-        let p = &self.plan;
-        let schedule = p.execution.as_ref().filter(|_| w.owner == p.owner)?;
-        let tile = match w.mode {
-            WorkspaceMode::Joint(tile) => tile,
-            _ => fusion::JointTile::Reference,
-        };
-        let joint = schedule.joint(tile)?;
-        let group = joint.group(schedule);
-        let domain = if w.mode.joint() {
-            &joint.domain
-        } else {
-            &group.domain
-        };
-        let width = domain.tile_width();
-        let full = domain.end / width;
-        let tail = !domain.end.is_multiple_of(width);
-        let tiles = full + usize::from(tail);
-        let maps = group.maps().count();
-        let transposes = group.maps().filter(|&i| w.differential[i]).count();
-        let mut map_passes = if w.mode.scheduled() {
-            maps * tiles
-        } else {
-            maps
-        };
-        let (initialized, copied) = if w.mode.joint() {
-            if w.differential[p.output.node] {
-                map_passes += transposes * tiles;
-                (
-                    joint.adjoints.clear.iter().map(Range::len).sum::<usize>() * full
-                        + if tail { joint.adjoints.slots } else { 0 }
-                        + group.domain.end,
-                    p.dimension
-                        + p.nodes
-                            .iter()
-                            .enumerate()
-                            .filter(|(i, node)| {
-                                w.differential[*i] && matches!(node.op, Op::Input(_))
-                            })
-                            .map(|(_, node)| node.shape.elements)
-                            .sum::<usize>(),
-                )
-            } else {
-                (0, p.dimension)
-            }
-        } else {
-            let recycled = w.adjoint_plan.as_ref().is_some_and(|a| a.seed.is_some());
-            let mut retired = 0;
-            let mut copied_seeds = 0;
-            let mut loads = 0;
-            for (i, node) in p.nodes.iter().enumerate().filter(|(i, _)| p.active[*i]) {
-                if matches!(node.op, Op::Input(_)) {
-                    loads += node.shape.elements;
-                }
-                if recycled && w.differential[i] && !matches!(node.op, Op::Alias(_)) {
-                    retired += node.shape.elements;
-                    if matches!(node.op, Op::Binary(_)) {
-                        copied_seeds += node.shape.elements;
-                    }
-                }
-            }
-            map_passes += transposes * if w.mode.tiled_reverse() { tiles } else { 1 };
-            (
-                w.adjoint_ranges.iter().map(Range::len).sum::<usize>() + retired + p.dimension,
-                loads + copied_seeds + p.dimension + usize::from(w.differential[p.output.node]),
-            )
-        };
-        Some(QualificationWork {
-            initialized_bytes: initialized * size_of::<f64>(),
-            copied_bytes: copied * size_of::<f64>(),
-            map_passes,
-            replay_advances: 0,
-        })
-    }
     #[cfg(alkat_l42_joint)]
     fn dense_workspace(&self) -> TensorWorkspace {
         self.workspace_with_activity(&vec![true; self.plan.inputs.len()])
@@ -823,6 +749,96 @@ impl BoundProgram {
     // Closed data and constant operands must not acquire spurious derivatives.
     pub(in crate::model) fn workspace_with_activity(&self, inputs: &[bool]) -> TensorWorkspace {
         self.workspace_for(inputs, WorkspaceMode::Materialized)
+    }
+
+    // Cost inspection and workspace construction must use the same allocator.
+    fn placement(
+        p: &Plan,
+        differential: &[bool],
+        mode: WorkspaceMode,
+    ) -> (usize, storage::AdjointPlacement) {
+        let schedule = p.execution.as_ref().filter(|_| mode.scheduled());
+        let layout_bytes = size_of::<AdjointPlan>() + p.nodes.len() * size_of::<usize>();
+        let place_materialized = || {
+            storage::materialized_adjoints(
+                p,
+                differential,
+                schedule.is_some() && mode.tiled_reverse(),
+                layout_bytes,
+            )
+            .expect("compiled tensor adjoint placement is addressable")
+        };
+        match mode {
+            #[cfg(alkat_l42_joint)]
+            WorkspaceMode::AffineJoint => {
+                let (values, scores) = schedule
+                    .and_then(|schedule| schedule.affine_joint())
+                    .expect("checked affine joint step")
+                    .1
+                    .spans();
+                (
+                    values,
+                    storage::AdjointPlacement {
+                        starts: Vec::new(),
+                        slots: scores,
+                        seed_slots: None,
+                        clear: Vec::new(),
+                        planned: false,
+                    },
+                )
+            }
+            #[cfg(any(alkat_l42_joint, test))]
+            WorkspaceMode::Structural(rows) => (
+                1,
+                storage::AdjointPlacement {
+                    starts: Vec::new(),
+                    slots: match rows {
+                        fusion::structural::RowStorage::Tile(n) => usize::from(n),
+                        fusion::structural::RowStorage::Shared(_, n) => n,
+                        fusion::structural::RowStorage::Prefix { saved, scratch } => saved
+                            .checked_add(usize::from(scratch))
+                            .expect("checked prefix and scratch"),
+                        fusion::structural::RowStorage::Retained => {
+                            fusion::structural::Reduction::check(p)
+                                .expect("checked delayed structural loss")
+                                .rows
+                        }
+                    },
+                    seed_slots: None,
+                    clear: Vec::new(),
+                    planned: false,
+                },
+            ),
+            #[cfg(any(test, alkat_l42_joint))]
+            WorkspaceMode::Joint(tile) => {
+                let step = schedule
+                    .and_then(|s| s.joint(tile))
+                    .expect("checked joint step");
+                (
+                    step.primal_slots,
+                    storage::AdjointPlacement {
+                        starts: Vec::new(),
+                        slots: step.adjoints.slots,
+                        seed_slots: None,
+                        clear: Vec::new(),
+                        planned: false,
+                    },
+                )
+            }
+            _ => (p.primal_slots, place_materialized()),
+        }
+    }
+
+    fn reverse_group(
+        p: &Plan,
+        schedule: &fusion::Schedule,
+        group: &fusion::Group,
+        differential: &[bool],
+        placement: &storage::AdjointPlacement,
+    ) -> bool {
+        fusion::reverse_compatible(p, group, differential)
+            && (schedule.requests.is_empty()
+                || fusion::loops::reverse_ready(p, group, differential, placement))
     }
 
     fn workspace_for(&self, inputs: &[bool], mode: WorkspaceMode) -> TensorWorkspace {
@@ -892,53 +908,7 @@ impl BoundProgram {
             }
         }
         let schedule = p.execution.as_ref().filter(|_| mode.scheduled());
-        let layout_bytes = size_of::<AdjointPlan>() + p.nodes.len() * size_of::<usize>();
-        let place_materialized = || {
-            storage::materialized_adjoints(
-                p,
-                &differential,
-                schedule.is_some() && mode.tiled_reverse(),
-                layout_bytes,
-            )
-            .expect("compiled tensor adjoint placement is addressable")
-        };
-        let (value_slots, placement) = match mode {
-            #[cfg(alkat_l42_joint)]
-            WorkspaceMode::AffineJoint => {
-                let (values, scores) = schedule
-                    .and_then(|schedule| schedule.affine_joint())
-                    .expect("checked affine joint step")
-                    .1
-                    .spans();
-                (
-                    values,
-                    storage::AdjointPlacement {
-                        starts: Vec::new(),
-                        slots: scores,
-                        seed_slots: None,
-                        clear: Vec::new(),
-                        planned: false,
-                    },
-                )
-            }
-            #[cfg(any(alkat_l42_joint, test))]
-            WorkspaceMode::Joint(tile) => {
-                let step = schedule
-                    .and_then(|s| s.joint(tile))
-                    .expect("checked joint step");
-                (
-                    step.primal_slots,
-                    storage::AdjointPlacement {
-                        starts: Vec::new(),
-                        slots: step.adjoints.slots,
-                        seed_slots: None,
-                        clear: Vec::new(),
-                        planned: false,
-                    },
-                )
-            }
-            _ => (p.primal_slots, place_materialized()),
-        };
+        let (value_slots, placement) = Self::placement(p, &differential, mode);
         let mut values = vec![0.; value_slots];
         if !mode.joint() {
             for (i, node) in p.nodes.iter().enumerate() {
@@ -963,7 +933,7 @@ impl BoundProgram {
                         .iter()
                         .map(|step| match step {
                             fusion::Step::Fused(group) => {
-                                fusion::reverse_compatible(p, group, &differential)
+                                Self::reverse_group(p, schedule, group, &differential, &placement)
                             }
                             _ => false,
                         })
@@ -972,6 +942,18 @@ impl BoundProgram {
         let mut work = TensorWorkspace {
             owner: p.owner,
             mode,
+            #[cfg(any(test, alkat_l42_joint))]
+            structural: matches!(mode, WorkspaceMode::Structural(_)).then(|| {
+                let r = if matches!(
+                    mode,
+                    WorkspaceMode::Structural(fusion::structural::RowStorage::Shared(..))
+                ) {
+                    fusion::structural::Reduction::check_shared(p)
+                } else {
+                    fusion::structural::Reduction::check(p)
+                };
+                Box::new(r.expect("checked structural loss"))
+            }),
             prepared: false,
             values,
             adjoints: vec![0.; placement.slots],
@@ -1025,7 +1007,7 @@ impl BoundProgram {
         }
         if let Some(snapshot) = &self.snapshot {
             for (i, fixed) in snapshot.fixed.iter().enumerate() {
-                if let Some(binding::Fixed::Value(values)) = fixed {
+                if let Some(values) = fixed.as_ref().and_then(binding::Fixed::values) {
                     w.values[self.plan.nodes[i].primal_range()].copy_from_slice(values);
                 }
             }
@@ -1184,6 +1166,21 @@ impl BoundProgram {
         if !w.mode.joint() {
             self.refresh_fixed(w);
         }
+        #[cfg(any(test, alkat_l42_joint))]
+        if let WorkspaceMode::Structural(storage) = w.mode {
+            let ForwardInputs::Flat(x) = x else {
+                return Err(E::Shape);
+            };
+            w.values[0] = w.structural.as_mut().ok_or(E::Shape)?.run(
+                self,
+                x,
+                _seed.map(|s| s[0]),
+                storage,
+                &mut w.adjoints,
+                &mut w.gradient,
+            )?;
+            return Ok(());
+        }
         let Some(schedule) = self.plan.execution.as_ref().filter(|_| w.mode.scheduled()) else {
             return self.forward(x, w, evaluation_prepared);
         };
@@ -1194,7 +1191,7 @@ impl BoundProgram {
             };
             let (site, joint) = schedule.affine_joint().ok_or(E::Shape)?;
             if joint
-                .run(
+                .run::<false>(
                     self,
                     site,
                     x,
@@ -1319,7 +1316,9 @@ impl BoundProgram {
             }
             if FIXED && let Some(fixed) = self.fixed(i) {
                 match fixed {
-                    binding::Fixed::Value(_) => continue,
+                    binding::Fixed::Value(_) | binding::Fixed::View(_) | binding::Fixed::Elided => {
+                        continue;
+                    }
                     binding::Fixed::Numerical => return Err(E::Numerical),
                 }
             }
@@ -1568,6 +1567,8 @@ impl BoundProgram {
         if work.differential[p.output.node] {
             frame.adjoints[p.nodes[p.output.node].range()].copy_from_slice(seed_direction);
         }
+        // A tiled VJP proves nothing about writes to the differentiated
+        // adjoints. Only the ordered sweep has a paired rule and frame proof.
         let pair = ReversePair { program, frame };
         let range = 0..p.nodes.len();
         match &work.adjoint_plan {
@@ -2738,9 +2739,17 @@ mod tests {
 
     #[test]
     fn recorded_branch_residual_rejects_foreign_site_choice_and_kind() {
+        check_branch_residual(false);
+        check_branch_residual(true);
+    }
+
+    fn check_branch_residual(scheduled: bool) {
         let mut yes = RegionBuilder::new();
         let x = yes.input("x", Shape::scalar()).unwrap();
         let log = yes.unary(UnaryOp::Log, x).unwrap();
+        if scheduled {
+            yes.schedule_maps(log, log, MapSchedule::fused(1)).unwrap();
+        }
         let yes = yes.compile(log).unwrap().bind(&[]).unwrap();
         let mut no = RegionBuilder::new();
         let x = no.input("x", Shape::scalar()).unwrap();
@@ -2791,11 +2800,20 @@ mod tests {
 
     #[test]
     fn checkpoint_slots_reject_residuals_from_a_different_iteration() {
+        check_iteration_residual(false);
+        check_iteration_residual(true);
+    }
+
+    fn check_iteration_residual(scheduled: bool) {
         let shape = Shape::new(vec![128]).unwrap();
         let mut body = RegionBuilder::new();
         let carry = body.input("carry", shape.clone()).unwrap();
         let row = body.input("row", shape.clone()).unwrap();
         let out = body.binary(BinaryOp::Add, carry, row).unwrap();
+        if scheduled {
+            body.schedule_maps(out, out, MapSchedule::fused(19))
+                .unwrap();
+        }
         let body = body.compile(out).unwrap().bind(&[]).unwrap();
         let mut b = RegionBuilder::new();
         let initial = b.input("initial", shape).unwrap();

@@ -5,6 +5,8 @@ use crate::target::TargetSpace;
 use alkat_math::buffer::OwnedBuffer;
 
 pub mod assembly;
+mod cost;
+pub use cost::ExecutionCost;
 pub mod prediction;
 mod primitive;
 pub mod tensor;
@@ -96,6 +98,7 @@ struct Workspace {
 }
 
 struct IsolatedLikelihood {
+    counts: Option<std::sync::Arc<assembly::ReuseCounts>>,
     evaluate: Box<assembly::BoundedLikelihoodEvaluation>,
     budget: Box<[[f64; 2]]>,
     errors: OwnedBuffer,
@@ -302,6 +305,7 @@ impl<M: ConstrainedModel> TransformedTarget<M> {
     ) {
         let workspace = self.workspace.get_mut();
         workspace.isolated = Some(Box::new(IsolatedLikelihood {
+            counts: None,
             evaluate,
             budget: budget.into(),
             errors: OwnedBuffer::new(self.layout.constrained_dimension()),
@@ -371,17 +375,21 @@ impl<M: ConstrainedModel> TransformedTarget<M> {
             self.layout.constrain_values(q, parameters, scratch)?;
             (&parameters[..], 0.)
         };
-        if let Some(candidate) = isolated
-            && let Some(total) = candidate.try_evaluate::<DENSITY>(
+        if let Some(candidate) = isolated {
+            let replacement = candidate.try_evaluate::<DENSITY>(
                 &self.layout,
                 q,
                 (parameters, jac),
                 (constrained_gradient, gradient),
                 scratch,
-            )
-        {
-            g.copy_from_slice(gradient);
-            return Ok(total);
+            );
+            if let Some(counts) = &candidate.counts {
+                counts.record(replacement.is_some());
+            }
+            if let Some(total) = replacement {
+                g.copy_from_slice(gradient);
+                return Ok(total);
+            }
         }
         let logp = target::evaluate(&ModelView(&self.model), parameters, constrained_gradient)
             .map_err(ModelError::Evaluation)?;

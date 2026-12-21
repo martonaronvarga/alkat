@@ -19,6 +19,30 @@ NAMES = ("mu", "tau", "tau2", "theta0", "theta1", "theta0_2", "theta1_2", "mu2",
 PREDICTIONS = ["theta0", "theta1", "existing_y", "new_a_y0", "new_a_y1", "new_b_y0"]
 INITIAL = [[-.5,-.7,-.2,.3],[0.,0.,0.,0.],[.5,.4,.3,-.2],[1.,-.3,-.3,.2]]
 
+# Absolute error budgets for this fixture's means, in the units of each
+# observable. The second moments have squared units. Keep the historical
+# regression protocol independent of these additional release requirements.
+RELEASE_MCSE = {
+    "mu": .03, "tau": .03, "theta0": .03, "theta1": .03,
+    "existing_y": .03, "new_y": .03,
+    "mu2": .06, "tau2": .06, "theta0_2": .06, "theta1_2": .06, "theta01": .06,
+    "existing_y2": .06, "new_y2": .06, "same_group_diff2": .06,
+    "different_group_diff2": .15,
+}
+
+
+def release_precision(summaries, divergences, saturated):
+    """Additional release checks after replay of the fixed regression protocol."""
+    keys(summaries, NAMES)
+    require(divergences == 0 and saturated == 0, "release transition gate")
+    for name in NAMES:
+        s = summaries[name]
+        require(0 < s["rhat"] < 1.01, f"release R-hat for {name}")
+        require(all(s[k] >= 400 for k in ("bulk_ess", "tail_ess", "mean_ess")),
+                f"release ESS for {name}")
+        require(0 < s["mcse_mean"] <= RELEASE_MCSE[name], f"release MCSE for {name}")
+    return {name: summaries[name]["mcse_mean"] / RELEASE_MCSE[name] for name in NAMES}
+
 
 def conditional(tau):
     """Integrate mu and group effects analytically at fixed physical tau.
@@ -103,7 +127,7 @@ def check_summaries(summaries, values):
     return maximum_z
 
 
-def validate(r):
+def validate(r, *, release=False):
     keys(r,["format","schema_version","case","plan","session_status","sink_error","chains","summaries","manifest","csv"])
     require(r["format"] == "gaussian-hierarchy-workflow" and type(r["schema_version"]) is int and r["schema_version"] == 1, "workflow version")
     case = r["case"]
@@ -161,8 +185,11 @@ def validate(r):
     saturated = sum(row.values["stat:depth_saturated"] for row in rows)
     require(divergences/len(rows) <= .01 and saturated/len(rows) <= .01, "predeclared transition gate")
     z = check_summaries(r["summaries"],[observable(row) for row in rows])
-    return dict(case=case,session_status=r["session_status"],planned_chains=4,completed_chains=4,qualified=True,retained=len(rows),divergences=divergences,depth_saturated=saturated,maximum_moment_mcse_units=z,
+    outcome = dict(case=case,session_status=r["session_status"],planned_chains=4,completed_chains=4,qualified=True,retained=len(rows),divergences=divergences,depth_saturated=saturated,maximum_moment_mcse_units=z,
                 maximum_rhat=max(s["rhat"] for s in r["summaries"].values()),minimum_bulk_ess=min(s["bulk_ess"] for s in r["summaries"].values()),minimum_tail_ess=min(s["tail_ess"] for s in r["summaries"].values()))
+    if release:
+        outcome["mcse_budget_fractions"] = release_precision(r["summaries"], divergences, saturated)
+    return outcome
 
 
 def main():

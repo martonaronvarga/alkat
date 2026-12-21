@@ -3728,7 +3728,7 @@ fn fused_affine_normal_selection_reuses_the_row_kernel_and_authored_cut() {
 
 #[test]
 fn fused_affine_logit_preserves_authored_admission_and_order() {
-    use alkat_core::model::tensor::BinaryOp;
+    use alkat_core::model::{assembly::SamplingRejection, tensor::BinaryOp};
     use alkat_math::gemm::{MatrixProvider, MatrixRequest};
     use modeling::regression::{BernoulliLogitRegression, RegressionData};
 
@@ -3840,9 +3840,18 @@ fn fused_affine_logit_preserves_authored_admission_and_order() {
             "dynamic offset" | "shared" | "weighted" | "charted" | "matrix policy"
         ) {
             let n = executable.layout().unconstrained_dimension();
-            let selected = executable
-                .into_target_with_reuse(1024, &vec![[1e-8; 2]; n + 1])
+            let (selected, plan) = executable
+                .into_target_with_reuse_report(1024, &vec![[1e-8; 2]; n + 1])
                 .unwrap();
+            let reason = match case {
+                "charted" => Some(SamplingRejection::Chart),
+                "matrix policy" => Some(SamplingRejection::MatrixPolicy),
+                "dynamic offset" => Some(SamplingRejection::Parameters),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                assert_eq!(plan.decisions[0].rejection, Some(reason), "{case}");
+            }
             assert_eq!(
                 selected.probe_likelihood_replacement(&vec![0.2; n]),
                 None,
@@ -4037,8 +4046,20 @@ fn grouped_affine_logit_rebind_keys_complete_predictors_and_retries_cancellation
     close(broad_target.logp_grad(&q, &mut got).unwrap(), authored);
     assert_eq!(got, [0.; 2]);
     let unequal: Vec<_> = (0..n).map(|i| (i / 2) as f64 / 32.).collect();
+    let mixed: Vec<_> = (0..n)
+        .map(|i| if i < 40 { (i + 1) as f64 / 64. } else { 0. })
+        .collect();
     for (compiled, expected_groups, offsets) in [
         (original, Some(4), &offsets),
+        (
+            binding
+                .rebind_region(offset, "offset", &mixed)
+                .unwrap()
+                .compile()
+                .unwrap(),
+            None,
+            &mixed,
+        ),
         (
             binding
                 .rebind_region(offset, "offset", &unequal)
@@ -4061,6 +4082,111 @@ fn grouped_affine_logit_rebind_keys_complete_predictors_and_retries_cancellation
             recipe.prepared_group_storage().map(|(n, _)| n),
             expected_groups
         );
+        #[cfg(alkat_l42_joint)]
+        {
+            use alkat_core::model::{
+                ExecutionCost,
+                assembly::{
+                    SamplingCosts, SamplingRejection, SamplingRequest, SamplingStrategy as S,
+                },
+            };
+            let zero = [[0.; 2]; 3];
+            let price = |accepted| ExecutionCost {
+                accepted,
+                ..Default::default()
+            };
+            let mut prices = SamplingCosts::new(&compiled, &zero, price(5.));
+            prices.repeated_rows_v1 = Some(price(1.));
+            prices.rows = Some(price(3.));
+            let (exact, plan) = compiled
+                .clone()
+                .into_target_with_plan(SamplingRequest::new(1024, &zero).with_costs(&prices))
+                .unwrap();
+            let replay = plan
+                .decisions
+                .iter()
+                .find(|d| d.strategy == Some(S::RepeatedRowsV1))
+                .unwrap();
+            assert_eq!(
+                replay.rejection,
+                expected_groups
+                    .is_none()
+                    .then_some(SamplingRejection::InsufficientRepetition)
+            );
+            let winner = plan
+                .decisions
+                .iter()
+                .find(|d| d.rejection.is_none())
+                .unwrap();
+            assert_eq!(
+                winner.strategy,
+                Some(if expected_groups.is_some() {
+                    S::RepeatedRowsV1
+                } else {
+                    S::Rows
+                })
+            );
+            let baseline = compiled.clone().into_target().unwrap();
+            let (unpriced, ordered) = compiled
+                .clone()
+                .into_target_with_plan(
+                    SamplingRequest::new(1024, &zero).with_strategy(S::OrderedPortfolioV1),
+                )
+                .unwrap();
+            assert_eq!(
+                ordered
+                    .decisions
+                    .iter()
+                    .find(|d| d.rejection.is_none())
+                    .unwrap()
+                    .strategy,
+                winner.strategy
+            );
+            if expected_groups.is_none() {
+                // Repetition failed and fixed row offsets exclude narrow tiles.
+                assert_eq!(
+                    ordered.decisions[0].rejection,
+                    Some(SamplingRejection::InsufficientRepetition)
+                );
+                assert_eq!(
+                    ordered.decisions[1].rejection,
+                    Some(SamplingRejection::Parameters)
+                );
+            }
+            let (portfolio, trace) = compiled
+                .clone()
+                .into_target_with_plan(
+                    SamplingRequest::new(1024, &zero).with_strategy(S::OrderedPortfolioV2),
+                )
+                .unwrap();
+            let selected = trace
+                .decisions
+                .iter()
+                .find(|d| d.rejection.is_none())
+                .unwrap();
+            assert_eq!(
+                selected.strategy,
+                if offsets == &mixed {
+                    Some(S::PartialRowsV1)
+                } else {
+                    winner.strategy
+                }
+            );
+            for point in [q, [-2., 1e-8], [0.25, -0.75], q] {
+                let expected = baseline.logp_grad(&point, &mut reference).unwrap();
+                for candidate in [&exact, &unpriced, &portfolio] {
+                    assert_eq!(
+                        candidate.logp_grad(&point, &mut got).unwrap().to_bits(),
+                        expected.to_bits()
+                    );
+                    assert_eq!(got.map(f64::to_bits), reference.map(f64::to_bits));
+                }
+            }
+            assert_eq!((ordered.accepted(), ordered.fallbacks()), (4, 0));
+            assert_eq!((trace.accepted(), trace.fallbacks()), (4, 0));
+            assert_eq!(plan.accepted(), 4);
+            assert_eq!(plan.fallbacks(), 0);
+        }
         let report = target.into_model().batch_likelihood().unwrap();
         let mut values = vec![0.; n];
         report.evaluate(&q, &mut values).unwrap();
@@ -4468,6 +4594,8 @@ fn checked_affine_spellings_share_selection_rebinding_and_authored_reports() {
                 .unwrap()
                 .compile()
                 .unwrap();
+            assert_ne!(original.binding().identity(), rebound.binding().identity());
+            assert_ne!(original.identity(), rebound.identity());
             for (model, design) in [(original, &design), (rebound, &changed)] {
                 let p = predictor(&model, factor, family).expect("same affine operation");
                 assert_eq!(&*p.design, design.as_slice());
@@ -4477,7 +4605,21 @@ fn checked_affine_spellings_share_selection_rebinding_and_authored_reports() {
                     p.offset,
                     AffineOffset::Scalar(LikelihoodScalar::Fixed(0.125))
                 ));
-                let selected = model.clone().into_target_with_reuse(1024, &budget).unwrap();
+                let (selected, plan) = model
+                    .clone()
+                    .into_target_with_reuse_report(1024, &budget)
+                    .unwrap();
+                assert_eq!(plan.roots, [factor]);
+                assert_eq!(plan.binding_identity, model.binding().identity());
+                assert_eq!(plan.executable_identity, model.identity());
+                let decision = plan.decisions.last().unwrap();
+                assert_eq!(decision.root, Some(factor));
+                assert_eq!(decision.rejection, None);
+                assert_eq!(
+                    decision.kernel,
+                    ["normal.rows", "bernoulli-logit.rows", "poisson-log.rows"][family]
+                );
+                assert_eq!(decision.preparation_rows, n);
                 let authored = model.clone().into_target().unwrap();
                 assert_eq!(
                     selected.probe_likelihood_replacement(q),
@@ -4527,6 +4669,1096 @@ fn checked_affine_spellings_share_selection_rebinding_and_authored_reports() {
                     assert_eq!(report.units()[i].row, i);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn sampling_requests_select_real_kernels_without_changing_the_executable() {
+    use alkat_core::model::assembly::{
+        LikelihoodRoute, SamplingRejection as Reject, SamplingRequest, SamplingStrategy,
+        SourceMode, SourceRequest,
+    };
+
+    let (binding, roots, _) = paired_model([true, false], PairSpelling::SharedScale);
+    let model = binding.compile().unwrap();
+    let budget = [[1e-8; 2]; 4];
+    let request = SamplingRequest::new(1024, &budget);
+    let source_request = SourceRequest::first(SourceMode::Density);
+    let source = model.structural_source_plan(source_request).unwrap();
+    let resolve = |request| model.clone().into_target_with_plan(request).unwrap();
+    let (summary, first) = resolve(request);
+    let (rows, second) = resolve(request.with_strategy(SamplingStrategy::Rows));
+    let (authored, baseline) = resolve(request.with_strategy(SamplingStrategy::Authored));
+    assert_eq!(first.route, LikelihoodRoute::Isolated);
+    assert_eq!(first.roots, [roots[0].unwrap()]);
+    assert_eq!(first.decisions.len(), 1);
+    let selected = &first.decisions[0];
+    assert_eq!(selected.root, roots[0]);
+    assert_eq!(selected.kernel, "normal.square-root");
+    assert_eq!(selected.rejection, None);
+    assert_eq!(selected.preparation_rows, PAIRED_ROWS);
+    assert_eq!(selected.workspace_bytes, 9 * size_of::<f64>());
+    assert_eq!(second.route, LikelihoodRoute::Ordered);
+    assert_eq!(second.decisions[0].rejection, Some(Reject::Strategy));
+    assert_eq!(second.decisions[1].kernel, "normal.rows");
+    assert!(second.decisions[1].workspace_bytes > selected.workspace_bytes);
+    assert_eq!(second.decisions[1].rejection, None);
+    assert_eq!(baseline.route, LikelihoodRoute::Authored);
+    assert!(baseline.decisions.is_empty());
+    let q = [0.27, -0.19, -0.22];
+    let mut reference = [0.; 3];
+    let expected = authored.logp_grad(&q, &mut reference).unwrap();
+    assert_eq!(authored.probe_likelihood_replacement(&q), None);
+    assert_eq!(baseline.accepted(), 0);
+    for (target, plan) in [(&summary, &first), (&rows, &second)] {
+        assert_eq!(plan.executable_identity, model.identity());
+        let generated = target
+            .model()
+            .structural_source_plan(source_request)
+            .unwrap();
+        assert_eq!(generated.primal, source.primal);
+        assert_eq!(generated.derivatives, source.derivatives);
+        assert_eq!(generated.matrix_policies, source.matrix_policies);
+        assert_eq!(target.probe_likelihood_replacement(&q), Some(true));
+        assert_eq!(plan.accepted(), 0);
+        let mut actual = [0.; 3];
+        let allocation = allocation_counter::measure(|| {
+            close(target.logp_grad(&q, &mut actual).unwrap(), expected);
+        });
+        assert_eq!(allocation.count_total, 0);
+        for (a, b) in actual.into_iter().zip(reference) {
+            close(a, b);
+        }
+        assert_eq!(plan.accepted(), 1);
+    }
+    assert_eq!(first.accepted(), 1);
+    assert_eq!(resolve(request).1.route, first.route);
+
+    let exact = request
+        .with_workspace_limit(selected.workspace_bytes)
+        .with_preparation_limit(PAIRED_ROWS);
+    assert_eq!(resolve(exact).1.route, first.route);
+    for (limited, reason) in [
+        (
+            exact.with_workspace_limit(selected.workspace_bytes - 1),
+            Reject::WorkspaceLimit,
+        ),
+        (
+            exact.with_preparation_limit(PAIRED_ROWS - 1),
+            Reject::PreparationLimit,
+        ),
+        (
+            request.with_strategy(SamplingStrategy::Joint),
+            Reject::Strategy,
+        ),
+        (
+            SamplingRequest::new(6, &budget),
+            Reject::Reuse { minimum: 7 },
+        ),
+        (SamplingRequest::new(1024, &[[0.; 2]; 4]), Reject::Budget),
+    ] {
+        let (target, plan) = resolve(limited);
+        assert_eq!(plan.route, LikelihoodRoute::Declined);
+        assert_eq!(plan.decisions[0].rejection, Some(reason));
+        assert!(plan.decisions.iter().all(|d| d.rejection.is_some()));
+        assert_eq!(target.probe_likelihood_replacement(&q), None);
+        let mut actual = [0.; 3];
+        assert_eq!(target.logp_grad(&q, &mut actual).unwrap(), expected);
+        assert_eq!(actual, reference);
+        assert_eq!((plan.accepted(), plan.fallbacks()), (0, 0));
+    }
+    assert_eq!(
+        resolve(SamplingRequest::new(7, &budget)).1.route,
+        first.route
+    );
+    assert!(
+        model
+            .into_target_with_plan(
+                SamplingRequest::new(1, &budget[..3]).with_strategy(SamplingStrategy::Authored)
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn scoped_pair_costs_and_rejections_cover_the_complete_installation() {
+    use alkat_core::model::assembly::{
+        LikelihoodRoute, SamplingRejection as Reject, SamplingRequest, SamplingStrategy,
+    };
+    let budget = [[1e-8; 2]; 5];
+    let request = SamplingRequest::new(1024, &budget).with_strategy(SamplingStrategy::Summary);
+    let (binding, roots, _) = paired_model([true, true], PairSpelling::SharedData);
+    let model = binding.compile().unwrap();
+    let (_, plan) = model.clone().into_target_with_plan(request).unwrap();
+    assert_eq!(plan.route, LikelihoodRoute::Pair);
+    assert_eq!(plan.decisions.len(), 2);
+    for (decision, root) in plan.decisions.iter().zip(roots) {
+        assert_eq!(decision.root, root);
+        assert_eq!(decision.preparation_rows, 2 * PAIRED_ROWS);
+        assert_eq!(decision.rejection, None);
+    }
+    let (_, limited) = model
+        .into_target_with_plan(request.with_preparation_limit(2 * PAIRED_ROWS - 1))
+        .unwrap();
+    assert_eq!(limited.route, LikelihoodRoute::Declined);
+    assert_eq!(
+        limited.decisions[0].rejection,
+        Some(Reject::PreparationLimit)
+    );
+
+    let (binding, _, _) = paired_model([true, true], PairSpelling::OpaquePrior);
+    let model = binding.compile().unwrap();
+    let (_, blocked) = model.clone().into_target_with_plan(request).unwrap();
+    assert_eq!(blocked.route, LikelihoodRoute::Declined);
+    assert!(!blocked.decisions.is_empty());
+    assert!(
+        blocked
+            .decisions
+            .iter()
+            .all(|d| d.rejection == Some(Reject::Boundary))
+    );
+    let (_, selected) = model
+        .select_likelihood()
+        .unwrap()
+        .into_target_with_plan(request)
+        .unwrap();
+    assert_eq!(selected.route, LikelihoodRoute::Pair);
+    assert_ne!(selected.executable_identity, blocked.executable_identity);
+    assert_eq!(selected.binding_identity, blocked.binding_identity);
+}
+
+#[test]
+fn joint_request_accounts_for_vector_observations_and_guarded_retries() {
+    use alkat_core::model::assembly::{
+        LikelihoodRoute, SamplingRejection as Reject, SamplingRequest, SamplingStrategy,
+    };
+
+    let (binding, _, roots) = covariance_composition(CovarianceSpelling::RepeatedRows);
+    let model = binding.compile().unwrap();
+    let budget = [[1e-8; 2]; 6];
+    let request = SamplingRequest::new(1024, &budget).with_strategy(SamplingStrategy::Joint);
+    let (target, plan) = model.clone().into_target_with_plan(request).unwrap();
+    assert_eq!(plan.route, LikelihoodRoute::Pattern);
+    assert_eq!(plan.roots, roots);
+    assert_eq!(plan.decisions.len(), 1);
+    let joint = &plan.decisions[0];
+    assert_eq!(joint.kernel, "normal.bivariate-cholesky");
+    assert_eq!(joint.preparation_rows, 3 * 86);
+    assert_eq!(joint.rejection, None);
+    assert!(joint.workspace_bytes > 0);
+    let mut gradient = [0.; 5];
+    target.logp_grad(&[0.; 5], &mut gradient).unwrap();
+    assert_eq!(plan.accepted(), 1);
+    let (_, limited) = model
+        .clone()
+        .into_target_with_plan(request.with_workspace_limit(joint.workspace_bytes - 1))
+        .unwrap();
+    assert_eq!(limited.route, LikelihoodRoute::Declined);
+    assert_eq!(limited.decisions[0].rejection, Some(Reject::WorkspaceLimit));
+    use alkat_core::model::{ExecutionCost, assembly::SamplingCosts};
+    let direct = ExecutionCost {
+        accepted: 8.,
+        ..ExecutionCost::default()
+    };
+    let mut costs = SamplingCosts::new(&model, &budget, direct);
+    costs.joint = Some(ExecutionCost {
+        accepted: 2.,
+        ..direct
+    });
+    let (ranked, report) = model
+        .clone()
+        .into_target_with_plan(SamplingRequest::new(1024, &budget).with_costs(&costs))
+        .unwrap();
+    assert_eq!(report.route, LikelihoodRoute::Pattern);
+    assert_eq!(report.estimated_ns, Some(2048.));
+    let mut actual = [0.; 5];
+    ranked.logp_grad(&[0.; 5], &mut actual).unwrap();
+    assert_eq!(report.accepted(), 1);
+    assert_eq!(actual, gradient);
+    let (_, short) = model.into_target_with_reuse_report(100, &budget).unwrap();
+    assert_eq!(
+        short.decisions[0].rejection,
+        Some(Reject::Reuse { minimum: 1024 })
+    );
+}
+
+#[test]
+fn grouped_sampling_charges_the_group_workspace_before_preparing_roots() {
+    use alkat_core::model::{
+        assembly::{LikelihoodRoute, SamplingRejection, SamplingRequest, SamplingStrategy},
+        tensor::BinaryOp,
+    };
+
+    let n = 8_192;
+    let (design, events, _) = data(n);
+    let mut b = ModelBuilder::new();
+    let beta = b.real_vector("beta", &["a", "b"]).unwrap();
+    let effects = b.real_vector("effects", &["a", "b", "c", "d"]).unwrap();
+    let sigma = b.positive("scale").unwrap().expr();
+    let beta = b.vector_value(&beta, shape(&[2, 1])).unwrap();
+    let effects = b.vector_value(&effects, shape(&[4])).unwrap();
+    let design = b.constant_block(shape(&[n, 2]), design).unwrap();
+    let product = b.matmul(design, beta).unwrap();
+    let product = b.reshape(product, shape(&[n])).unwrap();
+    let mut gather = b.region();
+    let input = gather.input("effects", shape(&[4])).unwrap();
+    let groups = gather
+        .gather(input, shape(&[n]), (0..n).map(|i| i % 4).collect())
+        .unwrap();
+    let intercepts = b
+        .call_region(
+            &[effects],
+            gather.compile(groups).unwrap().bind(&[]).unwrap(),
+        )
+        .unwrap();
+    let mut add = b.region();
+    let linear = add.input("linear", shape(&[n])).unwrap();
+    let grouped = add.input("grouped", shape(&[n])).unwrap();
+    let mean = add.binary(BinaryOp::Add, linear, grouped).unwrap();
+    let mean = b
+        .call_region(
+            &[product, intercepts],
+            add.compile(mean).unwrap().bind(&[]).unwrap(),
+        )
+        .unwrap();
+    let mut law = b.region();
+    let mu = law.input("location", shape(&[n])).unwrap();
+    let sd = law.input("scale", Shape::scalar()).unwrap();
+    let terms = modeling::normal_region_observations(&mut law, events, mu, sd).unwrap();
+    let terms = b
+        .call_region(
+            &[mean, sigma],
+            law.compile(terms).unwrap().bind(&[]).unwrap(),
+        )
+        .unwrap();
+    let factor = b.sum_value(terms).unwrap();
+    b.likelihood("responses", factor).unwrap();
+    let model = b.finish().unwrap().bind().compile().unwrap();
+    let request =
+        SamplingRequest::new(1_024, &[[1e-8; 2]; 8]).with_strategy(SamplingStrategy::Summary);
+    let (target, plan) = model.clone().into_target_with_plan(request).unwrap();
+    assert_eq!(plan.route, LikelihoodRoute::Ordered);
+    let selected = &plan.decisions[0];
+    assert_eq!(selected.kernel, "normal.grouped-square-root");
+    assert_eq!(selected.preparation_rows, n);
+    assert_eq!(selected.rejection, None);
+    assert!(selected.workspace_bytes >= (3 * 7 + 2 * 7 + 5 * 7) * size_of::<f64>());
+    let (_, limited) = model
+        .clone()
+        .into_target_with_plan(request.with_workspace_limit(selected.workspace_bytes - 1))
+        .unwrap();
+    assert_eq!(
+        limited.decisions[0].rejection,
+        Some(SamplingRejection::WorkspaceLimit)
+    );
+    let reference = model.into_target().unwrap();
+    // The last effect nearly cancels the intercept at the first point.
+    // Preparation succeeds for the model, admission is still point-specific.
+    for (q, admitted) in [
+        ([0.2, -0.3, 0.1, 0.5, 0.15, -0.2, 0.25], false),
+        ([0.10, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16], true),
+    ] {
+        assert_eq!(target.probe_likelihood_replacement(&q), Some(admitted));
+        let (mut g, mut h) = ([0.; 7], [0.; 7]);
+        let expected = reference.logp_grad(&q, &mut h).unwrap();
+        let actual = target.logp_grad(&q, &mut g).unwrap();
+        if !admitted {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+            assert_eq!(g.map(f64::to_bits), h.map(f64::to_bits));
+        }
+        close(actual, expected);
+        for (a, b) in g.into_iter().zip(h) {
+            close(a, b);
+        }
+    }
+    assert_eq!((plan.accepted(), plan.fallbacks()), (1, 1));
+}
+
+#[test]
+fn ranked_sampling_matches_complete_costs_and_preserves_admission() {
+    use alkat_core::model::{
+        ExecutionCost,
+        assembly::{
+            LikelihoodRoute as Route, SamplingCosts, SamplingRejection as Reject, SamplingRequest,
+        },
+    };
+    let (binding, _, design) = paired_model([true, false], PairSpelling::SharedScale);
+    let model = binding.compile().unwrap();
+    let budget = [[1e-8; 2]; 4];
+    let direct = ExecutionCost {
+        accepted: 10.,
+        report: 20.,
+        ..ExecutionCost::default()
+    };
+    let mut costs = SamplingCosts::new(&model, &budget, direct);
+    // Synthetic complete branch costs. Each of these alternatives is
+    // qualified for the same Normal likelihood at 1024 evaluations.
+    let rows = ExecutionCost {
+        accepted: 7.,
+        ..direct
+    };
+    let root = ExecutionCost {
+        context_setup: 4096.,
+        accepted: 4.,
+        retry: 16.,
+        report: 100.,
+        ..direct
+    };
+    costs.summary = Some(root);
+    costs.rows = Some(rows);
+    let resolve = |calls, estimates: &SamplingCosts| {
+        model
+            .clone()
+            .into_target_with_plan(SamplingRequest::new(calls, &budget).with_costs(estimates))
+            .unwrap()
+    };
+    let q = [0.27, -0.19, -0.22];
+    let (fused, short) = resolve(1024, &costs);
+    assert_eq!(short.route, Route::Ordered);
+    assert_eq!(short.authored_ns, Some(10240.));
+    assert_eq!(short.estimated_ns, Some(7168.));
+    assert_eq!(short.decisions[0].rejection, Some(Reject::Cost));
+    assert_eq!(short.decisions[0].estimated_ns, Some(8192.));
+    let (compressed, long) = resolve(2048, &costs);
+    assert_eq!(long.route, Route::Isolated);
+    assert_eq!(long.estimated_ns, Some(12288.));
+    let mut g = [0.; 3];
+    let mut h = [0.; 3];
+    close(
+        fused.logp_grad(&q, &mut g).unwrap(),
+        compressed.logp_grad(&q, &mut h).unwrap(),
+    );
+    assert_eq!((short.accepted(), long.accepted()), (1, 1));
+    for (a, b) in g.into_iter().zip(h) {
+        close(a, b);
+    }
+    // A report every 64 evaluations makes the richer preparation lose.
+    costs.reports = 32;
+    assert_eq!(resolve(2048, &costs).1.route, Route::Ordered);
+    costs.reports = 0;
+    costs.summary = Some(ExecutionCost {
+        decline_probability: 0.25,
+        ..root
+    });
+    assert_eq!(resolve(2048, &costs).1.route, Route::Ordered);
+    costs.summary = Some(ExecutionCost {
+        accepted: 7.,
+        ..direct
+    });
+    assert_eq!(resolve(1024, &costs).1.route, Route::Isolated);
+    // Equal costs retain the reference. The minimum gain is strict.
+    costs.minimum_gain = 0.3;
+    let (baseline, plan) = resolve(1024, &costs);
+    assert_eq!(baseline.probe_likelihood_replacement(&q), None);
+    assert_eq!(plan.estimated_ns, plan.authored_ns);
+    costs.minimum_gain = 0.;
+    costs.rows = Some(direct);
+    costs.summary = None;
+    assert_eq!(resolve(1024, &costs).1.route, Route::Declined);
+    costs.rows = Some(rows);
+    costs.summary = Some(root);
+    let (_, limited) = model
+        .clone()
+        .into_target_with_plan(
+            SamplingRequest::new(1024, &budget)
+                .with_costs(&costs)
+                .with_workspace_limit(72),
+        )
+        .unwrap();
+    assert_eq!(limited.route, Route::Isolated);
+    assert_eq!(limited.decisions[1].rejection, Some(Reject::WorkspaceLimit));
+    assert_eq!(limited.decisions[1].estimated_ns, None);
+    assert_eq!(
+        resolve(6, &costs).1.decisions[0].rejection,
+        Some(Reject::Reuse { minimum: 7 })
+    );
+    let rebound = binding
+        .rebind_region(design, "design", &paired_rows(1).0)
+        .unwrap()
+        .compile()
+        .unwrap();
+    for (model, tol) in [(rebound, budget), (model, [[2e-8; 2]; 4])] {
+        let (_, stale) = model
+            .into_target_with_plan(SamplingRequest::new(2048, &tol).with_costs(&costs))
+            .unwrap();
+        assert_eq!(stale.route, Route::Declined);
+        assert!(
+            stale
+                .decisions
+                .iter()
+                .all(|d| d.rejection == Some(Reject::UnknownCost))
+        );
+        assert_eq!(stale.estimated_ns, None);
+    }
+}
+
+#[test]
+fn ranked_affine_pair_is_one_shared_query_and_one_budget() {
+    use alkat_core::model::{
+        ExecutionCost,
+        assembly::{LikelihoodRoute, SamplingCosts, SamplingRequest},
+    };
+    let (binding, _, _) = paired_model([true, true], PairSpelling::SharedData);
+    let model = binding.compile().unwrap();
+    let budget = [[1e-8; 2]; 5];
+    let mut costs = SamplingCosts::new(
+        &model,
+        &budget,
+        ExecutionCost {
+            accepted: 10.,
+            ..ExecutionCost::default()
+        },
+    );
+    costs.summary = Some(ExecutionCost {
+        shared_setup: 6144.,
+        context_setup: 1024.,
+        accepted: 5.,
+        ..ExecutionCost::default()
+    });
+    let plan = |costs: &SamplingCosts| {
+        model
+            .clone()
+            .into_target_with_plan(SamplingRequest::new(1024, &budget).with_costs(costs))
+            .unwrap()
+            .1
+    };
+    assert_eq!(plan(&costs).route, LikelihoodRoute::Declined);
+    costs.contexts = 2;
+    let shared = plan(&costs);
+    assert_eq!(shared.route, LikelihoodRoute::Pair);
+    assert_eq!(shared.authored_ns, Some(20_480.));
+    assert_eq!(shared.estimated_ns, Some(18_432.));
+    assert_eq!(shared.decisions.len(), 2);
+    assert!(
+        shared
+            .decisions
+            .iter()
+            .all(|d| d.estimated_ns == shared.estimated_ns && d.rejection.is_none())
+    );
+}
+
+#[cfg(alkat_l42_joint)]
+fn logit_prior_binding(
+    design: &[f64],
+    events: &[bool],
+) -> (
+    alkat_core::model::assembly::DataBinding,
+    alkat_core::model::assembly::Value,
+) {
+    let n = events.len();
+    let mut b = ModelBuilder::new();
+    let beta = b.real_vector("beta", &["first", "second"]).unwrap();
+    for (i, &v) in beta.expressions().iter().enumerate() {
+        let prior = modeling::normal(&mut b, v, 0., 1.).unwrap();
+        b.prior(&format!("prior{i}"), prior).unwrap();
+    }
+    let pack = b.vector_value(&beta, shape(&[2, 1])).unwrap();
+    let mut region = b.region();
+    let x = region.data("design", shape(&[n, 2])).unwrap();
+    let p = region.input("beta", shape(&[2, 1])).unwrap();
+    let eta = region.matmul(x, p).unwrap();
+    let eta = region.reshape(eta, shape(&[n])).unwrap();
+    let rows =
+        modeling::bernoulli_logit_region_observations(&mut region, events.to_vec(), eta).unwrap();
+    let total = region.sum(rows).unwrap();
+    let bound = region
+        .compile(total)
+        .unwrap()
+        .bind(&[("design", design)])
+        .unwrap();
+    let root = b.call_region(&[pack], bound).unwrap();
+    b.likelihood("responses", root).unwrap();
+
+    (b.finish().unwrap().bind(), root)
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn ordered_portfolio_chooses_by_binding_and_keeps_limits_and_prices() {
+    use alkat_core::model::{
+        ExecutionCost,
+        assembly::{
+            LikelihoodRoute, SamplingCosts, SamplingRejection as Reject, SamplingRequest,
+            SamplingStrategy as S,
+        },
+    };
+    let n = 257;
+    let (design, _, events) = data(n);
+    let (binding, root) = logit_prior_binding(&design, &events);
+    let zero = [[0.; 2]; 3];
+    let req = SamplingRequest::new(1024, &zero).with_strategy(S::OrderedPortfolioV1);
+    for k in [n / 8, n / 8 + 1, n] {
+        let x: Vec<_> = (0..n).flat_map(|i| [1., (i % k) as f64 / 8.]).collect();
+        let model = binding
+            .rebind_region(root, "design", &x)
+            .unwrap()
+            .compile()
+            .unwrap();
+        let plan = |request| model.clone().into_target_with_plan(request).unwrap().1;
+        let rows = plan(req.with_strategy(S::Rows));
+        let row_bytes = rows
+            .decisions
+            .iter()
+            .find(|d| d.rejection.is_none())
+            .unwrap()
+            .workspace_bytes;
+        for request in [
+            req.with_workspace_limit(0),
+            req.with_preparation_limit(n - 1),
+        ] {
+            let declined = plan(request);
+            assert_eq!(declined.route, LikelihoodRoute::Declined);
+            assert!(declined.decisions.iter().all(|d| d.rejection.is_some()));
+        }
+        let small = plan(req.with_workspace_limit(row_bytes));
+        assert_eq!(small.decisions[0].rejection, Some(Reject::WorkspaceLimit));
+        assert_eq!(small.decisions[1].rejection, Some(Reject::WorkspaceLimit));
+        let chosen = small
+            .decisions
+            .iter()
+            .find(|d| d.rejection.is_none())
+            .unwrap();
+        assert_eq!(chosen.strategy, Some(S::Rows));
+        let (_, recipe) = model
+            .likelihood_lowering::<modeling::AffineRows<BernoulliLogit>>(root)
+            .unwrap();
+        assert_eq!(recipe.prepared_group_storage(), None);
+        let (target, report) = model.clone().into_target_with_plan(req).unwrap();
+        assert_eq!(report.route, LikelihoodRoute::Ordered);
+        assert_eq!(report.strategy, S::OrderedPortfolioV1);
+        assert_eq!(report.estimated_ns, None);
+        assert_eq!(report.decisions[0].strategy, Some(S::RepeatedRowsV1));
+        assert_eq!(
+            report.decisions[0].rejection,
+            (k > n / 8).then_some(Reject::InsufficientRepetition)
+        );
+        assert_eq!(report.decisions.len(), if k > n / 8 { 2 } else { 1 });
+        if k > n / 8 {
+            assert_eq!(report.decisions[1].strategy, Some(S::NarrowTilesV1));
+        }
+        assert!(report.decisions.last().unwrap().rejection.is_none());
+        let baseline = model.clone().into_target().unwrap();
+        let mut g = [13., 17.];
+        assert!(target.logp_grad(&[f64::MAX; 2], &mut g).is_err());
+        assert_eq!(g, [13., 17.]);
+        for q in [[0., -0.], [1.5, -0.25], [760., 0.]] {
+            let mut reference = [0.; 2];
+            let expected = baseline.logp_grad(&q, &mut reference).unwrap();
+            assert_eq!(
+                target.logp_grad(&q, &mut g).unwrap().to_bits(),
+                expected.to_bits()
+            );
+            assert_eq!(g.map(f64::to_bits), reference.map(f64::to_bits));
+        }
+        assert_eq!((report.accepted(), report.fallbacks()), (3, 1));
+        let price = |accepted| ExecutionCost {
+            accepted,
+            ..Default::default()
+        };
+        let mut costs = SamplingCosts::new(&model, &zero, price(5.));
+        costs.affine_tiles_v1 = Some(price(0.5));
+        costs.summary = Some(price(0.5));
+        assert_eq!(
+            model
+                .clone()
+                .into_target_with_plan(req.with_costs(&costs))
+                .unwrap()
+                .1
+                .route,
+            LikelihoodRoute::Declined
+        );
+        costs.repeated_rows_v1 = Some(price(2.));
+        costs.narrow_tiles_v1 = Some(price(1.));
+        let ranked = plan(req.with_costs(&costs));
+        let chosen = ranked
+            .decisions
+            .iter()
+            .find(|d| d.rejection.is_none())
+            .unwrap();
+        assert_eq!(chosen.strategy, Some(S::NarrowTilesV1));
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn partial_rows_preserve_order_across_cached_and_direct_rows_and_recover_after_failure() {
+    use alkat_core::model::assembly::{
+        LikelihoodRoute, SamplingRejection as Reject, SamplingRequest, SamplingStrategy as S,
+    };
+    let zero = [[0.; 2]; 3];
+    let req = SamplingRequest::new(1024, &zero).with_strategy(S::PartialRowsV1);
+    for n in [128, 257, 512] {
+        // The common predictor first appears after more than n/8 singletons.
+        // Its dot is finite for [MAX, -MAX], while a direct row overflows.
+        let x: Vec<_> = (0..n)
+            .flat_map(|i| {
+                let slope = if i < n / 4 || i % 5 == 0 {
+                    (i + 2) as f64
+                } else {
+                    1.
+                };
+                [1., slope]
+            })
+            .collect();
+        let events: Vec<_> = (0..n).map(|i| i % 3 == 0).collect();
+        let (binding, root) = logit_prior_binding(&x, &events);
+        let exe = binding.compile().unwrap();
+        let plan = |request| exe.clone().into_target_with_plan(request).unwrap().1;
+        let full = plan(req.with_strategy(S::RepeatedRowsV1).with_workspace_limit(0));
+        let bytes = full.decisions[0].workspace_bytes;
+        for (request, rejection) in [
+            (req.with_workspace_limit(bytes - 1), Reject::WorkspaceLimit),
+            (req.with_preparation_limit(n - 1), Reject::PreparationLimit),
+            (
+                SamplingRequest::new(1023, &zero).with_strategy(S::PartialRowsV1),
+                Reject::Reuse { minimum: 1024 },
+            ),
+        ] {
+            let trace = plan(request);
+            assert_eq!(trace.route, LikelihoodRoute::Declined);
+            assert_eq!(trace.decisions[0].rejection, Some(rejection));
+        }
+        let (target, trace) = exe
+            .clone()
+            .into_target_with_plan(req.with_workspace_limit(bytes).with_preparation_limit(n))
+            .unwrap();
+        assert_eq!(trace.route, LikelihoodRoute::Ordered);
+        assert_eq!(trace.decisions[0].strategy, Some(S::PartialRowsV1));
+        assert_eq!(trace.decisions[0].workspace_bytes, bytes);
+        let full = plan(req.with_strategy(S::RepeatedRowsV1));
+        assert_eq!(
+            full.decisions[0].rejection,
+            Some(Reject::InsufficientRepetition)
+        );
+        let (_, recipe) = exe
+            .likelihood_lowering::<modeling::AffineRows<BernoulliLogit>>(root)
+            .unwrap();
+        assert_eq!(recipe.prepared_group_storage(), None);
+        let baseline = exe.into_target().unwrap();
+        for bad in [[f64::MAX; 2], [f64::MAX, -f64::MAX]] {
+            let mut g = [13., 17.];
+            let failure = target.logp_grad(&bad, &mut g).unwrap_err();
+            assert_eq!(g, [13., 17.]);
+            let original = baseline.logp_grad(&bad, &mut g).unwrap_err();
+            assert_eq!(format!("{failure:?}"), format!("{original:?}"));
+            for q in [
+                [0., -0.],
+                [1.25, -1.25],
+                [760., 0.],
+                [-760., 1.],
+                [0.125, -0.25],
+            ] {
+                let mut reference = [0.; 2];
+                let expected = baseline.logp_grad(&q, &mut reference).unwrap();
+                let allocations = allocation_counter::measure(|| {
+                    assert_eq!(
+                        target.logp_grad(&q, &mut g).unwrap().to_bits(),
+                        expected.to_bits()
+                    );
+                });
+                assert_eq!(allocations.count_total, 0);
+                assert_eq!(g.map(f64::to_bits), reference.map(f64::to_bits));
+            }
+        }
+        assert_eq!((trace.accepted(), trace.fallbacks()), (10, 2));
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn partial_portfolio_requires_savings_and_fresh_prices() {
+    use alkat_core::model::{
+        ExecutionCost,
+        assembly::{
+            LikelihoodRoute, SamplingCosts, SamplingRejection as Reject, SamplingRequest,
+            SamplingStrategy as S,
+        },
+    };
+    let n: usize = 257;
+    let design = |distinct: usize| {
+        (0..n)
+            .flat_map(|i| [1., (i % distinct) as f64])
+            .collect::<Vec<_>>()
+    };
+    let (binding, root) = logit_prior_binding(&design(n), &vec![false; n]);
+    let zero = [[0.; 2]; 3];
+    let req = SamplingRequest::new(1024, &zero).with_strategy(S::OrderedPortfolioV2);
+    let price = |accepted| ExecutionCost {
+        accepted,
+        ..Default::default()
+    };
+    for (distinct, expected) in [
+        (n / 8, S::RepeatedRowsV1),
+        (n / 8 + 1, S::PartialRowsV1),
+        (n / 4, S::PartialRowsV1),
+        (n - n / 8, S::NarrowTilesV1), // Only 32 saved, below ceil(257/8).
+        (n, S::NarrowTilesV1),
+    ] {
+        let exe = binding
+            .rebind_region(root, "design", &design(distinct))
+            .unwrap()
+            .compile()
+            .unwrap();
+        let plan = |request| exe.clone().into_target_with_plan(request).unwrap().1;
+        let winner = |request| {
+            plan(request)
+                .decisions
+                .iter()
+                .find(|d| d.rejection.is_none())
+                .unwrap()
+                .strategy
+                .unwrap()
+        };
+        assert_eq!(winner(req), expected);
+        let old = if distinct <= n / 8 {
+            S::RepeatedRowsV1
+        } else {
+            S::NarrowTilesV1
+        };
+        assert_eq!(winner(req.with_strategy(S::OrderedPortfolioV1)), old);
+        assert_eq!(winner(req.with_strategy(S::Automatic)), S::Rows);
+        let mut costs = SamplingCosts::new(&exe, &zero, price(5.));
+        costs.narrow_tiles_v1 = Some(price(3.));
+        let (_, missing) = exe
+            .clone()
+            .into_target_with_plan(req.with_costs(&costs))
+            .unwrap();
+        assert!(
+            missing
+                .decisions
+                .iter()
+                .any(|d| d.strategy == Some(S::PartialRowsV1)
+                    && d.rejection == Some(Reject::UnknownCost))
+        );
+        costs.partial_rows_v1 = Some(price(1.));
+        let ranked = req.with_costs(&costs);
+        let direct = if distinct > n / 8 && distinct < n {
+            S::PartialRowsV1
+        } else {
+            S::NarrowTilesV1
+        };
+        assert_eq!(winner(ranked), direct);
+        assert_eq!(winner(ranked.with_strategy(S::Automatic)), direct);
+        assert_eq!(
+            winner(ranked.with_strategy(S::OrderedPortfolioV1)),
+            S::NarrowTilesV1
+        );
+        let stale = binding
+            .compile()
+            .unwrap()
+            .into_target_with_plan(ranked)
+            .unwrap()
+            .1;
+        assert_eq!(stale.route, LikelihoodRoute::Declined);
+        assert!(
+            stale
+                .decisions
+                .iter()
+                .any(|d| d.strategy == Some(S::PartialRowsV1)
+                    && d.rejection == Some(Reject::UnknownCost))
+        );
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn ordered_repeated_logit_checks_limits_before_grouping_and_recovers_exactly() {
+    use alkat_core::model::assembly::{
+        LikelihoodRoute, SamplingRejection, SamplingRequest, SamplingStrategy as S,
+    };
+
+    let zero = [[0.; 2]; 3];
+    for n in [128, 257, 512] {
+        let (design, _, events) = data(n);
+        let (original, root) = logit_prior_binding(&design, &events);
+        let request = SamplingRequest::new(1024, &zero);
+        // Rebind the unique design at the maximum admitted cardinality.
+        // Include a singleton alongside groups with both labels.
+        let groups = n / 8;
+        let x: Vec<_> = (0..n)
+            .flat_map(|i| {
+                let k = if i == 0 { groups - 1 } else { i % (groups - 1) };
+                [1., (k as f64 - 2.) / 7.]
+            })
+            .collect();
+        let repeated = original
+            .rebind_region(root, "design", &x)
+            .unwrap()
+            .compile()
+            .unwrap();
+        let exact = request.with_strategy(S::RepeatedRowsV1);
+        let info = |req| repeated.clone().into_target_with_plan(req).unwrap().1;
+        let trace = info(exact.with_workspace_limit(0));
+        let bytes = trace.decisions[0].workspace_bytes;
+        for (req, reason) in [
+            (
+                exact.with_workspace_limit(bytes - 1),
+                SamplingRejection::WorkspaceLimit,
+            ),
+            (
+                exact.with_preparation_limit(n - 1),
+                SamplingRejection::PreparationLimit,
+            ),
+            (
+                SamplingRequest::new(1023, &zero).with_strategy(S::RepeatedRowsV1),
+                SamplingRejection::Reuse { minimum: 1024 },
+            ),
+        ] {
+            let plan = info(req);
+            assert_eq!(plan.route, LikelihoodRoute::Declined);
+            assert_eq!(plan.decisions[0].rejection, Some(reason));
+        }
+        let (_, recipe) = repeated
+            .likelihood_lowering::<modeling::AffineRows<BernoulliLogit>>(root)
+            .unwrap();
+        assert_eq!(recipe.prepared_group_storage(), None);
+        let (candidate, trace) = repeated
+            .clone()
+            .into_target_with_plan(exact.with_workspace_limit(bytes))
+            .unwrap();
+        assert_eq!(trace.route, LikelihoodRoute::Ordered);
+        assert_eq!(recipe.prepared_group_storage().unwrap().0, groups);
+        let baseline = repeated.into_target().unwrap();
+        let mut g = [13., 17.];
+        let err = candidate.logp_grad(&[f64::MAX; 2], &mut g).unwrap_err();
+        assert_eq!(g, [13., 17.]);
+        let orig = baseline.logp_grad(&[f64::MAX; 2], &mut g).unwrap_err();
+        assert_eq!(format!("{err:?}"), format!("{orig:?}"));
+        for q in [
+            [0., -0.],
+            [1.25, -2.],
+            [760., 1.],
+            [-760., -1.],
+            [1.25, -2.],
+        ] {
+            let mut expected = [0.; 2];
+            let value = baseline.logp_grad(&q, &mut expected).unwrap();
+            assert_eq!(
+                candidate.logp_grad(&q, &mut g).unwrap().to_bits(),
+                value.to_bits()
+            );
+            assert_eq!(g.map(f64::to_bits), expected.map(f64::to_bits));
+        }
+        assert_eq!(trace.accepted(), 5);
+        assert_eq!(trace.fallbacks(), 1);
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn logit_tiles_match_on_tail_rebind_and_retry_with_retained_priors() {
+    use alkat_core::model::{
+        ExecutionCost,
+        assembly::{
+            LikelihoodRoute, SamplingCosts, SamplingRejection, SamplingRequest,
+            SamplingStrategy as S,
+        },
+    };
+
+    let zero = [[0.; 2]; 3];
+    for n in [128, 257, 512] {
+        let (design, _, events) = data(n);
+        let (original, root) = logit_prior_binding(&design, &events);
+        let prices = |accepted| ExecutionCost {
+            accepted,
+            ..Default::default()
+        };
+        let request = SamplingRequest::new(1024, &zero);
+        let changed: Vec<_> = design.iter().map(|x| x * -2.).collect();
+        let rebound = original.rebind_region(root, "design", &changed).unwrap();
+        let model = original.compile().unwrap();
+        let mut costs = SamplingCosts::new(&model, &zero, prices(10.));
+        costs.rows = Some(prices(5.));
+        costs.affine_tiles_v1 = Some(prices(3.));
+        costs.narrow_tiles_v1 = Some(prices(2.));
+        let (_, automatic) = model.clone().into_target_with_plan(request).unwrap();
+        assert_eq!(automatic.decisions.last().unwrap().strategy, Some(S::Rows));
+        assert!(
+            automatic
+                .decisions
+                .iter()
+                .all(|d| d.strategy != Some(S::RepeatedRowsV1))
+        );
+        let (_, winner) = model
+            .clone()
+            .into_target_with_plan(request.with_costs(&costs))
+            .unwrap();
+        assert_eq!(
+            winner
+                .decisions
+                .iter()
+                .filter(|x| x.rejection.is_none())
+                .count(),
+            1
+        );
+        assert_eq!(winner.decisions[0].rejection, Some(SamplingRejection::Cost));
+        assert_eq!(winner.decisions[1].strategy, Some(S::NarrowTilesV1));
+        assert_eq!(winner.decisions[1].rejection, None);
+        let limit = winner.decisions[1].workspace_bytes;
+        let (_, small) = model
+            .clone()
+            .into_target_with_plan(request.with_costs(&costs).with_workspace_limit(limit - 1))
+            .unwrap();
+        assert_eq!(
+            small.decisions[1].rejection,
+            Some(SamplingRejection::WorkspaceLimit)
+        );
+        assert!(
+            small
+                .decisions
+                .iter()
+                .any(|d| d.strategy == Some(S::Rows) && d.rejection.is_none())
+        );
+        let other = rebound.compile().unwrap();
+        costs.repeated_rows_v1 = Some(prices(1.));
+        let (_, unique) = model
+            .clone()
+            .into_target_with_plan(request.with_costs(&costs))
+            .unwrap();
+        assert_eq!(
+            unique.decisions[2].rejection,
+            Some(SamplingRejection::InsufficientRepetition)
+        );
+        assert_eq!(unique.decisions[1].rejection, None);
+        let (_, stale) = other
+            .clone()
+            .into_target_with_plan(request.with_costs(&costs))
+            .unwrap();
+        assert_eq!(stale.route, LikelihoodRoute::Declined);
+        assert!(
+            stale
+                .decisions
+                .iter()
+                .any(|d| d.rejection == Some(SamplingRejection::UnknownCost))
+        );
+
+        for (model, x) in [(model, design), (other, changed)] {
+            let reference = model.clone().into_target().unwrap();
+            for choice in [S::AffineTilesV1, S::NarrowTilesV1] {
+                for bad in [
+                    request.with_preparation_limit(n - 1),
+                    SamplingRequest::new(1023, &zero),
+                ] {
+                    let (_, declined) = model
+                        .clone()
+                        .into_target_with_plan(bad.with_strategy(choice))
+                        .unwrap();
+                    assert_eq!(declined.route, LikelihoodRoute::Declined);
+                }
+                let (selected, plan) = model
+                    .clone()
+                    .into_target_with_plan(
+                        request.with_strategy(choice).with_workspace_limit(limit),
+                    )
+                    .unwrap();
+                assert_eq!(plan.route, LikelihoodRoute::Ordered, "{:?}", plan.decisions);
+                assert_eq!(plan.decisions[0].workspace_bytes, limit);
+                let mut g = [13., 17.];
+                let a = selected.logp_grad(&[f64::MAX; 2], &mut g).unwrap_err();
+                let b = reference.logp_grad(&[f64::MAX; 2], &mut g).unwrap_err();
+                assert_eq!(format!("{a:?}"), format!("{b:?}"));
+                assert_eq!(g, [13., 17.]);
+                assert_eq!(plan.fallbacks(), 1);
+                for q in [[0., -0.], [0.2, -0.4], [760., 1.], [-760., 1.], [0.5, 1.]] {
+                    let mut expected = [0.; 2];
+                    let truth = reference.logp_grad(&q, &mut expected).unwrap();
+                    assert_eq!(
+                        selected.logp_grad(&q, &mut g).unwrap().to_bits(),
+                        truth.to_bits()
+                    );
+                    assert_eq!(g.map(f64::to_bits), expected.map(f64::to_bits));
+                    let mut analytic = q.map(|v| -v);
+                    for (row, &y) in x.chunks_exact(2).zip(&events) {
+                        let sign = if y { 1. } else { -1. };
+                        let z = row[0] * q[0] + row[1] * q[1];
+                        for (a, &v) in analytic.iter_mut().zip(row) {
+                            *a += v * sign / (1. + (sign * z).exp());
+                        }
+                    }
+                    close(g[0], analytic[0]);
+                    close(g[1], analytic[1]);
+                }
+                assert_eq!(plan.accepted(), 5);
+                assert_eq!(plan.fallbacks(), 1);
+            }
+        }
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn registered_logit_tiles_do_not_cross_opaque_laws_or_split_regions() {
+    use alkat_core::model::assembly::{LikelihoodRoute, SamplingRequest, SamplingStrategy};
+    for kind in ["opaque", "split", "poisson"] {
+        let n = 129;
+        let (_, _, events) = data(n);
+        let mut b = ModelBuilder::new();
+        let beta = b.real_vector("beta", &["first", "second"]).unwrap();
+        let pack = b.vector_value(&beta, shape(&[2, 1])).unwrap();
+        let mut r = b.region();
+        let design = r.constant(shape(&[n, 2]), [1., -0.5].repeat(n)).unwrap();
+        let p = r.input("b", shape(&[2, 1])).unwrap();
+        let eta = r.matmul(design, p).unwrap();
+        let eta = r.reshape(eta, shape(&[n])).unwrap();
+        let rows = match kind {
+            "opaque" => modeling::bernoulli_logit_region_observations(
+                &mut r,
+                events.into_iter().map(Box::new).collect(),
+                eta,
+            )
+            .unwrap(),
+            "poisson" => {
+                modeling::poisson_log_region_observations(&mut r, poisson_counts(n), eta).unwrap()
+            }
+            _ => modeling::bernoulli_logit_region_observations(&mut r, events, eta).unwrap(),
+        };
+        let output = if kind == "split" {
+            rows
+        } else {
+            r.sum(rows).unwrap()
+        };
+        let result = b
+            .call_region(&[pack], r.compile(output).unwrap().bind(&[]).unwrap())
+            .unwrap();
+        let factor = if kind == "split" {
+            b.sum_value(result).unwrap()
+        } else {
+            result
+        };
+        b.likelihood("responses", factor).unwrap();
+        let exe = b.finish().unwrap().bind().compile().unwrap();
+        for choice in [
+            SamplingStrategy::AffineTilesV1,
+            SamplingStrategy::NarrowTilesV1,
+            SamplingStrategy::RepeatedRowsV1,
+            SamplingStrategy::PartialRowsV1,
+        ] {
+            // Full replay supports separately summed rows. This constant
+            // design is below the admission range for partial reuse.
+            if kind == "split" && choice == SamplingStrategy::RepeatedRowsV1 {
+                continue;
+            }
+            let (target, plan) = exe
+                .clone()
+                .into_target_with_plan(
+                    SamplingRequest::new(1024, &[[0.; 2]; 3]).with_strategy(choice),
+                )
+                .unwrap();
+            assert!(
+                matches!(
+                    plan.route,
+                    LikelihoodRoute::Unrecognized | LikelihoodRoute::Declined
+                ),
+                "{kind}"
+            );
+            assert_eq!(target.probe_likelihood_replacement(&[0., 0.]), None);
+            assert!(
+                target
+                    .logp_grad(&[0.; 2], &mut [0.; 2])
+                    .unwrap()
+                    .is_finite()
+            );
         }
     }
 }

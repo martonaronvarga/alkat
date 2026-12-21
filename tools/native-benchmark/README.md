@@ -716,3 +716,2272 @@ SBC claim or a universal posterior-accuracy certificate.
 
 The completed four-model study, admitted efficiency intervals, failed school
 references and raw artifact hashes are in [the performance report](../../docs/native-model-performance.md#17-four-chain-posteriorefficiency-qualification-2026-11-18).
+
+## Offline tensor schedule study
+
+The `schedule` binary exercises checked CPU map placement with a scalar
+value and the complete vector-Jacobian product. For an untimed check, run
+these commands from the repository root in the stable shell.
+
+```sh
+cargo build --manifest-path tools/native-benchmark/Cargo.toml --locked --bin schedule
+exe=tools/native-benchmark/target/debug/schedule
+dir=$(mktemp -d)
+"$exe" list gaussian
+"$exe" evaluate gaussian fused256
+"$exe" export gaussian interchanged "$dir/recipe.json"
+"$exe" frozen gaussian "$dir/recipe.json"
+"$exe" cached shifted "$dir/recipe.json"
+```
+
+`list` admits candidates by compiling them and comparing every output bit
+to automatic execution on five states. `export` validates the named choice
+and publishes a complete file by same-directory rename. A frozen hit uses
+the saved choice or exits with a reason. The last command changes immutable
+data at the same shape. It reports the miss in JSON and uses automatic
+placement within the same budget. Neither lookup starts a search.
+
+The v1 JSON record carries a name, key and ordered root choices with
+inclusive operation positions, width and any axis exchange. Each load
+matches the current shortlist and checks the graph, structure, value,
+executable and CPU fingerprints, compiler, target, rule and provider
+versions, one thread and context, numerical policy and exact request.
+The query uses a unit seed, all inputs active and no extra reports.
+`ALKAT_SCHEDULE_WORKSPACE` limits a workspace in bytes (default 67108864).
+`ALKAT_SCHEDULE_CALLS` sets the positive call forecast (default 1024).
+Changes to either invalidate a hit. See [checked schedule replay](../../docs/tensor-ir.md#replay-a-checked-map-schedule)
+for the binding checks and supported operations.
+
+### Measure on ELTE
+
+Preserve a clean source snapshot with the output and make the locked Cargo
+dependencies available offline. Use Python 3.11 or later and the pinned Rust
+toolchain. The existing Slurm wrapper uses an exclusive node by default.
+Choose a fresh absolute output path visible to the compute node.
+
+```sh
+run=$(mktemp -d "$HOME/alkat-study-XXXXXXXX")
+export CARGO_BUILD_JOBS=4
+python3 tools/native-benchmark/scripts/three_engine.py slurm-submit \
+  --partition hpc2019 --cpus 4 --memory 12G --walltime 00:25:00 \
+  --output "$run/submission" --job-command python3 scripts/schedule_study.py "$run/results"
+```
+
+The runner builds stock and `--cfg alkat_l42_joint` release executables
+before timing. Each `tune` process runs on one pinned compute CPU. Within
+a build it compares automatic placement, three fused tile widths, distribution,
+axis exchange and available terminal placements. Build order alternates by
+fixture. Each search uses seven rounds, reversing candidate order each round.
+The first call and 40 subsequent evaluations cover five parameter vectors.
+Every call consumes the full gradient. Outside timing, every coordinate
+must match automatic execution bit for bit.
+
+For a forecast of E calls the cost is preparation plus first call plus
+(E − 1) times mean steady time. Automatic preparation builds the reference
+directly. A recipe includes file lookup, validation, compilation, binding
+and workspace setup. The smallest median wins, breaking ties in shortlist
+order. The tuner publishes that record before evaluating a disjoint bank
+of five confirmation states. Each confirmation round separately measures
+a hit on the selected file. A fresh process also replays it in frozen mode.
+
+After the job completes, retain both executables, source digests, host and
+build metadata, recipe files, raw samples, failure journals and submission
+records together. Write the report outside the sealed results directory.
+
+```sh
+python3 tools/native-benchmark/scripts/schedule_report.py "$run/results" > "$run/report.json"
+```
+
+Pass `--source /path/to/snapshot` to check every captured source digest
+against the original tree. The report records whether that check ran.
+
+The report verifies file hashes, allocation, matched banks and outputs,
+candidate coverage, paired order, totals, search winner and frozen replay.
+It rejects failed attempts and incomplete studies. These fixtures have no
+numerical retry path. A failed candidate stays in `failures.jsonl`.
+
+- `selection` compares each fixture's search winner with automatic and the
+  best legal confirmation median. Regret is the ratio to that best cost
+  minus one. Lower is better.
+- `transfer` tests only the name chosen on `gaussian` (65 × 5 × 13) against
+  a larger shape (`gaussian-wide`), a tanh graph (`nonlinear`) and a repeated
+  gather (`grouped`). Each fixture compiles its own legal choices. An
+  unavailable name records an explicit fallback to automatic.
+- `replay` gives paired ratios against automatic for a warm identity, a
+  cold hit including executable identification and a first fit including
+  identification and the whole search through publication. Confirmation
+  work is separate. Break-even uses the median paired difference in setup
+  plus first call, adds the relevant one-time overhead, then divides this
+  debt by the median paired steady saving. Round additional calls up and
+  add the first call. A null result means no sustained break-even.
+- `joint_over_stock_automatic` compares medians across the two executables.
+  These are descriptive controls. Only within-build trials are paired.
+  Shared-node pilots and individual winning cases cannot change defaults.
+
+## Neural schedule search
+
+Use the joint qualification build to inspect an **untimed** choice of CPU
+schedule. Run these commands from the repository root with stable Rust and
+Python 3.11 or later. The example supplies a 4 KiB page and a 256 KiB L2
+cache. Substitute the target's geometry in both commands when appropriate.
+
+```sh
+RUSTFLAGS='--cfg alkat_l42_joint' cargo build --manifest-path tools/native-benchmark/Cargo.toml --locked --bin schedule
+exe=tools/native-benchmark/target/debug/schedule
+dir=$(mktemp -d)
+model=tools/native-benchmark/scripts/schedule_model.py
+key=$("$exe" beam-key gaussian 4096 262144)
+python3 "$model" fixture "$key" "$dir/weights.bin"
+"$exe" beam gaussian 4096 262144 "$dir/weights.bin" > "$dir/trace.json"
+python3 "$model" check "$dir/weights.bin" "$dir/trace.json"
+```
+
+`fixture` writes a new file using seed 2019. These weights are untrained.
+Treat `predicted_ns` as a test of the scoring formula. The example supplies
+no timing or speedup evidence. Try the same file with `gaussian-wide`,
+`nonlinear` and `grouped` in the `beam` command. The target key binds the
+feature and rule versions, CPU and build identity, page and cache sizes and
+evaluation policy. The trace separately identifies the exact bound graph,
+structure, values, workspace limit and call forecast. Rebuild the fixture
+after changing the executable or geometry.
+
+### Reading the trace
+
+The search fixes a single thread and context, one retained scalar value and
+VJP, all inputs active, a unit seed and no extra reports. It visits consumers
+before producers in reverse construction order. It keeps eight prefixes
+and tries the untiled alternative and legal tiles of 128, 256, 512 and
+1024 elements, including joint terminal placements when available.
+Undecided operations use the materialized completion. Each distinct recipe
+passes through placement and the hard workspace check before scoring.
+The best complete score wins. Ties keep the reference when possible and
+otherwise use canonical recipe order.
+
+- `trials` and `skipped` account for the search budget. Supply a smaller
+  positive limit after the weights path to explore a prefix. A further
+  distinct request beyond the limit sets `truncated`. The cap is 4096.
+- `selected` is rebuilt and rescored. Map spans give inclusive first and last
+  construction indices and tile width. The CLI compares all value and gradient
+  bits with ordinary evaluation on two disjoint banks of five points and
+  records both output digests.
+- `fallback` explains when the deterministic workspace was retained. Missing,
+  invalid or stale artifacts, nonfinite predictions and unsupported requests
+  take this path. An overbudget reference fails before workspace allocation.
+  The existing `ALKAT_SCHEDULE_WORKSPACE` limit applies. The score covers one
+  repeated call and excludes planning, setup and first-call effects.
+
+This version admits dense real operations in the root region, including
+pointwise maps, reshapes, gathers, sums and compensated reference matrix
+products. It excludes opaque or registered kernels, nested control flow,
+replay and external matrix providers. For regular broadcasts spanning
+multiple tiles it declines the placement when it cannot establish the
+working set. No unsupported work receives a free score.
+
+### Features and weights
+
+Each winning stage has a logical consumer anchor, phase, 32 static counts
+(`A32`), 64 placement features (`S64`) and 27 nonnegative coefficients.
+Fused work belongs to its consumer. Reverse work uses the primal anchor.
+Stages with the same anchor share the static embedding.
+
+| Indices | Contents |
+|---|---|
+| A 0–15 | Operation counts for add/subtract, multiply, divide, elementary functions, admission, reshape, broadcast, gather, contraction, reduction, law, opaque call, branch, scan, chart and report |
+| A 16–22 | Operand count, result rank, observation extent, parameter extent, active coordinates, immutable operand elements and logical residual elements |
+| A 23–31 | Three law indicators, four derivative request indicators, reporting demand and preparation eligibility |
+| S 0–26 | Raw counts in the order named by `terms` |
+| S 27–30 | Tile width, number of tiles, elements in full tiles and tail length |
+| S 31–34 | Retained workspace bytes, active destination count, retained residual bytes and replay advances |
+| S 35–36 | Row pack and coefficient panel widths for a structural affine traversal, zero elsewhere |
+| S 37–38 | Fixed preparation and structural placement indicators |
+| S 39–43 | One of admission, forward, seed, reverse and publication |
+| S 44–48 | Materialized, ordered, forward tiles, joint tiles (including folded) or explicit maps. All zero for structural placements |
+| S 49–58 | Lanes for negation, exp, log, log1p, expm1, tanh, sin, cos, sqrt and division, including fused operations |
+| S 59–60 | Distinct bytes touched in primal, adjoint and saved buffers, then in all other buffers |
+| S 61–63 | Peak tile footprint in bytes, integer mean contiguous span in bytes and largest stage distance to a previous touch of a buffer owner |
+
+The counts describe structural kernel work. Ordered transpose contributions
+count eligible lanes even when a particular seed could skip them. Arithmetic
+inside a compensated update counts once. Explicit clears and copies have
+their own terms, with both sides of each copy counted. The page estimate
+uses the union of touched intervals per owner, placing its first element in
+the last aligned slot on a page. L2 pressure counts positive excess bytes
+per tile entry, separating full tiles and the tail. These are predictors of
+memory cost. The stage distance describes a buffer, so it can count accesses
+to disjoint slices of the same allocation. Aligned row and column broadcasts
+count distinct inputs in each full tile and the tail. Only the workspace
+allocator determines admission.
+
+The static head applies sigmoid to the weights of a 32→8 affine map of
+`log1p(A32)`. The schedule head applies a 64→24 affine map of `log1p(S64)`
+and ReLU. Concatenate the outputs in that order and apply a 32→27 affine
+map. Use ReLU on 25 outputs. For clear and copy (18 and 19), let `z` be
+the output before activation and `b` its trainable bias. Use
+`exp(clamp(b, -20, 20)) / 64 * (1 + 0.5 * tanh((z - b) / 10))`.
+This keeps both byte prices positive and bounds each stage's correction
+to half its baseline. Multiply each coefficient by its **raw** event count
+and sum across terms and stages. The Python checker recomputes every coefficient
+and the total and checks that the chosen recipe has the minimum trial cost.
+
+`schedule_model.export` writes the eight bytes `AKBEAM03`, the six layer
+dimensions as bytes, the 32-byte target key, and 2,715 little-endian binary64
+values. Each layer stores output-major rows followed by its biases. A SHA-256
+digest of all preceding bytes closes the file. The planner checks exact size,
+schema, key, digest and finiteness before using the weights. Use the
+archived scripts and binaries to replay receipts from `AKBEAM01` and
+`AKBEAM02`. Both older headers fail the current schema check, even
+when the dimensions and checksum are valid.
+
+## Training the CPU schedule model
+
+The offline experiment predicts the cost of one repeated scalar value and
+VJP call. Rust generates and checks every schedule and measures it on one
+CPU. PyTorch trains the small scorer from these measurements. The default
+executor and the published API do not load a training framework or select
+a trained model.
+
+### Check the corpus without timing
+
+Use Python 3.11 or later and the stable Rust shell from the repository root.
+The check works without PyTorch. Use separate target directories so neither
+build overwrites the other. The output directory must be new.
+
+```sh
+dir=$(mktemp -d)
+bench=tools/native-benchmark
+learn=$bench/scripts/schedule_learning.py
+cargo build --locked --manifest-path "$bench/Cargo.toml" --bin schedule --target-dir "$dir/stock"
+RUSTFLAGS='--cfg alkat_l42_joint' cargo build --locked --manifest-path "$bench/Cargo.toml" --bin schedule --target-dir "$dir/joint"
+python3 "$learn" check "$dir/check" --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+python3 "$learn" verify "$dir/check"
+```
+
+The check reuses the initial random weights throughout. It records proposals,
+failures, features and output identities. Label counts must be zero. Use
+`--page` and `--l2` to change the check's example geometry in bytes.
+
+### Measure and train
+
+For measurement, prepare the locked Cargo registry and a Python environment
+with PyTorch and NumPy before starting. The CPU pilot uses PyTorch 2.11.0
+and NumPy 2.2.6. Run the tests in that environment to include the optional
+loss, gradient, checkpoint and replay tests.
+
+```sh
+python3 -m unittest discover -s tools/native-benchmark/scripts -p 'test_schedule_learning.py'
+```
+
+Run the following inside an allocated ELTE `hpc2019` compute job using the
+[offline study procedure](#measure-on-elte). The runner builds both release
+executables offline with identical native flags, adding the joint configuration
+only to the experimental build. It reads page size and L2 capacity from
+the host and pins each measurement process to one permitted CPU. Use an
+output path outside the source tree.
+
+```sh
+learn=tools/native-benchmark/scripts/schedule_learning.py
+out="$HOME/alkat-training-$SLURM_JOB_ID"
+python3 "$learn" measure "$out" --size pilot
+python3 "$learn" verify "$out" --source "$PWD"
+```
+
+For an explicitly authorized exploratory run on the stand-alone Atlasz
+`cn-h200` host, use `pilot` in place of `measure`. This separate command
+requires that host and accepts the `pilot`, `coverage`, `robust`, `structural`
+and `replay` sizes. The raw
+records mark this mode as `corpus-pilot`. Keep them separate from allocated
+qualification runs. For example, on a machine with eight available L3 cache
+groups, use the following command in an isolated run directory.
+
+```sh
+python3 "$learn" pilot "$out" --size coverage --workers 8
+```
+
+Each worker pins both builds of a graph to the same CPU. The runner picks
+one CPU per L3 cache group and merges the raw records in request order.
+Workers still share socket and memory resources. Compare rankings within a
+group and avoid pooling timings with isolated runs. The allocated runner
+uses one worker. The optional `--device cuda` selects a single visible training GPU
+when a CUDA build of PyTorch is installed. Schedule measurements always
+target the CPU. Exact training replay requires matching software and
+floating-point execution, including the device.
+
+### What gets measured
+
+- Seed 2019 partitions the 20 operation sequences in each family into
+  14 training, three validation and three test templates before drawing
+  sizes and bindings. The families cover ordered maps and reductions,
+  repeated gathers, matrix products with residuals, lane-local terminal
+  reductions, hierarchical effects with a learned log scale and two-column
+  panels with repeated row indices and broadcast inputs. Variants change
+  both the nonlinear operations and how intermediate values are reused.
+  Five typed-law and control-flow probes exercise Normal, Bernoulli-logit,
+  Poisson-log, scan and conditional graphs. Their callbacks and nested regions
+  lack portable recipe identities. The coverage records retain these gaps
+  and an empty-domain probe. All scored requests use the full active input
+  and no additional reports.
+- The pilot samples six new training graphs per round and six per held-out
+  partition. The `--size coverage` run uses 32, 48 and 48 training graphs
+  and 24 each for validation and test. It separates their row counts,
+  checks for identical stage-feature multisets across partitions and
+  requires joint candidates in each round and both held-out partitions.
+  The measured run first checks every graph without timing in `preflight/`.
+  The larger `--size study` requests 128, 256 and 256 training graphs,
+  plus 64 per held-out partition. All sizes include
+  an exhaustive five-choice graph, four transfer fixtures from the schedule
+  study and a separate noncentered eight-schools posterior. The latter uses
+  the observations in `data/schools_nc.json`, a log scale with its Jacobian
+  and primitive operations. It omits parameter-independent constants.
+  The runner freezes all evaluation candidates before the first update.
+- Each request keeps the reference and up to 31 distinct alternatives.
+  Keep the deterministic winner in learned rounds and every scored terminal
+  placement. Reserve up to eight distinct maps stratified by first tile
+  width and presence of fusion. Eight uniform and 24 guided single-path
+  traversals share the width-eight beam's checked recipes and 4,096-check
+  limit. A guided path skips each ranked successor with probability one
+  half until it accepts one or reaches the last. Fill remaining places
+  with distinct guided paths, then draw from the remaining ranked pool
+  with the same geometric rule. All placements share the workspace cap.
+- Each build checks both five-state banks. The joint runner compares
+  the bits of the value and every input gradient against the reference
+  before and after timing. It also checks that invalid coordinates leave
+  caller outputs unchanged. Each of seven blocks consumes complete banks
+  for at least 100 ms. The order reverses between blocks. Calibration
+  and short attempts count against the 60-second recipe budget and are
+  excluded from the median. Keep all raw records, including timeouts.
+  A group needs a successful reference, stock control and at least one
+  distinct successful alternative.
+
+### Training and reading results
+
+Round zero draws weights and biases uniformly on `[-0.5, 0.5]`. A measured
+run initializes the two memory biases to `log(64 * ns_per_byte)` from
+`calibration.json`. This uses seven alternating blocks per operation, each
+at least 100 ms long, clearing or copying 256 KiB. Take the median per-byte
+cost and count both read and write bytes for copy. Each later
+round proposes with the previous best checkpoint and warm-starts on all
+training groups so far. A batch contains schedules for exactly one request.
+For observed times `t`, best time `b`, predictions `p` and the 25 pre-ReLU
+logits `z`, the loss is
+`mean((1 / max(p / b, 1e-6) - b / t)^2) + 1e-5 * mean(max(-z, 0))`.
+Training uses float64 Adam with learning rate 0.001, betas 0.9 and 0.999,
+and epsilon 1e-8. Each round reshuffles whole groups, stops after five
+epochs without validation improvement or 50 epochs total, and restores
+the best validation checkpoint, including epoch zero.
+
+- `plan.json` contains the exact splits, requests and term order.
+  `context.json`, `host.json`, `inputs.json` and the build directories
+  bind the source, trainer, policies, target geometry and binaries.
+- The stock and joint JSONL files contain one record per request.
+  `round-0.json` through `round-2.json` contain the validation histories,
+  shuffle digests, checkpoint hashes and training costs in nanoseconds.
+  The adjacent binary files use the scorer format above. Each round's
+  beam trace checks the exported coefficients against the Rust executable.
+- `report.json` records exclusions, training cost and held-out comparisons.
+  Per batch, inspect the placement and fusion counts, proposals by source,
+  term coverage, unique feature multisets and the largest measured ratio
+  between schedules indistinguishable to the scorer.
+  Regret is the chosen measured median divided by the best measured median
+  in that group, minus one. Only the exhaustive control covers every legal
+  choice. The six family holdouts train from the initial network on other
+  families' round-zero data to prevent leakage through learned proposals.
+  Setup, first call and search costs are recorded separately. A low
+  repeated-call regret alone does not establish a faster complete fit.
+- `complete.json` seals the file inventory and the final `round-2.bin`
+  digest. Keep the whole directory together with the original source.
+  Verification rechecks the raw data, repeats training and compares the
+  exported bytes and report without executing archived programs. The
+  manifest checks integrity relative to a trusted copy. It is unsigned.
+  No checkpoint from this study is automatically enabled.
+
+For an independent check of the held-out scores and a different call forecast,
+run the following with the Python standard library. The script rechecks the
+sealed files, uses the scalar scorer and recomputes regret from raw blocks.
+
+```sh
+python3 tools/native-benchmark/scripts/schedule_regret.py "$out" --calls 1024
+```
+
+The estimate for a previously selected recipe includes its preparation and
+first call, plus the median steady-state cost for each remaining call. It
+excludes candidate generation and training. Changing the forecast never
+changes the selected recipe. Use `verify` to check the training updates too.
+
+## Comparing CPU schedule policies
+
+Use this experiment to ask whether a policy can **find and install** a
+faster plan for a new binding. The training report ranks a frozen set of
+candidates. Here the Rust executable runs each planner on the bound graph,
+rebuilds its choice and measures the union of those choices and the
+whole-program alternatives. The separate stock executable runs the same
+inputs. Ordinary builds continue to use their existing selector.
+
+Run the following after [checking the corpus](#check-the-corpus-without-timing).
+This path needs no training framework. It exercises search, cache publication,
+replay and numerical checks with zero timing labels.
+
+```sh
+policy=$bench/scripts/schedule_policy.py
+python3 "$policy" check "$dir/check" "$dir/policies" \
+    --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+python3 "$policy" verify "$dir/check" "$dir/policies"
+```
+
+For timings, use a fresh, verified [training run](#measure-and-train)
+from the same source. Set `ALKAT_SCHEDULE_CALLS` before training to the
+number of expected evaluations of **one binding** (default 1024). Keep
+the workspace cap and call count unchanged throughout the experiment.
+Run on the original host and, for allocated studies, inside the original
+allocation. Keep the two directories as siblings. The last command needs
+only the Python standard library.
+
+```sh
+policy=tools/native-benchmark/scripts/schedule_policy.py
+python3 "$policy" measure "$out" "$out-policies" --checks 4096 --milliseconds 5000 --gain .05
+python3 "$policy" verify "$out" "$out-policies"
+python3 tools/native-benchmark/scripts/schedule_margin.py "$out" "$out-policies" > "$out-margins.json"
+```
+
+Keep the original source for each experiment. `verify` checks both
+inventories, refits the control models, compares exported bytes and
+recalculates the policy choices from the recorded planner decisions,
+paired blocks and cache. Use `schedule_learning.py verify` separately to
+replay the underlying training run. These are unsigned integrity checks.
+
+### Which choices are compared?
+
+- **Reference** uses the joint build's existing workspace policy.
+  **Direct** uses the folded reduction where legal and the reference
+  otherwise. For an eligible compensated `sum(-v)` it negates lanes in
+  the original reduction order and folds the negation into the reverse
+  seed. The source must be a live local producer with a proved replacement
+  write. This removes one 256-element primal tile and one adjoint tile
+  (4096 bytes) without reassociating the sum. The output and every input
+  gradient must match the reference bit for bit.
+- **Portfolio** checks the available whole-program placements, including
+  materialization, ordered execution, forward tiles, joint tiles and
+  the folded reduction. It uses two measurement passes and the cache
+  procedure below. It does no neural search.
+- **Analytical** uses fixed operation prices and measured memory rates.
+  **Constant** fits nonnegative relative least squares on training data
+  with equal total weight per graph and the same fixed memory rates.
+  Both use constant outputs through the same scorer and beam.
+- **Initial** and **trained** use the starting and final three-round
+  checkpoints. **Reciprocal** and **pairwise** restart from the same
+  initial weights on the pooled training groups with the same shuffle
+  seed, optimizer and stopping rules. Both select the checkpoint with
+  the smallest validation mean of regret plus positive slowdown relative
+  to the reference. Pairwise adds a logistic ranking penalty on log times.
+  The weight grows with the absolute log-time gap beyond 1%, capped at one.
+- **Greedy**, **random** and **diverse** use the trained checkpoint in
+  measured runs. Greedy retains one prefix. Random uses a graph-seeded
+  shuffled beam and draws one legal visited completion. Diverse keeps
+  eight prefixes with distinct fusion boundaries and width classes
+  (up to 256 or larger), then refines matching prefixes with width 32.
+  It reserves at most 1024 checks for the first pass. Both passes share
+  the same checks and memoized results for this immutable binding.
+
+All searches have the same maximum checks and elapsed budget. The clock
+is checked between candidates and after rebuilding the winner. The elapsed
+limit is cooperative. A timeout retains the reference and the partial
+search record. Hitting the check limit allows the best checked plan.
+An overbudget reference or a numerical mismatch fails the experiment.
+
+To try the direct rule on a bound scalar value and VJP program in a
+joint qualification build, construct the workspace once. Keep the same
+all-active, single-context query as in the study. This experimental
+entry point is available only under `--cfg alkat_l42_joint` or in core
+unit tests.
+
+```rust
+use alkat::model::tensor::neural::{Recipe, terminal_workspace};
+
+let mut work = match terminal_workspace(&bound, &Recipe::Folded, workspace_bytes) {
+    Ok(work) => work,
+    Err(_) => bound.workspace_with_limit(workspace_bytes)?,
+};
+```
+
+Pass `work` to the ordinary `value_and_vjp` calls on that same binding.
+Both branches enforce the reference budget. No model file or tuning is
+needed for this rule. The experiment times the chosen workspace in the
+shared pool. It reuses the reference observation on ineligible programs.
+
+### How does independent confirmation work?
+
+The generated requests use reserved test templates with new seeds and
+row counts drawn from 97, 777, 6145 and 15107. Transfer fixtures and the
+five-choice exhaustive control stay separate. Each request uses the same
+input bank across passes. Workers rotate among the selected CPUs between
+passes where possible. Each pass repeats the alternating seven-block
+procedure with fresh timings. Only confirmation supplies reported speedups.
+
+1. **Selection** nominates the cheapest whole-program choice over the
+   forecast, including preparation and the first call.
+2. **Replication** may veto that choice. Both passes must clear the
+   requested saving in at least six of seven paired blocks each. Both
+   median savings must cover preparation, the first invocation and the
+   time spent testing the full portfolio in both passes over the forecast.
+   Otherwise retain the reference. A singleton portfolio needs no tuning.
+   Publish the decision once in a new `cache.json` before confirmation.
+3. **Confirmation** recomputes the bound identity, checks the state bank,
+   executable, target, forecast and workspace limit and reconstructs the
+   placement. A missing, ambiguous or stale entry returns the reference.
+   A cache miss or a changed choice invalidates the qualification run.
+
+### Reading the report
+
+`report.json` separates generated tests, transfer cases and the small
+control, with per-family summaries and per-request rows. `total` is the
+geometric mean reference cost divided by policy cost. A value above one
+favours the policy. At forecast N the estimated cost is setup plus first
+call plus (N − 1) times the median repeated cost, plus any tuning cost.
+Use elapsed planning **once**, including the winner rebuild. The cached
+policy pays lookup and reconstruction plus the two tuning passes even
+when they rejected all challengers. `warm` omits those tuning passes.
+`steady` compares repeated calls alone. Model training is reported
+separately. Common graph binding, process startup and reading model
+files are outside these estimates.
+
+`stock` compares with the unchanged stock build. `versus_deterministic`
+uses the strongest single reference, direct, analytical or constant
+policy across the split. This comparison is descriptive because it
+selects the comparator on the same split. Intervals use 10,000 paired
+whole-request bootstrap samples with seed 2019. Singletons have no
+interval. Regret compares with the best observed median in the union.
+Only the five-choice control is exhaustive. Inspect raw JSONL for checked
+and rejected recipes, truncation, deadlines, predicted times, workspace
+and fallback reasons.
+
+The optional margin analysis estimates how often a stricter switch rule
+would help. It minimizes the same regret-plus-slowdown loss on the frozen
+validation candidates over 0, 1, 2, 5, 10, 20 and 50% minimum predicted
+saving. Ties prefer the larger margin. It applies the chosen threshold to
+the recorded planner scores, charging the full search and a reference
+rebuild on veto. These estimates are counterfactual. Neither this analysis
+nor a successful pilot enables automatic deployment or qualifies a full
+statistical fit.
+
+## Testing whether learning can improve schedule selection
+
+The `robust` corpus increases training from 128 to 576 bound graphs and
+both validation and test from 24 to 96. Use the same
+[training procedure](#measure-and-train) with `--size robust`. The
+stand-alone pilot and the allocated study have separate admissions.
+An eight-worker pilot still uses one physical CPU per last-level cache
+group. Reserve time for 24,576 candidate measurements across the three
+main splits, plus transfer, calibration and subsequent policy checks.
+
+- Each of six families has 12 calculation patterns and four input
+  transformations. All four variants of a pattern stay in the same split
+  across every family. Eight patterns train the scorer. Two different
+  patterns each go to validation and test. For example, a test pattern
+  can combine a log penalty with a smooth product using a shared input.
+- Training visits every family and training variant once per round with
+  three distinct row counts in total. Validation and test each use two
+  bindings of every reserved template, one below 4096 rows and one above.
+  The three splits have disjoint row counts. The policy comparison uses
+  another two bindings per test template. The generators remain related
+  and the number of independent calculation patterns is small.
+- The complete untimed preflight and all measured groups must pass.
+  A missing request, failed trial or repeated feature multiset between
+  partitions aborts the robust study. Never merge cached labels from
+  another target. Use the archived trainer for old receipts.
+
+### Learning curves and search opportunities
+
+Run these commands after the [policy comparison](#comparing-cpu-schedule-policies).
+Keep every output outside the sealed evidence directories.
+
+```sh
+scripts=tools/native-benchmark/scripts
+for seed in 2019 2027 2039; do
+    python3 "$scripts/schedule_curve.py" train "$out" "$out-curve-$seed" --seed "$seed"
+    python3 "$scripts/schedule_curve.py" verify "$out" "$out-curve-$seed" --seed "$seed"
+done
+python3 "$scripts/schedule_opportunity.py" "$out" "$out-policies" > "$out-opportunity.json"
+```
+
+Each seed starts both objectives from identical calibrated weights and
+uses identical shuffle seeds. The fits restart on the first 192, 384 and
+576 training graphs. The later rounds include guided proposals. Differences
+therefore reflect both corpus size and proposal distribution. A checkpoint
+is chosen on validation regret plus positive slowdown. All checkpoints for
+a seed are fixed before evaluating the frozen test and transfer sets.
+Compare all seeds. Picking the best seed on test would leak information.
+The resulting regret and speed ratios describe repeated evaluation of
+already measured candidates. They exclude planner time.
+
+The opportunity report separates the frozen candidate set from the union
+measured during confirmation. It weights templates equally and resamples
+whole family/variant pairs, keeping repeated bindings together.
+
+| Field | Ratio of repeated costs |
+|---|---|
+| `best` | Reference divided by the best observed time |
+| `direct` | Reference divided by the direct folding rule |
+| `remaining` | Direct rule divided by the best observed time |
+| `without_fold` | Reference divided by the best observed time excluding folding |
+| `maps` | Reference divided by the better of reference and observed map spans |
+| `confirmed` | Direct rule divided by an independently timed choice after two earlier passes |
+
+Taking a minimum over noisy observations is optimistic. It bounds possible
+ranking gains on **those observed times** only. The independent comparison
+nominates the fastest observed choice on the first pass, requires it to
+beat the direct rule by over 5% on each of the first two passes and
+scores it on the third. A missing choice or failed threshold keeps the
+direct rule. This comparison gives selection zero overhead to isolate the
+available computation savings. The policy report charges actual planning.
+
+## Qualifying folded reductions
+
+This study isolates the `sum(-v)` transformation without loading a learned
+model or running beam search. Use the following after building both
+executables for the [untimed check](#check-the-corpus-without-timing).
+
+```sh
+fold=tools/native-benchmark/scripts/schedule_folded.py
+python3 "$fold" check "$dir/fold" --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+python3 "$fold" verify "$dir/fold"
+```
+
+Run the timing study in a separate allocated ELTE `hpc2019` job. Build
+dependencies must be available offline. Use the intended forecast for
+one binding. The example uses 1024 calls and a 64 MiB retained workspace.
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+fold=tools/native-benchmark/scripts/schedule_folded.py
+out="$HOME/alkat-fold-$SLURM_JOB_ID"
+python3 "$fold" measure "$out"
+python3 "$fold" verify "$out" --source "$PWD"
+```
+
+The authorized `cn-h200` stand-alone command uses `pilot` instead of
+`measure`. Its report always sets `qualified` to false. The untimed check
+does not generate performance labels. Never run another benchmark or build
+on the measurement CPU at the same time.
+
+Two complete passes reverse both request order and stock/joint build order.
+The 24 positive cases span two families and twelve lengths from 4096 to
+65535, including full tiles and short tails. Each requires a 256-lane joint
+reference, exactly one folded alternative, and a 4096-byte reduction in
+execution arena size. Six negative controls check small domains, repeated
+gathers, broadcasting, hierarchical inputs and cross-lane reductions.
+Values and all gradients must agree bit for bit with stock. The ordinary
+failure checks and seven alternating complete-bank blocks still apply.
+
+Each pass separately requires at least 1.05× geometric mean total speedup
+over the joint reference at the forecast, paired 95% lower bounds above
+1× against both reference and stock, and no eligible request with more
+than 5% extra total cost against the reference. The bootstrap uses 10,000
+whole-request samples at seed 2019. Never pool the repeat as new independent
+data. Check `report.json` for per-request costs and the separate `passed`
+and `qualified` fields. Qualification is scoped to the measured target,
+query and transformation. No command changes automatic selection.
+
+## Checking ordered scalar losses
+
+Use the same [two debug binaries](#check-the-corpus-without-timing) for
+an untimed exercise of [ordered scalar loss placements](../../docs/tensor-ir.md#ordered-scalar-loss-placements).
+This is a direct comparison. The script loads no model and does no search.
+
+```sh
+study=tools/native-benchmark/scripts/schedule_folded.py
+python3 "$study" check "$dir/structural" --structural \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+python3 "$study" verify "$dir/structural"
+```
+
+For timings use a fresh allocated ELTE `hpc2019` job and the same offline
+build requirements as [folded reductions](#qualifying-folded-reductions).
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+study=tools/native-benchmark/scripts/schedule_folded.py
+out="$HOME/alkat-structural-$SLURM_JOB_ID"
+python3 "$study" measure "$out" --structural
+python3 "$study" verify "$out" --source "$PWD"
+```
+
+The stand-alone `cn-h200` command uses `pilot` and cannot qualify a policy.
+Verification reads the selected study from its sealed context. Use the
+archived scripts when verifying earlier runs.
+
+The development design crosses four families with 127, 128, 129, 4095,
+4096 and 8193 rows. The affine and gather cases use 7, 8, 9, 15, 16 and
+33 coefficients or groups respectively. To test transfer after fixing the
+implementation, add `--holdout` alongside `--structural` in a new output
+directory. This uses fresh bindings at 96, 253, 511, 2049, 6011 and
+16385 rows with widths of 3, 11, 12, 24, 31 and 64. It rotates the
+operator variants relative to the sizes. These are held-out shapes within
+the same operator families. Report the two samples separately.
+
+In each sample four additional graphs with unsupported dependencies
+must retain only the reference. The candidate must save arena bytes on
+every eligible graph. The checker independently reconstructs its arena as
+one scalar plus the full staged input gradient and, for affine cases only,
+`min(rows, 128)` scores, each eight bytes. The executor checks the retained
+workspace separately, including metadata.
+
+| Family | Input and scalar consumer | Traversals of the row expression per value and VJP |
+| --- | --- | --- |
+| Pointwise | Scaled squares or a scale alone | One, with no row output or adjoint array |
+| Objective | Scalar prior, optional square of the sum, fixed outer weight | One, followed by a pass over saved residuals when the seed needs the sum |
+| Affine | Immutable design, active coefficients | One forward traversal plus one ordered coefficient update per row, in panels |
+| Gather | Repeated group indices | One, with direct ordered additions to the staged gradient |
+
+For example, the 4096-row pointwise case with a subtraction, square,
+scale and negation has 16 tiles in the 256-lane reference. Its work
+trace counts 160 operator dispatches and 327,680 bytes of intermediate
+writes across the invocation. Four map values, the reduction seed and
+five reverse contributions account for ten writes per row. The direct
+loop uses no intermediate arrays for these operations. It retains the
+scalar result and the staged gradient. The Rust test
+`structural_square_removes_tiled_intermediate_writes_at_equal_arithmetic`
+checks the reference counts and candidate storage.
+
+These are logical writes excluding zeroing and publication. Hardware
+memory traffic depends on cache behavior. Each trial also validates
+inputs, checks the staged gradient and copies successful results to the caller. The comparison
+includes those costs. Total time charges preparation, first invocation and
+the forecast's remaining calls at the measured median. The report retains
+setup, first-call and steady results separately. `original` and `repeat`
+use opposite request and build orders. The same timing thresholds as the
+folded study apply to the pooled 24 requests **and** to each six-request
+family on each pass. Read `by_kind` for the individual comparisons. These
+small paired samples characterize the listed requests only.
+
+## Learning structural loss placements
+
+Does a trained choice save enough repeated work to pay for planning?
+The two studies below use [the same debug builds](#check-the-corpus-without-timing).
+Run either or both to check graph admission, output bits, stage features,
+planner decisions and receipt replay without collecting timings.
+
+```sh
+learn=tools/native-benchmark/scripts/schedule_learning.py
+for size in structural replay; do
+  python3 "$learn" check "$dir/$size-check" --size "$size" \
+    --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+  python3 "$learn" verify "$dir/$size-check"
+done
+```
+
+For timings follow the [allocated training procedure](#measure-and-train).
+Use separate output paths and a matching source tree for each experiment.
+On the stand-alone pilot host use `pilot` in place of `measure`.
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+learn=tools/native-benchmark/scripts/schedule_learning.py
+size=replay
+out="$HOME/alkat-loss-$size-$SLURM_JOB_ID"
+python3 "$learn" measure "$out" --size "$size"
+python3 "$learn" verify "$out" --source "$PWD"
+```
+
+The samples share four families of scalar losses. Each study separates
+operator variants, row counts, nonzero parameter widths and binding seeds
+across splits. The verifier rejects shared feature signatures. These
+tests exercise new combinations within known families.
+
+| Size | Training | Validation | Test | Test expression before summing |
+|---|---:|---:|---:|---|
+| `structural` | 144 | 24 | 48 | Negative squares without the fixed multiplier |
+| `replay` | 192 | 48 | 64 | Squares without the multiplier or negation |
+
+For every request collect exactly the incumbent and structural placement
+alongside a stock control. Three seeded fits use pairwise loss with a
+reciprocal cost term. Restore each seed's lowest validation loss, then
+choose the smallest validation regret, breaking ties by validation loss
+and seed. Only training and validation measurements participate in these
+decisions. `selected.bin` contains the resulting target-specific weights.
+
+Both studies confirm the policies on fresh timings for the test requests.
+The repeat reverses request and build order within each worker. Keep the
+passes separate. The first design validates only immediate seeds. The
+second crosses immediate and delayed seeds with and without `tanh` in
+every split, using fresh shapes. Its two extra policies test whether
+the planner can skip pricing when there is no row regeneration.
+
+| Policy | Decision |
+|---|---|
+| `direct` | Install the checked structural placement |
+| `initial` | Price the pair using the calibrated initialization |
+| `pair` | Price the pair using selected weights |
+| `beam` | Search up to 128 candidates with the same weights and a 500 ms deadline. Other placements are outside this model's training set |
+| `no_replay` | Use direct execution unless the reverse pass would regenerate rows, then keep the incumbent |
+| `replay_pair` | Use direct execution unless rows would regenerate, then price the pair |
+
+Read `report.json` under `passes.confirmation` and `passes.repeat`.
+Each summary reports geometric mean total speedups over direct execution,
+the incumbent and stock. A value above one favors the policy. Total time
+charges setup or planning once, then the first call and the remaining
+calls at the median repeated cost. Compare `steady_vs_direct` to see the
+effect of removing setup. Mean pair regret averages each selected repeated
+cost divided by the faster of the two measured costs, minus one. This
+field is null if a policy selected any other recipe. Observed regret uses
+the fastest measured trial for each request. Neither metric certifies
+optimality. These experiments do not authorize a change of defaults.
+
+To explore a different reuse count, run
+`python3 tools/native-benchmark/scripts/schedule_regret.py "$out" --calls 16384`.
+The standard-library reader checks the sealed test predictions and
+reconstructs the recorded costs before changing the forecast. Under
+`comparisons` it charges each selected recipe's setup. Under `passes` it
+charges the measured planner for each nonfixed policy. Neither calculation
+changes the choice or collects new timings.
+
+## Retaining delayed residuals
+
+For [ordered scalar losses](../../docs/tensor-ir.md#ordered-scalar-loss-placements)
+that square a completed sum, the reverse pass needs a seed that depends
+on all rows. Compare regenerating the row expression with saving its
+value during the forward pass. Both paths use the same dot products,
+accumulation order and input checks. This experiment runs without weights.
+
+Use the [two debug binaries](#check-the-corpus-without-timing) for an
+untimed check. Keep both binaries fixed until verification finishes.
+
+```sh
+study=tools/native-benchmark/scripts/schedule_folded.py
+python3 "$study" check "$dir/retention" --retention \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+python3 "$study" verify "$dir/retention"
+```
+
+For timings follow the [allocated build procedure](#qualifying-folded-reductions).
+The stand-alone exploratory command on `cn-h200` uses `pilot` instead
+of `measure` and also accepts `--workers 8` on eight distinct L3 domains.
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+study=tools/native-benchmark/scripts/schedule_folded.py
+out="$HOME/alkat-retention-$SLURM_JOB_ID"
+python3 "$study" measure "$out" --retention
+python3 "$study" verify "$out" --source "$PWD"
+```
+
+The measured command performs an untimed preflight and two timing passes.
+Each pass crosses ten fresh shapes from 2 to 32,771 rows with affine
+and gather predictors, with and without `tanh`. Four negative controls
+must decline retention. A separate 19-row gather repeats the earlier
+small-request regression. Read it under `sentinel` in each pass of
+`report.json`. It shares no weight-loading or ranking overhead with the
+earlier model comparison.
+
+For a sample with N rows and P active coefficients or groups, the
+retained execution arena requires `8 * (1 + P + N)` bytes. Compared with
+regeneration, a gather adds `8 * N` bytes. An affine predictor adds
+`8 * max(0, N - 128)` because its predictions and scores occupy the same
+buffer. The allocator also charges workspace metadata against the cap.
+
+Read `original` and `repeat` separately. The second pass reverses build
+and request order per worker. The two builds share a coordinate bank,
+CPU and bitwise result checks for each request. Total costs include
+setup, first call and the remaining calls at the measured median.
+`vs_replay` above one favors retention. `vs_reference` and `vs_stock`
+use the incumbent and stock build as baselines. The 95% bootstrap
+interval for `vs_replay` resamples whole shape blocks so the four
+related requests at each size stay together. This descriptive comparison
+does not qualify a default.
+
+## Choosing storage within a budget
+
+Use [the budgeted structural constructor](../../docs/tensor-ir.md#choosing-storage-within-a-budget)
+to compare retention with regeneration at fixed byte allowances. The
+[debug binaries](#check-the-corpus-without-timing) can exercise the
+entire policy without timing or learned weights.
+
+```sh
+study=tools/native-benchmark/scripts/schedule_folded.py
+python3 "$study" check "$dir/storage" --storage-budgets \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule"
+python3 "$study" verify "$dir/storage"
+```
+
+For timing, use a fresh output directory and the same allocated build
+procedure as for [retention](#retaining-delayed-residuals). On the
+stand-alone pilot host, replace `measure` with `pilot` and optionally
+supply `--workers 8` when eight L3 domains are available.
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+study=tools/native-benchmark/scripts/schedule_folded.py
+out="$HOME/alkat-storage-$SLURM_JOB_ID"
+python3 "$study" measure "$out" --storage-budgets
+python3 "$study" verify "$out" --source "$PWD"
+```
+
+The study fixes the overall limit at the supplied workspace budget.
+It varies the additional per-workspace allowance over 0, 128, 4,096,
+65,536 and 524,288 bytes. Each of twelve sizes from 4 through 65,536
+rows crosses affine and gather inputs with and without tanh. Four
+separate controls require direct execution. Each installed workspace
+runs against the same bank of inputs and must reproduce the control
+bits. The checker recomputes the allowed storage from the row count,
+the previous tile capacity and the measured baseline workspace.
+
+Read `original.budgets` and `repeat.budgets` in `report.json`.
+Each comparison charges the measured policy construction once, then
+the first invocation and repeated cost of the matching fixed placement.
+The five budgets share the same timed trials. The 95% interval resamples
+the twelve shape blocks. `vs_replay` above one favors the policy.
+`vs_retained` compares with always keeping rows under the overall
+limit. That control may exceed a smaller extra allowance. The ordinary
+executor and stock build provide separate baselines. Compare results
+per target and pass. These measurements do not authorize deployment.
+
+## Checking the CPU portfolio
+
+The [checked CPU recipes](../../docs/tensor-ir.md#partial-retention-and-checked-cpu-recipes)
+experiment uses one scalar value and VJP at a time. It compares a
+same-build incumbent, a matched stock binary and independently installed
+row or map controls. It keeps the original fixed storage rule as a
+control for single losses. The candidate list is explicit and the study
+never trains a model or promotes a winner.
+
+Start with the two [untimed builds](#check-the-corpus-without-timing).
+Build a third binary to count actual allocations and check the complete
+protocol without timing.
+
+```sh
+study=tools/native-benchmark/scripts/schedule_folded.py
+RUSTFLAGS='--cfg alkat_l42_joint' cargo build --locked \
+  --manifest-path tools/native-benchmark/Cargo.toml --bin schedule \
+  --features allocation-preflight --target-dir "$dir/audit"
+python3 "$study" check "$dir/portfolio" --portfolio \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule" \
+  --audit "$dir/audit/debug/schedule"
+python3 "$study" verify "$dir/portfolio"
+```
+
+To audit the version 4 feature representation, use a fresh output directory
+and add `--physical-features` to the same `check --portfolio` command.
+Run `verify` on that directory. The option sets `physical_features` to
+`4` in the policy manifest. Omission preserves the previous receipt format.
+The experimental build computes input features before executing the
+candidate controls. It records feature extraction separately on timed
+runs. Each `legal` entry refers to its trial by index. Only legal
+placements can enter a comparison under that allowance.
+
+The [offline reader](scripts/schedule_physical.py) reconstructs the five
+portfolio templates and validates source, gather locality, residual
+demand, panel and tile tails, shared predictions, packing and traversal.
+It checks row work against independent execution counters. Counts describe
+logical operations. For example, `design_reads` counts matrix elements
+read for predictions and the ordered transpose. `pack_elements` describes
+the cold copy. `packing_bytes` includes the shared allocation overhead.
+Generic controls have null row counters. The recipe identifies those
+controls in the vector. The map domain supplies both axes and its
+elementary operation count. The `tanh` flag describes a row residual.
+
+The report lists the 60 input channels in order and counts distinct
+request–recipe pairs separately from admissions across memory limits.
+The three passes must reproduce the same vectors. Seeds, binding
+identities, trial positions, timings and observed work stay outside the
+inputs. Use query, budget and target metadata to scope decisions.
+This feature schema is separate from AKBEAM03 weights. The check
+produces no training labels or automatic deployment decision.
+
+The instrumented build rejects timing commands. On the first installation
+the allocation counter sees the shared matrix pack and private context.
+A second installation on the same plan measures private storage alone.
+The verifier reconciles the difference with packing, adds the workspace
+header to the retained heap bytes and checks the buffer capacities in
+the ordinary builds. Every candidate must reproduce the reference bits,
+preserve caller outputs after invalid input and allocate nothing during
+the checked hot calls.
+
+Run the paired study inside a CPU allocation. Use a fresh directory.
+On the stand-alone pilot host, use `pilot` and optionally `--workers 8`
+for eight distinct last-level caches. Each worker keeps both binaries
+for one case on the same CPU.
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+study=tools/native-benchmark/scripts/schedule_folded.py
+out="$HOME/alkat-portfolio-$SLURM_JOB_ID"
+python3 "$study" measure "$out" --portfolio
+python3 "$study" verify "$out" --source "$PWD"
+```
+
+The design has 48 fresh cases. The 8,195-row gather with 33 groups and
+two planner probes stay separate. Gather variants 0 through 5 exercise
+periodic, contiguous, clustered, shuffled, skewed and repeated indices.
+The two planner probes use a synthetic network and illustrative cost
+estimates to exercise bypass, timeout, model execution, reuse, rebinding
+and eviction. Their scores provide no evidence for model quality.
+
+In each pass, `report.json` gives per-family summaries at 16, 1,024 and
+16,384 calls for each extra allowance. Each forecast includes binding,
+one decision and installation, the first invocation and the remaining
+calls at the median repeated cost. A ratio above one favors the installed
+policy. `summed` divides summed control time by summed policy time.
+`worst` is the minimum paired ratio. `fixed` uses the all-or-none control
+where available and the incumbent elsewhere. Compare the raw recipe
+controls under the same allowance using each decision's `legal` list.
+The stock and incumbent controls have the overall limit only.
+The `loops` section holds isolated timing comparisons with the first
+explicit loop for that case, excluding binding. Read both passes
+separately. These forecasts do not measure a complete statistical fit.
+
+For replay, save the desired `portfolio[].ticket` records as a JSON array
+and give its relative filename in a portfolio manifest's `cache` field.
+The schema 2 lookup requires one matching entry and recomputes placement.
+Changing `compact_only`, the target, either budget, call count, graph,
+indices or immutable data invalidates the choice. A miss records the
+reason and installs the current scope's fixed rule.
+
+## Measuring recoverable CPU schedule gains
+
+Use the [paired study](scripts/schedule_headroom.py) to check how much
+time a better choice could save after paying for it. It covers ordered
+single-loss affine and gathered value and VJP calls. It does not select
+production defaults. Start with the three [portfolio builds](#checking-the-cpu-portfolio)
+and a fresh output directory for each run.
+
+```sh
+export ALKAT_SCHEDULE_CALLS=1024 ALKAT_SCHEDULE_WORKSPACE=67108864
+study=tools/native-benchmark/scripts/schedule_folded.py
+python3 "$study" check "$dir/headroom" --headroom \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule" \
+  --audit "$dir/audit/debug/schedule"
+python3 "$study" verify "$dir/headroom"
+```
+
+For timing inside an hpc2019 CPU allocation, run the following commands.
+The stand-alone cn-h200 pilot uses `pilot "$out" --headroom --workers 8`
+with one pinned worker per last-level cache. Keep that evidence separate.
+
+```sh
+out="$HOME/alkat-headroom-$SLURM_JOB_ID"
+python3 "$study" measure "$out" --headroom
+python3 "$study" verify "$out" --source "$PWD"
+```
+
+The verifier reconstructs each step from the paired worker records.
+
+1. Freeze 24 development bindings and 40 validation bindings on disjoint
+   shapes. Each shape has six affine and two gather variants.
+   The allocation build checks all 64 before timing. `eligible.json`
+   records the complete legal recipes for each scope and extra allowance.
+   The untimed check exercises the table with direct choices only.
+2. Compare 0 B, 4 KiB, 64 KiB and 16 MiB of extra storage above the
+   original tile. Charge positive private growth and shared packing.
+   `compact` admits only row recipes. `full` also admits materialization
+   under the overall 64 MiB limit. Discover both independently and check
+   that the row choices agree. Stock and the same-build reference are
+   separate controls outside the compact constraint.
+3. Use development totals to freeze one cheap rule per scope, allowance
+   and call count. Also fit a small table split by source, tanh, row
+   squaring and a delayed scalar square. The table stores rule names.
+   Rust checks eligibility and measures lookup on the new binding.
+   `direct` retains as many rows as possible. `legacy` uses the original
+   all-or-none helper. `minimum` keeps the original fixed tile. The
+   `tanh` rule switches to legal materialization when more than half
+   the nonlinear rows would replay. A missing tile, dot, panel or packing
+   choice falls back to direct. See `development-policy.json`.
+4. On validation discovery, nominate the cheapest forecast per binding.
+   Require a saving above 5% over the frozen cheap rule in the forecast
+   and at least six of seven paired steady blocks. Replication can veto
+   the same recipe. It cannot nominate another. Freeze `decisions.json`
+   before measuring `confirmation` and `reverse` independently.
+   Reversal changes worker request order, build order and setup order.
+   Each trial alternates block order in both passes.
+
+Read `report.json` by pass and key, for example `full/65536/1024`.
+Each row gives a forecast at 16, 1,024 or 16,384 calls with one binding,
+planning, installation, first call and median repeated cost. Count
+feature extraction for tanh and table decisions. The standalone
+incumbent and legacy helper bypass discovery. A fresh plan per scope
+and allowance keeps packed installation cold. The first call and steady
+blocks come from the corresponding checked trial, shared across selectors.
+These forecasts cover one immutable binding. They exclude process startup,
+file I/O and offline analysis. They do not measure a complete fit.
+
+| Report field | Interpretation |
+|---|---|
+| `cheap` | Fixed rule chosen on development |
+| `table` | Development table including features and dispatch |
+| `nominee` | Discovery choice with free selection |
+| `replicated` | Free selection with the replication veto |
+| `paid` | Replicated choice plus both searches, including misses |
+| `guarded` | Also decline switches whose predicted saving on either pass cannot repay both searches |
+| `oracle` | Retrospective minimum on that confirmation pass |
+
+Search cost counts binding, discovery, each legal cold install, checks,
+calibration, retries and all timed blocks. Each allowance is a separate
+scenario. Summing the scenarios would double count shared trials.
+`development_ns` reports the development trial cost separately and
+`table_cold_vs_cheap` charges it to one validation batch.
+
+In `summary.all.vs_cheap`, a ratio above one favors the named method.
+`summed` divides summed costs. `geomean` and `worst` describe paired
+ratios. `vs_strongest` compares summed costs against the best fixed rule
+or table on that same subset, in hindsight. This comparator never
+changes a frozen decision. `regret` measures excess nominee cost over
+the retrospective minimum. `net_at_repeats` amortizes both searches over
+repeated identical requests while retaining the installation costs.
+Inspect the separate family, nonlinear, storage and shape summaries.
+Five validation shapes give limited evidence about transfer. Keep the
+two confirmations separate, and exclude all pilot measurements from
+future training and qualification.
+
+## Generating independent statistical graph partitions
+
+The [version 1 manifest](corpus/statistical-v1.json) fixes the requests
+before any timing or fitting of a schedule model. The [coverage
+report](corpus/statistical-v1.coverage.json) records the cases that
+actually ran. Use the three [untimed builds](#checking-the-cpu-portfolio)
+to reproduce the audit in a fresh directory.
+
+```sh
+bench=tools/native-benchmark
+script="$bench/scripts/schedule_partitions.py"
+python3 "$script" generate "$dir/manifest.json" --seed 20261221
+cmp "$dir/manifest.json" "$bench/corpus/statistical-v1.json"
+python3 "$script" check "$dir/partitions" --manifest "$dir/manifest.json" \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule" \
+  --audit "$dir/audit/debug/schedule"
+python3 "$script" verify "$dir/partitions"
+cmp "$dir/partitions/coverage.json" "$bench/corpus/statistical-v1.coverage.json"
+```
+
+Changing the seed varies immutable data, widths and the assignment of
+operations and missing-row patterns to shapes. The shape grid and family
+ownership stay fixed. A new seed is another experiment on this grid.
+Some graphs, including maps with no bound observations, can recur.
+Never count different seeds alone as distinct training examples.
+
+| Partition | Bindings | Families | Distinct binding–recipe pairs |
+|---|---:|---|---:|
+| Training | 60 | Single affine and gathered reductions, Gaussian regression | 350 |
+| Validation | 20 | Two losses sharing an affine or gathered predictor | 100 |
+| Test | 20 | Two-axis maps and ordered Bernoulli-logit regression | 88 |
+
+This design tests transfer to unseen families. Validation has no registered
+regression, and the logit kernels appear only in the test partition.
+Keep test results out of model selection. For a future transfer study,
+the manifest assigns x86-64 AMD CPUs to development and reserves x86-64
+Intel CPUs for transfer. The untimed check can run on either. It supplies
+no hardware measurements.
+
+The 100 cases consist of 35 generated reductions, 20 registered
+regressions, 15 grouped losses, 15 boundary cases, 10 complete posterior
+mode fits and 5 adversarial map traversals. Repeated indices include
+periodic, contiguous, clustered, shuffled, skewed and paired patterns.
+Nine-column delayed squares straddle full retention at 640 and 8,320
+rows for 4 KiB and 64 KiB of extra storage. The next cases use 642 and
+8,321 rows. The earlier pilot's 641 and 8,319 rows stay out of the split.
+
+The [tensor reader](scripts/schedule_physical.py) reconstructs physical
+features and checks actual work. The separate [registration reader](scripts/schedule_statistical.py)
+regenerates complete, periodically masked and block-masked observations
+in source order. The mask selects rows before binding. Both coefficients
+are real and Gaussian residual scale is one. The assembly planner checks
+the authored and ordered row paths. For logit it also checks the two
+registered tile strategies in the joint build. Gaussian uses the law's
+absolute and relative budgets of 1e-8. Ordered logit requires exact
+agreement. Each workflow adds two independent standard Normal priors,
+maximizes the posterior with L-BFGS and evaluates the named
+`responses` report at the mode. The reader checks the score independently
+and verifies every reported log likelihood without the priors. These
+fits exercise optimizer convergence and reporting. They give no evidence
+about sampler convergence or execution speed.
+
+The generated `index.json` uses the canonical request digest as a lookup
+key. Tensor entries store version 4 vectors by recipe and separate legal
+lists by allowance. Registered entries store the observed row count,
+coefficient count, logit and fit flags, three mask indicators, number
+of distinct covariates, four route indicators and incremental workspace
+bytes. These are separate representations. Training must exclude lookup
+keys, partition identifiers, immutable digests and raw numerical results.
+Each candidate appears once per binding across storage allowances.
+The verifier checks for overlapping graph families, row counts, data
+bindings, graph identities and candidate vectors, then rebuilds the
+index and coverage from the raw records.
+
+Five additional probes stay outside the split. A nested conditional
+has no portable tensor identity. A 513-row logit exceeds the registered
+shape range. Three directional masks on one random-intercept graph
+have valid derivatives and no physical JVP price. The check compares
+these derivatives with a reverse dot product and a direct formula.
+The coverage report preserves each exclusion separately.
+
+## Resuming a paired CPU campaign
+
+Use [the campaign runner](scripts/schedule_campaign.py) on Linux with
+Python 3.11 or newer. Start with the [three untimed builds](#checking-the-cpu-portfolio)
+and a fresh output directory. The following exercise pauses after five
+bindings and resumes on the same host. It produces no timing labels.
+
+```sh
+script=tools/native-benchmark/scripts/schedule_campaign.py
+python3 "$script" check "$dir/checks" --limit 5 \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule" \
+  --audit "$dir/audit/debug/schedule"
+python3 "$script" resume "$dir/checks"
+python3 "$script" verify "$dir/checks" --source "$PWD"
+```
+
+The runner freezes the inputs, builds and preflight before starting
+the paired work. The default manifest is [statistical-v1](corpus/statistical-v1.json).
+Repeat `--manifest PATH` at creation to combine seeded manifests.
+Every preflight audits all partitions, the five excluded probes and
+the allocation build. A graph, feature vector or binding crossing a
+partition boundary fails the audit. Duplicate physical inputs in the
+selected split also fail, even under different seeds. A shard owns a
+binding according to its digest modulo `--shards` (default 8). Changing
+the worker count never changes the shard assignment.
+
+| Command | Where to run | Permitted use |
+|---|---|---|
+| `check` | Linux development host | Correctness and recovery tests |
+| `pilot` | Stand-alone cn-h200, one pinned CPU per L3 domain | Exploratory CPU measurements |
+| `measure --split train` | Single CPU in an ELTE hpc2019 allocation on the development target | Candidate training evidence |
+| `measure --split validation` or `--split test` | Development target in the same allocation class | Separate held-out evidence |
+| `measure --split transfer` | Reserved Intel target in the same allocation class | Hardware transfer on the test families |
+
+For example, the following commands run on the stand-alone pilot host.
+Use a fresh destination outside the source tree. The timed commands
+build the matched native releases and allocation audit offline before
+measurement. The compiler, dependency cache and locked sources must
+already be available. Each worker uses a single thread.
+
+```sh
+python3 "$script" pilot "$dir/pilot" --workers 8 --shards 8 --limit 8
+python3 "$script" resume "$dir/pilot"
+python3 "$script" verify "$dir/pilot" --source "$PWD"
+```
+
+`--limit` counts newly finished binding pairs, including planned repeats.
+After `ready.json` exists, resume uses the original binaries, source,
+allocation, CPU assignments and configuration. It checks each completed
+pair against its raw files. An interrupted attempt keeps both available
+streams. Missing exit records trigger a fresh attempt. A failed process,
+deadline or invalid pair gets one retry in reverse build order. The
+runner preserves exhausted failures in the report and exits unsuccessfully.
+A second writer cannot acquire the campaign lock while a worker is alive.
+If setup stops before `ready.json`, start in a fresh directory.
+
+The [sampling rule](scripts/schedule_sampling.py) begins with half of
+each family and workload class, rounded up. Of the remaining training
+bindings, half run in the next round and the rest in the following
+round. Each reserves at least a quarter of its slots for a seeded
+random draw. The other slots prioritize nearby workloads with costly,
+uncertain choices. The estimate uses row count, width, operation and
+mask, with measured cost and the gap and variability between legal
+contenders from completed rounds. The final round repeats up to 10%
+of the training split, rounded up, in descending order of noise.
+The trigger is a median absolute deviation of at least 2% of the
+median for a recipe, control or paired contender ratio. Untimed checks
+use random ordering after initial coverage. Held-out splits run once
+in a fixed order and never guide sampling.
+
+The [pair reader](scripts/schedule_pairs.py) checks the source binding,
+outputs, recipes, controls and admission masks against the preflight.
+It reconstructs the physical channels with the measured page and L2
+sizes. Registration vectors stay separate. Each timed recipe pays for
+preparation and first use. The timer then calibrates ten-call banks
+and reverses candidate order on alternate blocks. Seven accepted blocks
+of at least 100 ms each supply a median per-call time. Calibration and
+short blocks count toward the 60-second recipe budget. A separate
+780-second process deadline bounds a stalled build invocation.
+
+The forecast for repeated evaluation uses preparation, first use and
+1,023 median calls. The workflow forecast uses preparation and one
+complete MAP fit with the named likelihood report. Each repeated
+workflow starts from the same zero vector. Binding time, timing blocks,
+setup and stock controls remain in the attempt files. These forecasts
+exclude common binding, policy selection and search. Include those
+costs when comparing end-to-end decisions.
+
+`report.json` keeps repeated observations under a single binding and
+recipe. Controls and repeated admissions across workspace budgets add
+no examples. Only a complete allocated development training run can
+have positive `training_pairs`. Check `scope`, `split` and the complete
+inventory with `verify` before consuming a report. A campaign alone
+never qualifies a dispatch policy. Keep GPU and CPU results separate.
+
+## Comparing offline CPU selectors
+
+Use the [baseline runner](scripts/schedule_baselines.py) to compare
+decisions over the same legal candidates. Rust owns eligibility. The
+offline selectors cannot admit a placement or change the execution
+default. Fitting requires CPU PyTorch and NumPy. The checks use Python
+3.11 or newer. A report can be verified without either numerical package.
+
+### Start with a correctness fixture
+
+Use the [untimed partition audit](#generating-independent-statistical-graph-partitions)
+and its matching joint executable. Run from the repository root.
+
+```sh
+baseline=tools/native-benchmark/scripts/schedule_baselines.py
+python3 "$baseline" check "$dir/baselines" --preflight "$dir/partitions" \
+  --joint "$dir/joint/debug/schedule"
+python3 "$baseline" verify "$dir/baselines" --refit
+```
+
+This fits on dimensionless, constructed costs for actual audited
+inputs. The fixture checks the pipeline and supplies zero measured
+training pairs. The default split reserves ten of the 60 development
+shapes for diagnostics within their families. The 50 remaining
+bindings have 290 unique recipe pairs. Training uses neither the
+ten reserved shapes nor the separate 20 validation bindings with
+shared predictors. The test families and hardware transfer cases
+remain outside this comparison. Repeated inputs under different
+budgets share one observation. Replications contribute to median
+prices and uncertainty.
+
+The [feature reader](scripts/schedule_baseline_data.py) keeps tensor
+v4 and registration v1 inputs in separate models. It splits the
+features into algorithm, placement and hardware groups. Schedule
+identity, raw examples, outcomes, split names and seeds stay out of
+the predictor. The hardware inputs include page size, L2 size and
+ratios of work and memory to these sizes. A single target cannot
+establish hardware transfer.
+
+### What gets compared
+
+* Direct dispatch uses the audited fixed choice for each allowance.
+  The reference controls use the incumbent tensor recipe or authored
+  likelihood. The table minimizes summed cost over training bindings
+  in each family, workload class, allowance and reuse horizon. Only
+  rules available throughout a cell compete. Empty cells and missing
+  rules count as uncovered and fall back to direct dispatch.
+* The analytical estimate uses operation counts, traffic and setup
+  work. The [grouped tree and neural estimators](scripts/schedule_estimators.py)
+  either correct this estimate or learn from an intercept alone.
+  The trees have at most three levels. The residual network combines
+  three embeddings, their pairwise products and three 80-wide blocks.
+  The tensor and registration networks have 48,403 and 47,683
+  trainable parameters respectively.
+* Each estimator predicts preparation plus first use, repeated
+  execution and relative noise. The losses compare normalized inverse
+  runtime, log cost ratios and noise-aware pairwise ranking. The
+  pairwise loss discounts small gaps and weights errors by avoidable
+  cost. Each binding contributes one group. Only candidates legal
+  together can form a pair. The unadjusted control uses pairwise loss.
+* AKBEAM03 is refitted separately using authentic A32/S64 traces
+  emitted by the Rust pair checker. The comparison tagged `legacy`
+  restricts **every** method to the incumbent and original structural
+  tile. This works only for direct or regenerated fixed row kernels.
+  Partial storage, seed-only transpose, specialized kernels, sharing
+  and traversal have no historical price. The older A32/S39
+  checkpoints are incompatible.
+* The [selection rules](scripts/schedule_ranking.py) compare full
+  ranking with shortlists of two and four. The cheap estimate orders
+  the alternatives. Each shortlist keeps the direct control and
+  scores only the retained candidates with the learned estimator.
+  The bypass skips prediction at 16 calls or fewer. At longer horizons
+  it keeps direct dispatch unless predicted savings clear 1% plus the
+  two estimated noise margins.
+
+### Measure without mixing sources
+
+For dispatch overhead alone, run `profile` with the same arguments
+as `check`, pinned to one CPU on the stand-alone pilot host. This
+uses synthetic training costs. Each decision records seven wall-clock
+samples, reversing policy order on alternate passes. These times
+include Python dispatch, encoding and prediction with resident
+parameters. They exclude model loading, Rust discovery and target
+execution. The first dispatch and median are reported separately.
+
+For a separate exploratory forecast, freeze a check or profile before
+collecting a validation pilot. Run a second profile with the validation
+pilot's own matching executable and untimed preflight. Use the same
+source, seed, step count and a single pinned CPU for the two profiles
+and validation pilot. Use only trusted executables from the study.
+
+```sh
+campaign=tools/native-benchmark/scripts/schedule_campaign.py
+taskset -c "$cpu" python3 "$campaign" pilot "$dir/validation-pilot" --split validation
+taskset -c "$cpu" python3 "$baseline" profile "$dir/profile" \
+  --preflight "$dir/validation-pilot/preflight-0" \
+  --joint "$dir/validation-pilot/joint/schedule"
+python3 tools/native-benchmark/scripts/schedule_reprice.py "$dir/forecast.json" \
+  --frozen "$dir/baselines" --profile "$dir/profile" --validation "$dir/validation-pilot"
+```
+
+The [replay](scripts/schedule_reprice.py) compares the frozen decisions
+before opening the measured groups. It refuses changed choices, CPU
+mismatches, retries, incomplete runs and any split other than validation.
+Add `--verify` to repeat the calculation. This experiment supplies no
+training or qualification evidence.
+
+Read the main forecast alongside `paired_sensitivity`. A change in
+machine speed midway through a run can move the two separate medians
+in opposite directions. The sensitivity check divides each candidate's
+per-call time by the incumbent's in the same round. It multiplies the
+median of those seven ratios by the incumbent's median time to recover
+nanoseconds. It reports both ratios and counts rounds faster than the
+incumbent. Only reuse times change. The selectors, choices, setup and
+first call stay fixed. Disagreements warrant independent replication.
+
+For an empirical fit, use an allocated development CPU as specified
+in the [campaign protocol](#resuming-a-paired-cpu-campaign). The
+validation run can reuse all three verified builds to keep the runtime
+key identical. It prepares its own inputs and takes new measurements.
+Use the same pinned CPU and checkout throughout.
+
+```sh
+taskset -c "$cpu" python3 "$campaign" measure "$dir/training" --split train
+taskset -c "$cpu" python3 "$campaign" measure "$dir/validation" --split validation \
+  --builds-from "$dir/training"
+taskset -c "$cpu" python3 "$baseline" measure "$dir/comparison" \
+  --joint "$dir/training/joint/schedule" --train "$dir/training" --validation "$dir/validation"
+python3 "$baseline" verify "$dir/comparison" --refit
+```
+
+The empirical command requires independently sealed, matching
+allocated training and validation campaigns. Pilot, test, transfer
+and check records cannot enter fitting. Keep the original source,
+Python, PyTorch, NumPy and CPU environment for exact refitting.
+Verification without `--refit` rechecks the inventory, split,
+candidate choices, coverage and aggregates from the saved decisions.
+
+### Read the report
+
+`results.json` retains per-query choices, prediction counts, reasons,
+timing samples and training histories. In `report.json`, compare
+methods within one split, family, allowance and horizon. Coverage and
+ranking error have separate denominators. Regret is selected cost
+divided by the least legal cost, minus one, on covered queries.
+The fallback-inclusive ratio divides summed direct cost by summed
+policy cost. A ratio above one favors the policy.
+
+Real-cost forecasts add binding, preparation, first use and the
+remaining median calls. MAP requests include one complete solve and
+named report. A scored tensor query also pays for feature extraction.
+The median policy time is charged once. These forecasts start with
+an available legal pool and resident selectors. Report training,
+discovery and deployment costs separately before considering a
+policy change. The width-four comparison reports repayment only
+when total forecast cost falls below width two. Keep all allowances
+and horizons separate because they reuse measurements.
+
+## Comparing attention with residual CPU selectors
+
+The [attention study](scripts/schedule_attention_study.py) tests whether
+the order of schedule steps helps choose among the compiler's legal
+recipes. It shares the [offline comparison](#comparing-offline-cpu-selectors)
+inputs, analytical prior, grouped pairwise objective and residual MLP.
+It omits the historical two-recipe subset. Its predictions have no
+effect on execution.
+
+### Fit and verify a correctness experiment
+
+Use the same audited inputs, matching joint executable, CPU PyTorch
+and NumPy as the offline comparison. From the repository root, run
+both budgets in fresh directories.
+
+```sh
+scripts=tools/native-benchmark/scripts
+study=$scripts/schedule_attention_study.py
+python3 "$study" check "$dir/equal" --preflight "$dir/partitions" \
+  --joint "$dir/joint/debug/schedule" --steps 20
+python3 "$study" check "$dir/work" --preflight "$dir/partitions" \
+  --joint "$dir/joint/debug/schedule" --work-budget 100
+python3 "$study" verify "$dir/equal" --refit
+python3 "$study" verify "$dir/work"
+```
+
+`check` uses constructed prices and records no timings. Verification
+reconstructs the legal queries, choices, budgets and summaries from
+sealed files with standard-library Python. Use `--refit` in the same
+numerical environment to check every training loss and predicted cost.
+Set `--seed` to repeat the study with a different initialization.
+
+### How the models differ
+
+The [encoder](scripts/schedule_tokens.py) describes an admitted recipe
+in canonical lowering order. Each step has an operation, a named result,
+one or two logical operands and up to six numerical arguments. For
+example, a delayed reduction can keep a prefix of residuals, compute
+the sum, derive its seed and replay only the unsaved suffix during the
+pullback. The prefix length and replay count are explicit arguments.
+The encoder describes the resulting plan. It cannot recover which
+search path found it.
+
+The [models](scripts/schedule_attention.py) use separate tensor and
+registration weights. A candidate attends only to its own steps.
+Numerical presence bits distinguish an omitted argument from zero.
+Invalid references and overlong sequences fail before training.
+Masked steps cannot contribute keys, values, positions or readout.
+The experiment draws on [TLP](https://arxiv.org/pdf/2211.03578) and its
+[training implementation](https://github.com/zhaiyi000/tlp/blob/54665a17a518f7613d5a866ca0871f12a66ab0c7/scripts/tlp_train.py).
+Alkat adds explicit position and padding controls and retains its
+own cost heads and loss.
+
+| Report key | Control or model |
+|---|---|
+| `direct` | Compiler's fixed choice |
+| `mlp` | Three-block residual MLP from the offline comparison |
+| `attention` | One block, four heads and 64 channels |
+| `no-position` | Same model without position information |
+| `no-attention` | Independent per-step residual layers with comparable parameter count |
+| `deep` | Two blocks and 64 channels |
+| `wide` | One block and 128 channels |
+| `deep-wide` | Two blocks and 128 channels |
+
+### Match the budgets
+
+`--steps` gives every model the same full-batch updates.
+`--work-budget` instead caps each model's forward matrix work at the
+given number of MLP updates on the same schema. The [report](scripts/schedule_attention_report.py)
+charges padded sequence length, all dense projections and both attention
+matrix products. It rounds down to whole updates and rejects budgets
+that cannot fund every model. Compare actual update counts. These
+multiply-accumulate counts exclude nonlinearities, optimizer work,
+backpropagation and encoding. They cannot establish elapsed time.
+
+For elapsed costs, use `profile` with the same arguments on the pinned
+stand-alone pilot CPU. For empirical training use `measure` with the
+same allocated `--train`, `--validation` and `--joint` inputs as the
+baseline study. Each fit includes input preparation and creation of a
+checkpoint in memory. A cold choice reconstructs the model from those
+bytes and scores the pool. Imports, disk access and Rust discovery are
+outside that interval. Seven resident choices follow, reversing the
+method order on alternate passes. Cold and resident scores must agree.
+
+In `report.json`, `training` reports each schema and `costs` separates
+two or three, four or five, and six or more legal candidates. Work caps
+are 1, 5 and 32 million multiply-accumulates per choice. For timed
+experiments the small time budget allows 1 s per fit, 250 µs per
+resident choice and 5 ms per cold choice. The large budget allows
+5 s, 1 ms and 20 ms. A query must meet all three limits to count.
+The report keeps over-budget outcomes in the comparisons.
+
+### Diagnose a previous pilot
+
+The [retrospective replay](scripts/schedule_attention_replay.py)
+can use previously collected validation timings. It reads completed
+studies and never invokes the trainer. Repeat `--study` for distinct
+seeds with identical inputs and budgets. Run each pilot separately.
+
+```sh
+python3 "$scripts/schedule_attention_replay.py" "$dir/replay.json" \
+  --study "$dir/equal" --validation "$dir/validation-pilot"
+```
+
+Add `--verify` to recompute the file. A correctness study assumes free
+selection. A matched profile charges median resident dispatch and
+feature extraction. Both report separate medians and the within-round
+ratio sensitivity check. Under `inference_caps` an over-budget model
+falls back to the fixed rule before scoring. The static budget check
+itself is free in this forecast. The `variation` section counts inputs
+with changed choices and reports dispersion over seeds. Its
+`cost_over_direct` is the summed policy cost divided by the summed
+fixed cost, so values below one favor the policy.
+
+Check `support` before interpreting a ranking difference. It counts
+each input and recipe once, across all allowances and horizons.
+An operation absent from the fitting set has no training examples
+for its input channel. The corresponding choices test extrapolation.
+Full operation coverage alone gives no guarantee of accurate scores.
+Keep previously inspected pilots outside training, independent testing
+and qualification.
+
+## Comparing dependency graphs and competing schedules
+
+Use the [version 2 manifest](corpus/statistical-v2.json) to ask whether
+a ranker can transfer to new wiring when the operations are familiar.
+The [coverage audit](corpus/statistical-v2.coverage.json) counts actual
+legal recipes. The first 100 cases, five exclusions and split assignments
+come from version 1. Its digest is recorded in `parent`. Select version 2
+explicitly. Run each version with its own matching builds and readers.
+
+| Split | Bindings | Distinct binding–recipe pairs | Additions in version 2 |
+|---|---:|---:|---|
+| Training | 96 | 530 | 36 shared affine and gathered predictions with two bound response vectors |
+| Validation | 44 | 202 | 18 shared predictions with two-axis outputs and six coupled Gaussian fits |
+| Test | 20 | 88 | Original maps and ordered Bernoulli-logit models |
+
+The original validation cases use one bound vector and one constant.
+Training now exercises their shared computation. For the new validation
+panels, the affine prediction retains its column axis and the gathered
+prediction is reshaped into row pairs. The Gaussian workflow changes
+the independent slope prior to a unit Normal centered on the intercept.
+The verifier independently computes the resulting joint score, checks
+the fitted mode and compares the named likelihood contributions.
+
+### Reproduce the untimed comparison
+
+Use the [three CPU builds](#checking-the-cpu-portfolio) and a fresh
+directory. Training needs CPU PyTorch and NumPy. The preflight and
+ordinary verification use the Python standard library.
+
+```sh
+bench=tools/native-benchmark
+scripts="$bench/scripts"
+partition="$scripts/schedule_partitions.py"
+study="$scripts/schedule_graph_study.py"
+python3 "$partition" generate "$dir/v2.json" --schema 2 --seed 20261221
+cmp "$dir/v2.json" "$bench/corpus/statistical-v2.json"
+python3 "$partition" check "$dir/v2" --manifest "$dir/v2.json" \
+  --stock "$dir/stock/debug/schedule" --joint "$dir/joint/debug/schedule" \
+  --audit "$dir/audit/debug/schedule"
+python3 "$partition" verify "$dir/v2"
+cmp "$dir/v2/coverage.json" "$bench/corpus/statistical-v2.coverage.json"
+python3 "$study" check "$dir/graphs" --preflight "$dir/v2" \
+  --joint "$dir/joint/debug/schedule" --steps 20 --seed 2019
+python3 "$study" verify "$dir/graphs" --refit
+```
+
+Omit `--refit` to validate the sealed decisions and recompute the report
+without the trainer. Exact refitting compares every loss and prediction
+in the same numerical environment. This example uses synthetic prices
+and reads no clock. For the published seed, 80 training inputs contribute
+440 pairs to fitting. The other 16 inputs, covering 90 pairs, test new
+shapes within families. The 44 validation inputs stay separate throughout.
+Test cases supply structural coverage only.
+
+### Read the graph and the scores
+
+The [Rust exporter](src/bin/schedule/dependencies.rs) reads the compiled
+tensor program and the surrounding assembly graph during the untimed
+check. The [independent reader](scripts/schedule_graph_contract.py)
+checks all three exports against the requested model. It retains operand
+order, repeated uses, shapes, factor roles and activity. An inactive
+declaration cannot contribute a message. The encoder connects the
+coefficient pack to the region input and the region sum to its likelihood.
+
+In `report.json`, `support` compares each partition with the actual
+fitting subset. Wiring uses ordered input edges without operation names
+or extents. The stricter split check also compares operator, rank and
+factor role. Node operators and physical schedule steps have separate
+coverage counts. All 44 validation inputs have familiar operations in
+this design. The 18 panel inputs and six coupled fits have new wiring.
+
+The [models](scripts/schedule_graph_model.py) learn separate tensor and
+registration costs. Compare the direct rule with three scorers.
+
+| Scorer | Information available |
+|---|---|
+| `flat` | Physical candidate features and work and traffic prior |
+| `graph` | Same inputs plus three rounds of messages along forward and reverse edges |
+| `cross` | Graph scorer with four attention heads over the current legal alternatives |
+
+Graph features include parameter reachability, grouping, fan-out,
+potential retention distance, reporting demand, arithmetic and CPU
+geometry. Actual save, read and replay counts belong to the candidate.
+Each distinct legal set gets a share of its binding's loss. Repeating
+a mask under another allowance adds no training weight. The heads
+estimate first-call and steady costs and noise. A forecast charges one
+first call and the requested number of further calls. A complete fit
+uses a single call.
+
+`stability` checks reversed candidate order and removes each losing
+alternative individually. The latter can change cross-attention scores.
+Inspect both the largest relative change and the number of winner changes.
+The two pointwise scorers must keep the same winner and agree on costs
+to relative tolerance 1e-10. Each frozen graph predictor keeps one
+private embedding with the binding, graph, dependency records, demand
+and hardware context in its key. It rebuilds after a rebind. Candidate
+scores are recomputed for every query. `storage` gives logical tensor
+sizes in bytes. Allocator overhead, Python containers and total process
+memory are outside these counts.
+
+### Price graph decisions
+
+Use [paired collection](#resuming-a-paired-cpu-campaign) with
+`--manifest "$bench/corpus/statistical-v2.json"`. A single-worker
+validation pilot and the matching pinned CPU support the following
+exploratory replay. Set `cpu` to the pilot's CPU from `context.json`.
+Use a fresh output directory for each seed.
+
+```sh
+pilot="$dir/validation-pilot"
+python3 "$scripts/schedule_campaign.py" pilot "$pilot" --workers 1 \
+  --split validation --manifest "$bench/corpus/statistical-v2.json"
+cpu=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["cpu"])' "$pilot/context.json")
+taskset -c "$cpu" python3 "$study" profile "$dir/profile" \
+  --preflight "$pilot/preflight-0" --joint "$pilot/joint/schedule" --steps 20 --seed 2019
+python3 "$scripts/schedule_graph_replay.py" "$dir/graph-replay.json" \
+  --study "$dir/profile" --validation "$pilot"
+```
+
+Repeat `--study` for independent initializations on identical inputs.
+Add `--verify` to recompute the replay. The validation pilot supplies
+execution prices only. `encoding_ns` separates building the graph
+embedding from a cache hit. Each operation has seven samples. The
+resident forecast charges feature extraction where measured and
+dispatch including lookup. The first-binding forecast adds construction
+once. Both assume the dependency export and model weights are resident.
+Compare separate medians with within-round ratios. In the replay's
+`cost_over_direct`, lower than one favors the learned policy.
+
+For empirical training use `measure` with the [allocated training and
+validation receipts](#comparing-offline-cpu-selectors) and their matching
+`--joint` executable. Keep validation, test, hardware transfer and all
+pilot measurements outside training. These tools leave dispatch unchanged.
+
+## Learning from measured CPU schedules
+
+This development experiment asks how much a model can save over a
+cheap lookup on **1,024 ordered value and gradient evaluations** of
+one binding. It has its own generated data and worker protocol. The
+ordinary compiler, statistical manifests, test cases and hardware
+transfer sets retain their previous behavior. Every report has
+`qualified=false`.
+
+### Prepare and check the candidates
+
+Use a fresh directory outside the source tree. The build uses the
+offline Cargo cache and keeps three release binaries. The ordinary
+build supplies reference results. The joint build enumerates candidates.
+An instrumented build checks allocations on a separate pass.
+
+```sh
+s=tools/native-benchmark/scripts
+dir=$(mktemp -d)
+export PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export ALKAT_SCHEDULE_WORKSPACE=67108864 ALKAT_SCHEDULE_CALLS=1024
+python3 "$s/schedule_empirical.py" build "$dir/build"
+python3 "$s/schedule_development.py" check "$dir/check" --build "$dir/build" \
+  --size 24 --holdout 4
+python3 "$s/schedule_development.py" verify "$dir/check"
+```
+
+`Portfolio::expanded` preserves the old candidates and direct choice.
+The experimental build also combines affine loop variants with
+prediction sharing, full retention or a stored prefix. The new
+`blocked32` loop uses 32-row tiles, eight independent dot products
+and four columns per reverse panel. Packing and private scratch share
+an incremental byte budget. Reference order within reductions and
+reverse accumulations stays fixed. The worker checks values, gradients,
+failure behavior, observed work and byte counts before using a timing.
+
+The [generator](scripts/schedule_development_data.py) varies design
+matrices, gathered parameters, transform chains, shared predictions,
+priors, output shapes and storage budgets. It reserves three equal
+panels before growing training. The verifier checks actual dependencies,
+binding identities, feature separation, candidate order and control
+coverage. `coverage.typed` counts ordered graphs with operators and
+tensor ranks. `coverage.wiring` counts the input edges alone.
+
+### Measure and train
+
+The timing worker admits the standalone AMD host `cn-h200`. It keeps
+each binding on one CPU and assigns workers to distinct L3 domains.
+Keep that machine free of competing work during collection and replay.
+The training environment used Python 3.11, NumPy 2.2.6 and CPU PyTorch
+2.11.0. Use the same binaries for the entire study.
+
+```sh
+joint="$dir/build/joint/schedule"
+python3 "$s/schedule_development.py" development "$dir/data" \
+  --build "$dir/build" --seed 20261224 --size 2048 --holdout 96 --workers 8
+python3 "$s/schedule_empirical.py" train "$dir/fit" --corpus "$dir/data" \
+  --joint "$joint" --seeds 5 --steps 480 --trees 64
+python3 "$s/schedule_empirical.py" verify "$dir/fit" --corpus "$dir/data" \
+  --report "$dir/fit-report.json"
+```
+
+The first quarter of training measures all legal alternatives. A table
+estimates relative log cost from those observations. It combines global
+recipe estimates with local ones grouped by row count, parameter width
+and variant. For the next quarter and final half, the guide selects up
+to four promising alternatives and reserves two places for exploration.
+Both arms include the reference and the direct recipe. The uniform arm
+draws independently at equal budget. Freeze both lists before executing
+their union. Only observations assigned to the guided arm update the
+guide. The two training arms share a uniform subsample of the first
+quarter. The comparison measures improvements in candidate selection
+at equal shortlist size. Initial exploration and collecting the union
+both consume additional measurements.
+
+Each timing has seven alternating rounds with a minimum block of one
+millisecond and ten parameter points per bank. Preserve calibration
+attempts. The main cost adds installation, the first call and 1,023
+times the median reference rate multiplied by the median within-round
+candidate/reference ratio. Compare `marginal`, which uses each
+candidate's own median. Both are projections from execution timings.
+
+Uniform learning curves use nested subsets. The full guided run changes
+only the schedules observed. Residual trees, a flat network, an ordered
+graph encoder, a graph-conditioned transformer and an analytical
+residual model share the legal pools. Neural training weights pairs by
+their separation beyond the observed noise and fits centered log prices.
+The monitor chooses checkpoints by mean regret plus one tenth of mean
+absolute log-ratio error. Five stale checks stop training after a minimum
+of 100 neural steps or 20 trees, subject to the supplied caps. Inspect
+`at_limit` and repeat in a fresh directory with `--steps 1024 --trees 256`
+to check cap sensitivity.
+
+The monitor also chooses the cheapest ensemble and compact model seed.
+A separate panel calibrates the switching margin. Only the validation
+panel contributes to the final comparison. The monitor chooses among
+the direct rule, the analytical estimate, a global recipe with fallback
+and a contextual lookup. The comparison gives these controls free
+selection. `cost_over_direct` below one favors the selector.
+`comparison.speed` above one favors it over the chosen cheap control.
+Intervals resample whole typed graphs in 2,000 paired draws.
+
+### Train compact models on H200s
+
+The optional [CUDA study](scripts/schedule_empirical_cuda.py) uses
+CuPy 13.6.0 with CUDA 12. It refits the selected CPU ensemble and
+requires identical training predictions. Each GPU trains independent
+40–16–1 ReLU models in batches. Each pair shares its initialization,
+minibatches and CPU execution labels. The distilled target mixes 75%
+ensemble and 25% measured log ratios. The other model learns entirely
+from measurements. The first seed of each device and arm checks all
+gradients and the first AdamW update against CPU PyTorch. Stopping is
+independent for each seed.
+
+```sh
+python3 "$s/schedule_empirical_cuda.py" train "$dir/paired" \
+  --corpus "$dir/data" --fit "$dir/fit" --joint "$joint" \
+  --devices 0 1 2 3 --pairs 64 --steps 800
+python3 "$s/schedule_empirical_cuda.py" verify "$dir/paired" \
+  --corpus "$dir/data" --fit "$dir/fit" --report "$dir/paired-report.json"
+python3 "$s/schedule_empirical_repeat.py" measure "$dir/repeat" \
+  --corpus "$dir/data" --fit "$dir/fit" --paired "$dir/paired" \
+  --joint "$joint" --repeats 3
+python3 "$s/schedule_empirical_repeat.py" verify "$dir/repeat" \
+  --corpus "$dir/data" --fit "$dir/fit" --paired "$dir/paired"
+```
+
+`paired` compares the two sets of uncalibrated seed predictions.
+The selected models also run through the native Rust ranker. It checks
+the artifact digest, binary and target, input bounds, finite weights
+and scores. It selects only among freshly admitted candidates.
+Invalid weights, unsupported inputs or insufficient separation return
+the direct choice. The report charges discovery, feature extraction
+and median resident scoring even for abstention. Weight loading, model
+training, downstream reporting and complete statistical fits are outside
+the projection. The repeat study shuffles the same validation bindings
+within their pinned CPU lanes and summarizes median costs per binding.
+It measures timing stability on those cases.
+
+Keep the original reader sources, build records and sealed directories
+together. All `verify` commands use the Python standard library. They
+replay the recorded assignments, costs and decisions without hardware
+access. Supplying an existing report checks it for equality. Keep
+reports outside their sealed inputs.
+
+### Five rounds of 10,000 programs
+
+The [larger experiment](scripts/schedule_scale.py) matches the nominal
+measurement count of the [2019 Halide study](https://halide-lang.org/papers/halide_autoscheduler_2019.pdf#page=7).
+Its unit is one immutable generated program instance and one legal CPU
+schedule. The same graph can occur with different shapes and constants.
+The report counts distinct typed graphs and ordered edge patterns
+separately. This workload covers affine reduction chains and shared
+predictions. Its speed ratios apply to this CPU workload alone.
+
+Use the three builds from **Prepare and check the candidates**. Run on
+the standalone AMD host with Linux affinity and an available H200.
+The example selects device 3. Use the same device list for both arms.
+The recorded environment used Python 3.11, NumPy 2.2.6, CPU PyTorch
+2.11 and CuPy 13.6.0 with CUDA 12. Allow several GiB for receipts and
+additional memory for the concurrent teacher processes.
+
+```sh
+python3 "$s/schedule_scale.py" measure "$dir/full" --build "$dir/build" \
+  --per-round 10000 --rounds 5 --workers 32 --holdout 192
+python3 "$s/schedule_scale.py" verify "$dir/full"
+python3 "$s/schedule_scale_teach.py" "$dir/full" "$dir/teach" \
+  --epochs 12 --seeds 5 --workers 25
+python3 "$s/schedule_scale_students.py" "$dir/full" "$dir/labels" \
+  --devices 3 --seeds 64 --epochs 64
+python3 "$s/schedule_scale_students.py" "$dir/full" "$dir/distilled" \
+  --teacher "$dir/teach" --devices 3 --seeds 64 --epochs 64
+python3 "$s/schedule_scale_policy.py" measure "$dir/full" "$dir/teach" \
+  "$dir/labels" "$dir/distilled" "$dir/policy" \
+  --joint "$dir/build/joint/schedule" --repeats 2
+python3 "$s/schedule_scale_policy.py" verify "$dir/full" "$dir/teach" \
+  "$dir/labels" "$dir/distilled" "$dir/policy"
+```
+
+For a small protocol check use `--per-round 96 --rounds 2 --holdout 8`
+and fewer workers, seeds and epochs. Use a fresh directory for a
+different budget. After an interrupted collection, rerun the identical
+measurement command. It rechecks completed batches against the design,
+builds, affinity and previous round's estimates. Keep all raw files,
+derived tables, build metadata, scripts and completion digests. The
+corpus verifier uses the Python standard library on Linux. Use
+`--workers 1` for serial replay. The policy verifier additionally
+needs NumPy. Neither replay requires a GPU or a new timing run.
+
+**What gets measured.** The opt-in `Portfolio::lattice` preserves
+the expanded portfolio and direct choice. It combines row tiles of
+16, 32, 64, 96 or 128 with one, two, four or eight independent dot
+products and reverse panels of two, four or eight coefficients.
+Each choice still respects storage, sharing and packing budgets.
+The [generator](scripts/schedule_scale_data.py) reserves all variants
+of the final validation wiring before training. Each schedule that
+receives a timing first passes the reference and allocation checks.
+
+Each round measures 32 schedules per instance. Two are the original
+and direct controls. Round one draws the rest uniformly. In later
+rounds the [guide](scripts/schedule_scale_guide.py) selects 18 using
+regularized log-cost ratios from earlier rounds and an exploration
+bonus. Twelve more are sampled uniformly from those remaining.
+One instance in 20 also gets a uniform shortlist with the same two
+controls. Overlapping choices share timings. Only choices on the
+main list update the guide and the training table.
+
+Training uses distinct physical cores and five alternating blocks of
+at least 0.2 ms per choice. Each held-out panel exhausts its legal
+portfolio using one worker per last-level cache and seven alternating
+blocks of at least 1 ms. The projection charges installation, first
+execution and 1,023 subsequent calls. It reports both ratios within
+blocks relative to the original schedule and separate median rates.
+
+**How to read the report.** Teacher families are boosted trees, a
+flat neural network, an ordered graph encoder, a set transformer
+and a graph model with a work and traffic prior. A checkpoint comes
+after a full shuffled pass. Training stops after four checks without
+improvement or at the epoch cap. The monitor chooses the teacher
+ensemble, cheap fallback, student seed and arm. A second panel chooses
+a switching margin. Only then does the Rust selector run on the
+validation panel. It uses a fresh legal choice index supplied by the
+offline fallback rule. The artifact and its digest alone are insufficient
+to reconstruct that rule.
+
+`report.json` includes the nested direct-label curve with matched
+seeds, the changes per 100,000 added pairs and uncalibrated comparisons
+of both student arms. These use the first validation pass. For the
+frozen policies, `paired` and `marginal` take the median across passes
+per binding and bootstrap whole typed graphs. The learned policy pays
+for discovery, extraction and resident scoring. Lookup construction,
+artifact loading, training and complete statistical fits are outside
+the projection. The minimum over all measured choices is an optimistic
+hindsight control. The experiment leaves ordinary dispatch unchanged.
+
+## Qualifying ordered Bernoulli-logit fits
+
+The [downstream fit](../downstream-conformance/src/logit_schedule.rs)
+builds one fixed-design model through `alkat` with an intercept, slope,
+two standard Normal priors and a named Boolean likelihood. It compares
+the ordinary and joint builds on the same thread. In both builds the
+authored and current fused row paths use zero numerical tolerance.
+The joint build adds [ordered schedules](../../docs/tensor-ir.md#registered-likelihoods-in-a-complete-cpu-fit)
+and a choice based on measured whole-model costs. All use the same
+compensated dots and row order. No measurements enter a trained model.
+
+Run the contract tests from the repository root with Python 3.11 or
+newer on PATH. The [independent calculation](../downstream-conformance/python/logit_schedule.py)
+uses two midpoint grids of different widths and resolutions and
+integrates the posterior over both coefficients. It checks the stored
+reference means to absolute tolerance 1e-12.
+
+```sh
+app=tools/downstream-conformance/Cargo.toml
+cargo test --locked --manifest-path "$app" --test logit_schedule
+RUSTFLAGS='--cfg alkat_l42_joint' cargo test --locked \
+  --manifest-path "$app" --test logit_schedule
+RUSTFLAGS='--cfg alkat_l42_joint' cargo test --locked \
+  --manifest-path crates/Cargo.toml -p alkat-distributions --test block_observations
+python3 -B tools/native-benchmark/scripts/test_schedule_logit.py
+```
+
+For timings, prefetch the downstream lockfile and use fresh output
+directories. The [runner](scripts/schedule_logit.py) builds offline
+with the native CPU flags in `schedule_study.py`. Use `measure` in an
+ELTE hpc2019 CPU allocation. On the stand-alone cn-h200 host, `pilot`
+uses up to three CPUs with separate last-level caches. Only allocated
+runs can set `qualified`. Run verification with the exact source tree
+used for measurement. Keep the suites separate.
+
+```sh
+study=tools/native-benchmark/scripts/schedule_logit.py
+out="$HOME/alkat-logit-$SLURM_JOB_ID"
+python3 -B "$study" measure "$out"
+python3 -B "$study" verify "$out"
+python3 -B "$study" measure "$out-paired" --paired
+python3 -B "$study" verify "$out-paired"
+python3 -B "$study" measure "$out-repeated" --repeated
+python3 -B "$study" verify "$out-repeated"
+python3 -B "$study" measure "$out-mixed" --mixed
+python3 -B "$study" verify "$out-mixed"
+```
+
+### Measurement and acceptance for the original and paired suites
+
+* Separate allocation builds check finite values and both scores
+  against direct formulas and compare their bits with authored execution.
+  They check an overflowing predictor, unchanged caller output, a full
+  retry and recovery. The receipt separates incremental numeric scratch,
+  live and peak heap during construction, temporary retry bytes and
+  hot allocation counts. Only uninstrumented builds supply timings.
+* Seven rotating rounds price each fixed implementation before either
+  confirmation pass. The original suite uses independent medians.
+  `--paired` changes the data, shapes and chain seeds. It prices steady
+  calls using the median of within-round ratios to the incumbent times
+  the incumbent's median cost. Both freeze the choice at 16,384 expected
+  evaluations and 16 reports, with a zero expected retry fraction.
+  Separate probes time 128 steady calls and 16 deliberate failures.
+  The 16-call forecast describes the installed kernel below its normal
+  reuse threshold. Forecasts use fixed-route setup. Measured ranked fits
+  include actual selection. The cold ratio additionally charges all
+  joint calibration work once, excluding process launch and compilation.
+* Each pass has seven complete fits per route and shape. The repeat
+  reverses order and uses another seed bank. Each fit runs four sequential
+  NUTS chains with 512 warmup and 1,024 retained draws each. Timings
+  start before model construction and end after diagnostics and 16 named
+  pointwise reports. Validation, hashing and file I/O are outside the
+  interval. Every route must match the draw and report digests, actual
+  evaluation counts and diagnostics of the authored control. The verifier
+  rechecks the statistical decision independently of the Rust flag.
+* Require zero retained divergences and depth terminations, rank-normalized
+  split and folded R-hat below 1.01, bulk and tail ESS of at least 400,
+  and each mean within five MCSEs of the independent reference. The MCSE
+  limits are 0.01 for each coefficient and 0.0025 for the success probability
+  at covariate 1. Warmup divergences are counted separately.
+* For each pass, divide the sum of median complete-fit times of a control
+  by the corresponding sum for the candidate. Require at least 1.05×
+  against both incumbent builds, a lower 95% resampling endpoint above 1
+  and no shape slower by more than 5%. Resample whole shapes together.
+  With three shapes the interval is descriptive. The fixed narrow rule
+  is a separate control for the value of ranking. This study can qualify
+  a comparison. Changing default execution requires broader evidence.
+
+### Stand-alone CPU pilot on 21 December 2026
+
+These are milliseconds per complete fit on one pinned AMD EPYC 9555
+hardware thread. Each row gives the median of seven fits for each
+arm. Stock uses the ordinary build's fused law. The other columns use
+the joint build. Fused is its existing row kernel, affine uses reference
+matrix tiles, and narrow uses the specialized two-column loops.
+Calibration is the one-time cost of profiling the joint alternatives
+for that shape, shared by both passes.
+
+| Rows | Pass | Selected | Stock | Authored | Fused | Affine | Narrow | Ranked | Calibration |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 128 | original | authored | 103.079 | 114.802 | 82.343 | 110.351 | 81.618 | 119.556 | 26.698 |
+| 257 | original | narrow | 164.037 | 190.331 | 168.631 | 179.899 | 135.743 | 133.056 | 37.866 |
+| 512 | original | narrow | 293.890 | 329.196 | 294.097 | 307.990 | 240.972 | 241.513 | 68.153 |
+| 128 | repeat | authored | 80.561 | 93.937 | 80.603 | 85.392 | 68.229 | 94.126 | 26.698 |
+| 257 | repeat | narrow | 139.837 | 161.832 | 140.674 | 147.928 | 117.029 | 117.872 | 37.866 |
+| 512 | repeat | narrow | 292.254 | 326.855 | 292.576 | 306.484 | 240.393 | 240.086 | 68.153 |
+| 129 | paired original | narrow | 80.417 | 93.677 | 80.518 | 85.689 | 67.898 | 67.776 | 20.849 |
+| 256 | paired original | narrow | 159.095 | 179.828 | 159.030 | 166.427 | 131.343 | 131.313 | 36.187 |
+| 511 | paired original | narrow | 298.371 | 333.891 | 298.258 | 313.196 | 244.087 | 244.122 | 66.680 |
+| 129 | paired repeat | narrow | 93.254 | 115.714 | 103.865 | 107.836 | 85.593 | 82.490 | 20.849 |
+| 256 | paired repeat | narrow | 149.516 | 168.969 | 149.288 | 156.370 | 123.093 | 123.266 | 36.187 |
+| 511 | paired repeat | narrow | 263.882 | 294.671 | 263.235 | 277.222 | 215.808 | 215.705 | 66.680 |
+
+The first run failed the speed check at 128 observations. During
+calibration, the incumbent's first four rounds took about 6.3 µs per
+evaluation and the remaining three about 4.1 µs. The authored median
+was cheaper even though narrow beat it in six paired rounds. This
+motivated the separate paired study. Different shapes and host conditions
+prevent attributing the difference between studies solely to the estimator.
+
+In the paired suite, ranking gave 1.213× and 1.225× the incumbent's
+speed. Direct narrow tiles gave 1.213× and 1.216×. Charging calibration
+to one fit reduced the ranked ratios to 0.949× and 0.947×. All 588
+fits passed the stated statistical checks. Each fit recorded 14–20
+divergences across four warmups and none after warmup. These are
+shared-host observations with synthetic data. The table preserves medians, and the
+runner regenerates raw trials and summaries on a new host.
+
+### Exact reuse of repeated Bernoulli rows
+
+The `--repeated` study adds `joint.repeated` to the six fixed controls
+and lets `joint.ranked` price it. The candidate uses the law's existing
+grouping by fixed predictor and offset. It computes each occupied
+predictor and outcome combination once per parameter point. It then
+replays the rounded contributions in original order, including repeated
+observations. The ordinary build and unpriced automatic choice are
+unchanged. This is a fixed transformation under a zero error budget.
+The neural selector does not participate.
+
+The new protocol, `ordered-logit-2`, uses six fresh synthetic samples.
+There are 2, 4, 8, 13, 24 and 56 distinct predictors at 160, 193,
+248, 319, 384 and 448 observations respectively. The two odd sizes
+have contiguous groups. The rest interleave them. The largest sample
+has exactly eight rows per predictor, the limit for preparing groups.
+Both Boolean outcomes are permitted within a group.
+
+* Keep the statistical checks above. Use eight rotations, paired
+  calibration, seed banks starting at 192010 and 192110 and reverse
+  order on the second pass. An extra instrumented fit per route,
+  sample and pass measures peak live Rust heap bytes including the
+  result receipt. Check its selected route, acceptance and draw and
+  report digests against the timed fit. Exclude its elapsed time.
+* Compare fixed reuse against **every** earlier fixed route. For
+  ranking, also require a win over fixed reuse and include a comparison
+  that charges all joint calibration once per sample. Keep the 1.05×
+  gain, lower interval endpoint above 1 and maximum 5% slowdown rules
+  for each pass. The measured report records `repeated_qualified` for
+  fixed reuse and `qualified` for ranking. Both require Slurm.
+* Check the ratio of summed medians and a paired estimate. For each
+  sample, divide the control median by the median within-round speed
+  ratio to obtain the paired candidate time. Sum over samples before
+  taking the ratio. This keeps the control's time weight in both
+  estimates. The 95% intervals resample all six samples together with
+  their matched arms 2,000 times using seed 190773.
+
+The 21 December 2026 pilot used three pinned CPU threads on separate
+last-level caches of the same stand-alone EPYC 9555 host. Each fit used
+one thread. Narrow was the fastest prior fixed rule on every sample
+in both passes. Times below sum the six median complete-fit times.
+
+| Pass | Stock fused | Narrow | Fixed reuse | Ranked | Reuse vs narrow | Paired ratio and 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| Original | 1041.87 ms | 858.59 ms | 207.50 ms | 207.04 ms | 4.138× | 4.136× [3.563, 4.699] |
+| Repeat | 1021.14 ms | 841.78 ms | 204.72 ms | 204.81 ms | 4.112× | 4.112× [3.555, 4.688] |
+
+Fixed reuse cleared the pilot checks. Ranking chose reuse on all six
+samples. Including 218.83 ms of calibration across the six samples
+gave 0.487× and 0.483× the speed of choosing reuse directly. Ranking
+failed its speed check. All 768 timed fits and 96 instrumented fits
+passed. Every comparison within a sample and seed bank matched draw
+and pointwise report digests. The 12 distinct fits had 16–21 divergences
+during warmup, zero afterwards, zero retained depth hits and maximum
+R-hat below 1.004. Fixed reuse used 506,098–536,914 peak live heap
+bytes. These observations cover repeated fixed predictors on one host.
+They provide no estimate for continuous designs or transfer to other CPUs.
+
+Recalculate the pilot with Python 3.11 or later from the repository root.
+
+```sh
+python3 -B tools/native-benchmark/scripts/logit_evidence.py
+```
+
+The [independent checker](scripts/logit_evidence.py) recomputes all
+posterior means on two grids and the timing comparisons. The [compact table](logit-replay.json)
+keeps every timed round, peak heap measurement, calibration total,
+selected route and one copy of the matching diagnostics and digests per
+sample and seed bank. It omits raw chains, executables and per-probe
+calibration traces. Use the full runner to check execution, paired draws,
+pricing and retry behavior on a new machine.
+
+### Selecting ordered rows without calibration
+
+The `--mixed` study tests [OrderedPortfolioV1](../../docs/tensor-ir.md#registered-likelihoods-in-a-complete-cpu-fit)
+on fresh Bernoulli-logit designs. The planner receives an executable
+and a request with zero error tolerance and 16,384 expected calls.
+It discovers whether the fixed predictors repeat enough for ordered
+reuse. This decision needs no timed probes. When grouping declines,
+the next choice on these designs is the narrow two-column loop.
+
+The protocol `ordered-logit-3` retains all six original fixed controls.
+It adds the unpriced portfolio, a direct call given the eligible route
+in advance, and selection using paired calibration. For the direct
+control the driver chooses reuse if the number of distinct predictors
+is at most one eighth of the observations. It chooses narrow otherwise.
+This gives a caller who knows the design a comparison free of discovery
+overhead. The ranked alternative gets one price per feasible joint
+implementation, including reuse only on eligible designs. No duplicate
+narrow price or time for profiling the portfolio enters its charge.
+
+Each seed bank has nine rotating rounds of nine complete fits on
+each sample. The repeat reverses order. Seeds start at 193010 and
+193110. The independent calculation checks the two coefficients and
+the success probability on midpoint grids with 128 and 192 steps per
+axis and radii 2.75 and 3.25. Keep the statistical and timing checks of
+the repeated-row study. In addition, compare the unpriced rule with
+the direct control and record every slowdown over 5%. The portfolio
+can pass against all six common fixed controls and still fail the
+1.05× requirement against the informed caller. The full
+`portfolio_qualified` flag requires both comparisons on allocated
+hardware. Ranking must also beat the unpriced portfolio after charging
+calibration.
+
+Each worker now runs one queue of cases pinned to a single CPU. The
+mixed study records monotonic start and stop times and rejects overlap
+on the same CPU or across phases. The earlier repeated-row pilot used
+a shared work queue. Its first three cases finished in submission order
+in every phase, so the next case on each CPU waited for its predecessor.
+
+#### Mixed-design CPU pilot on 21 December 2026
+
+One EPYC 9555 hardware thread handled each fit. Three workers used
+separate last-level caches on cn-h200. The table gives median elapsed
+milliseconds including binding, planning, four chains, diagnostics and
+pointwise reports. Both planners chose the route shown in every round.
+
+| Rows | Distinct predictors | Route | Narrow | Portfolio | Narrow repeat | Portfolio repeat |
+|---:|---:|---|---:|---:|---:|---:|
+| 144 | 3 | Reuse | 72.59 | 18.64 | 76.49 | 19.15 |
+| 176 | 23 | Narrow | 88.09 | 88.45 | 89.83 | 89.92 |
+| 224 | 28 | Reuse | 111.87 | 38.23 | 119.74 | 40.68 |
+| 288 | 288 | Narrow | 139.25 | 138.98 | 139.02 | 138.96 |
+| 328 | 41 | Reuse | 156.42 | 51.19 | 157.05 | 51.33 |
+| 368 | 47 | Narrow | 177.53 | 177.43 | 180.27 | 180.23 |
+| 432 | 19 | Reuse | 207.31 | 38.11 | 208.30 | 38.27 |
+| 464 | 116 | Narrow | 209.75 | 209.74 | 218.18 | 217.83 |
+
+Across the eight samples the portfolio took 760.77 and 776.37 ms.
+The fastest single fixed route, narrow, took 1,162.80 and 1,188.88 ms.
+The paired speed ratios were 1.528× [1.108, 2.613] and 1.531×
+[1.113, 2.621]. These intervals resample whole samples. The mix of
+predictor cardinalities matters. Most of the savings came from four
+samples eligible for reuse.
+
+The informed caller took 760.80 and 776.38 ms. The unpriced portfolio
+matched that control to within 2.1% on every sample in both passes.
+Neither method of selecting a route met the speed threshold against
+that control. Calibrating once for each sample added 457.76 ms across
+the eight samples. With that charge, ranking reached 0.624× and
+0.629× the speed of the unpriced portfolio. This accounts for a
+slowdown above 5% on all eight samples. The largest was at 432 rows,
+where calibration alone took 81.11 ms and the fit took about 38 ms.
+Excluding calibration, no ranked fit median lost 5% to the portfolio.
+
+All 1,296 timed fits and 144 separate memory runs passed. Each sample
+and seed bank matched the authored draw and report digests. The 16
+distinct fits had 14–21 warmup divergences, zero retained divergences
+or depth hits and maximum R-hat below 1.004. Peak live Rust heap for
+the unpriced portfolio ranged from 504,514 to 537,306 bytes.
+
+```sh
+python3 -B tools/native-benchmark/scripts/logit_evidence.py --mixed
+```
+
+The [mixed measurement table](logit-mixed.json) includes the calibration
+probes used for ranking, selected routes, timing vectors, heap peaks
+and shared fit diagnostics. The checker recomputes the charged times,
+decisions, posterior means and speed comparisons. The full runner
+additionally checks the source, binaries, queues, individual outputs
+and failure controls. These synthetic pilot fits do not qualify transfer
+or change the ordinary sampling policy.
+
+### Partial reuse above the grouping limit
+
+The `--partial` study (`ordered-logit-4`) tests
+[OrderedPortfolioV2](../../docs/tensor-ir.md#registered-likelihoods-in-a-complete-cpu-fit)
+on fresh designs. A cache entry holds the terms for both observed
+outcomes of one exact predictor. With at most `floor(n / 8)` entries,
+the unpriced portfolio tries full replay first, then partial replay
+if it saves at least `ceil(n / 8)` Bernoulli evaluations per call.
+The row counts and expected routes below are checks on the resulting
+plan. The portfolio discovers repetition from the binding.
+
+| Rows | Distinct predictors | Design | Saved evaluations available | V1 | V2 | Direct |
+|---:|---:|---|---:|---|---|---|
+| 152 | 19 | At the limit | 129 | Full | Full | Full |
+| 200 | 26 | One above the limit | 162 | Narrow | Partial | Partial |
+| 272 | 68 | Runs of four | 69 | Narrow | Partial | Partial |
+| 336 | 120 | Eight frequent predictors and 112 singletons | 208 | Narrow | Partial | Partial |
+| 392 | 344 | Sparse repeats | 27 | Narrow | Narrow | Partial |
+| 480 | 480 | All distinct | 0 | Narrow | Narrow | Narrow |
+
+The direct control knows eligibility in advance and uses partial
+replay for any positive savings above the limit. The priced rule pays
+for one calibration per available implementation. Neither portfolio
+enters that calibration. Both portfolios, direct dispatch, the six
+original controls and the ranked rule rotate through ten rounds per
+seed bank. Seeds start at 194010 and 194110. The repeat reverses the
+order. Use the same two independent integration grids, statistical
+checks, separate heap runs, queue checks and timing gates as the mixed
+study. V2 must beat all six common controls, V1 and direct dispatch
+in both passes to qualify on allocated hardware. Ranking must beat
+all nine controls with calibration included.
+
+Run on the admitted hosts using a fresh output directory for each run.
+
+```sh
+python3 -B tools/native-benchmark/scripts/schedule_logit.py pilot /tmp/logit-partial-pilot --partial
+python3 -B tools/native-benchmark/scripts/schedule_logit.py measure /tmp/logit-partial-measure --partial
+python3 -B tools/native-benchmark/scripts/schedule_logit.py verify /tmp/logit-partial-measure
+```

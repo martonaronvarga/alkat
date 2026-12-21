@@ -38,6 +38,29 @@ pub(super) fn alias_owners(p: &Plan) -> Vec<usize> {
     owners
 }
 
+/// Whole-root sharing requires two specific readers of the exact same
+/// SSA version. Reject extra live readers of its storage, including views.
+#[cfg(any(test, alkat_l42_joint))]
+pub(super) fn exclusive_pair(p: &Plan, value: usize, mut consumers: [usize; 2]) -> bool {
+    let owners = alias_owners(p);
+    let owner = owners[value];
+    consumers.sort_unstable();
+    let mut next = 0;
+    for call in p.facts.lowered.calls() {
+        let node = call.origin().node;
+        if call.alias().is_some() && node == value {
+            continue;
+        }
+        for input in call.operands().filter(|&i| owners[i] == owner) {
+            if input != value || consumers.get(next) != Some(&node) {
+                return false;
+            }
+            next += 1;
+        }
+    }
+    next == 2 && owners[p.output.node] != owner
+}
+
 // One real allocation per alias class. The final forward position stands for
 // every later read: only the forward phase writes the primal arena.
 pub(super) fn reuse_primals(p: &mut Plan) -> Result<(), E> {

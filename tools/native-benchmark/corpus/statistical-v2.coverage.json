@@ -1,0 +1,166 @@
+{
+  "exclusions": {
+    "opaque": [
+      {
+        "family": "conditional",
+        "parameters": 1,
+        "round": 0,
+        "rows": 27,
+        "seed": 170611576935951705,
+        "variant": 0
+      }
+    ],
+    "rejected": [
+      {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "complete",
+        "rows": 513,
+        "seed": 1148195365727772368
+      }
+    ],
+    "unpriceable": [
+      {
+        "active": [
+          true,
+          false
+        ],
+        "family": "random_intercept",
+        "groups": 7,
+        "rows": 191,
+        "seed": 1084968573034230724
+      },
+      {
+        "active": [
+          false,
+          true
+        ],
+        "family": "random_intercept",
+        "groups": 7,
+        "rows": 191,
+        "seed": 1084968573034230724
+      },
+      {
+        "active": [
+          true,
+          true
+        ],
+        "family": "random_intercept",
+        "groups": 7,
+        "rows": 191,
+        "seed": 1084968573034230724
+      }
+    ]
+  },
+  "kinds": {
+    "adversarial": {
+      "cases": 5,
+      "pairs": 25
+    },
+    "boundary": {
+      "cases": 15,
+      "pairs": 121
+    },
+    "generated": {
+      "cases": 35,
+      "pairs": 254
+    },
+    "grouped": {
+      "cases": 15,
+      "pairs": 54
+    },
+    "paired": {
+      "cases": 36,
+      "pairs": 180
+    },
+    "panel": {
+      "cases": 18,
+      "pairs": 90
+    },
+    "registered": {
+      "cases": 20,
+      "pairs": 56
+    },
+    "workflow": {
+      "cases": 16,
+      "pairs": 40
+    }
+  },
+  "labels": 0,
+  "manifest": "4000a287ed2438d76f7226fb129d29d76054915df05d843df937181c8e6feb1d",
+  "pairs": 820,
+  "qualified": false,
+  "schema": 2,
+  "splits": {
+    "test": {
+      "cases": 20,
+      "families": {
+        "logit": 12,
+        "maps2": 8
+      },
+      "pairs": 88
+    },
+    "train": {
+      "cases": 96,
+      "families": {
+        "design": 33,
+        "design_observed2": 18,
+        "gather": 9,
+        "gather_observed2": 18,
+        "gaussian": 18
+      },
+      "pairs": 530
+    },
+    "validation": {
+      "cases": 44,
+      "families": {
+        "design2": 14,
+        "design_panel2": 9,
+        "gather2": 6,
+        "gather_panel2": 9,
+        "gaussian_coupled": 6
+      },
+      "pairs": 202
+    }
+  },
+  "tensor_admissions": 2486,
+  "timed": false,
+  "transfer": {
+    "test": {
+      "bindings": 20,
+      "familiar_pools": 0,
+      "pairs": 88,
+      "unseen_node_operators": {
+        "negative": 8
+      },
+      "unseen_operations": {
+        "logit": 48,
+        "map": 40,
+        "route_affine": 12,
+        "route_narrow": 12,
+        "traversal": 32
+      },
+      "unseen_pairs": 88,
+      "unseen_wiring": 20
+    },
+    "validation": {
+      "bindings": 44,
+      "familiar_pools": 44,
+      "pairs": 202,
+      "unseen_node_operators": {},
+      "unseen_operations": {},
+      "unseen_pairs": 0,
+      "unseen_wiring": 24
+    }
+  },
+  "unique": {
+    "binding": 160,
+    "feature": 820,
+    "graph": 160,
+    "typed_topology": 24
+  },
+  "within_partition_repeats": {
+    "typed_topology": 136
+  }
+}

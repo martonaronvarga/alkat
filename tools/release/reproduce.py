@@ -45,7 +45,7 @@ def inspect_results(directory):
         path = directory / f"{case}.json"
         report = read_json(path)
         analysis.require(report["case"] == case, f"wrong case in {path.name}")
-        result = hierarchy.validate(report)
+        result = hierarchy.validate(report, release=True)
         # Keep the application qualification separate from the sampler's status.
         if case == "complete":
             analysis.require(result["session_status"] == "success", "native diagnostic warning")

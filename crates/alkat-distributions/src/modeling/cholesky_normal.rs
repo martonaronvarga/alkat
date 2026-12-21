@@ -5,9 +5,9 @@ use crate::{
     scalar::{LN_TAU, normal_scale_log, positive},
 };
 use alkat_core::model::assembly::{
-    Executable, LikelihoodMatch, LikelihoodPattern as P, LikelihoodPatternRule,
+    Executable, LikelihoodMatch, LikelihoodPattern as P, LikelihoodPatternRule, LikelihoodRoute,
     LikelihoodSamplingRequest, LikelihoodScalar, NativeModel, PatternCandidate,
-    PatternOperation as O,
+    PatternOperation as O, SamplingRejection as Reject, SamplingRule, SamplingStrategy,
 };
 use alkat_core::{
     distribution::{EventShape, ReferenceMeasure, Support},
@@ -371,25 +371,45 @@ fn prepare_automatic_pair(
     request: LikelihoodSamplingRequest<'_>,
 ) -> Option<alkat_core::model::TransformedTarget<NativeModel>> {
     let matched = cut.descriptor::<CholeskyNormalMatch>()?;
-    if request.expected_evaluations < 1024
-        || !(128..=2048).contains(&matched.first.len())
-        || request.constrained_dimension != 5
-        || request.retained_nodes > 64
-        || request.retained_factors > 7
-        || request
-            .budget
-            .iter()
-            .flatten()
-            .any(|&tolerance| tolerance < 1e-8)
-        || executable
-            .selected_factors()
-            .filter(|factor| factor.role() == alkat_core::model::assembly::FactorRole::Likelihood)
-            .count()
-            != 2
-    {
-        return None;
-    }
-    CholeskyNormalMatch::sampling_target(executable, *cut.roots.first()?, request.budget)
+    let first = *cut.roots.first()?;
+    let rule = SamplingRule {
+        kernel: "normal.bivariate-cholesky",
+        strategy: SamplingStrategy::Joint,
+        route: LikelihoodRoute::Pattern,
+        rows: matched.first.len(),
+        // Bivariate lower matrix, two inverse diagonals, two solves and
+        // five compensated score sums in CholeskyNormalBatchWorkspace.
+        scratch_bytes: 10 * size_of::<f64>() + 5 * size_of::<CompensatedSum>(),
+    };
+    request.try_rule(
+        rule,
+        || {
+            if !(128..=2048).contains(&matched.first.len())
+                || request.constrained_dimension != 5
+                || request.retained_nodes > 64
+                || request.retained_factors > 7
+                || request.likelihood_factors != 2
+            {
+                return Err(Reject::Shape);
+            }
+            if request
+                .budget
+                .iter()
+                .flatten()
+                .any(|&tolerance| tolerance < 1e-8)
+            {
+                return Err(Reject::Budget);
+            }
+            if request.expected_evaluations < 1024 {
+                return Err(Reject::Reuse { minimum: 1024 });
+            }
+            Ok(())
+        },
+        || {
+            CholeskyNormalMatch::sampling_target(executable, first, request.budget)
+                .ok_or(Reject::Boundary)
+        },
+    )
 }
 
 fn prepare_conditional(found: &LikelihoodMatch<'_>) -> Option<Arc<dyn Any + Send + Sync>> {

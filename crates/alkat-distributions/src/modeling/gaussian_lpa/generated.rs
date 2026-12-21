@@ -360,7 +360,7 @@ fn read_array<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modeling::gaussian_lpa::{LpaCovariance, LpaEmMap};
+    use crate::modeling::gaussian_lpa::{LpaConstrainedPoint, LpaCovariance, LpaEmMap};
 
     #[test]
     fn binary_decoder_rejects_mismatched_truncated_and_trailing_values() {
@@ -434,17 +434,14 @@ mod tests {
         let mut server = LpaGeneratedServer::start(path, LpaCovariance::EqualDiagonal).unwrap();
         assert!(LpaGeneratedServer::start(path, LpaCovariance::EqualFull).is_err());
         let start = [0., 0.1, 0.2, 0.3, 1., 1., 1., 1.];
+        let bank = [LpaConstrainedPoint::new(spec, start.to_vec()).unwrap()];
         for sample in [
             draws[0].generated_sample(),
             draws[0].generated_sample(),
             scaled.generated_sample(),
             scaled.generated_sample(),
         ] {
-            let fit = server
-                .fit(&sample, spec, &[&start], 1)
-                .unwrap()
-                .pop()
-                .unwrap();
+            let fit = server.fit_points(&sample, &bank, 1).unwrap().pop().unwrap();
             assert_eq!(fit.stop, LpaGeneratedStop::IterationLimit);
             let mut reference = sample
                 .data
@@ -586,15 +583,14 @@ mod tests {
             first.extend(std::iter::repeat_n(1., spec.covariance_count() * D));
             let mut second = first.clone();
             second[2] += 0.4;
-            let starts = [first.as_slice(), second.as_slice()];
+            let starts =
+                [first, second].map(|values| LpaConstrainedPoint::new(spec, values).unwrap());
             let batch = sample
-                .fit(Path::new(&executable), spec, &starts, 1)
+                .fit_points(Path::new(&executable), &starts, 1)
                 .unwrap();
             assert_eq!(batch.len(), 2);
             for (fit, start) in batch.iter().zip(starts) {
-                let mut reference = data
-                    .em_with_map(spec, start, LpaEmMap::ObservedDiagonal)
-                    .unwrap();
+                let mut reference = start.em(&data, LpaEmMap::ObservedDiagonal).unwrap();
                 assert!(reference.step().unwrap());
                 assert_eq!(fit.iterations, 1);
                 assert_eq!(fit.stop, LpaGeneratedStop::IterationLimit);

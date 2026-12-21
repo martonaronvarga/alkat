@@ -3,7 +3,7 @@
 use alkat_core::model::{
     ConstrainedModel,
     assembly::{ModelBuilder, NativeModel},
-    tensor::{BinaryOp as B, BoundProgram, MatrixRequest, Shape, UnaryOp},
+    tensor::{BinaryOp as B, BoundProgram, MapSchedule, MatrixRequest, Shape, UnaryOp},
 };
 use criterion::{Criterion, Throughput, black_box, criterion_group, criterion_main};
 use std::time::Duration;
@@ -91,6 +91,190 @@ fn matrix_kernels(c: &mut Criterion) {
         group.finish();
     }
 }
+// Match the complete region and observations. Separate compiler search,
+// binding, context creation and steady work. Logical graph size stays fixed.
+fn immutable_views(c: &mut Criterion) {
+    for n in [256, 4096] {
+        let data = (0..n).map(|i| (i % 31) as f64 / 32.).collect::<Vec<_>>();
+        let fixture = || {
+            let mut r = ModelBuilder::new().region();
+            let x = r.input("x", Shape::scalar()).unwrap();
+            let data = r.data("d", Shape::new(vec![n]).unwrap()).unwrap();
+            let indices = (0..n).map(|i| i * 3 % n).collect();
+            let p = r
+                .gather(data, Shape::new(vec![2, n / 2]).unwrap(), indices)
+                .unwrap();
+            let flat = r.reshape(p, Shape::new(vec![n]).unwrap()).unwrap();
+            let span = Shape::new(vec![n * 3 / 4]).unwrap();
+            let left = r
+                .gather(flat, span.clone(), (0..n * 3 / 4).collect())
+                .unwrap();
+            let right = r.gather(flat, span, (n / 4..n).collect()).unwrap();
+            let product = r.binary(B::Multiply, left, x).unwrap();
+            let shifted = r.binary(B::Add, product, right).unwrap();
+            let result = r.sum(shifted).unwrap();
+            (r, result)
+        };
+        let mut group = c.benchmark_group(format!("tensor_immutable_views/{n}"));
+        let mut reference = None;
+        for (name, planned) in [("ordinary", false), ("planned", true)] {
+            let compile = |(region, output): (alkat_core::model::tensor::RegionBuilder, _)| {
+                if planned {
+                    region.compile_with_immutable_views(output)
+                } else {
+                    region.compile(output)
+                }
+                .unwrap()
+            };
+            let mut program = None;
+            let storage = allocation_counter::measure(|| program = Some(compile(fixture())));
+            let program = program.unwrap();
+            let bind = || program.bind(&[("d", &data)]).unwrap();
+            let mut bound = None;
+            let payload = allocation_counter::measure(|| bound = Some(bind()));
+            let bound = bound.unwrap();
+            let mut work = bound.workspace();
+            let mut value = [0.];
+            let mut gradient = [0.];
+            let mut call = || {
+                bound
+                    .value_and_vjp(
+                        black_box(&[0.25]),
+                        &[1.],
+                        &mut value,
+                        &mut gradient,
+                        &mut work,
+                    )
+                    .unwrap();
+                (value[0].to_bits(), gradient[0].to_bits())
+            };
+            let actual = call();
+            if let Some(expected) = reference {
+                assert_eq!(actual, expected);
+            }
+            reference = Some(actual);
+            assert_eq!(
+                allocation_counter::measure(|| {
+                    black_box(call());
+                })
+                .count_total,
+                0
+            );
+            eprintln!(
+                "ALKAT_IMMUTABLE_VIEWS_V1\t{n}\t{name}\t{}\t{}\t{}\t{}",
+                storage.bytes_current,
+                storage.bytes_max,
+                payload.bytes_current,
+                bound.workspace_bytes()
+            );
+            group.bench_function(format!("{name}/compile"), |b| {
+                b.iter_batched(fixture, compile, criterion::BatchSize::PerIteration)
+            });
+            group.bench_function(format!("{name}/bind"), |b| {
+                b.iter_batched(|| (), |()| bind(), criterion::BatchSize::PerIteration)
+            });
+            group.bench_function(format!("{name}/workspace"), |b| {
+                b.iter_batched(
+                    || (),
+                    |()| bound.workspace(),
+                    criterion::BatchSize::PerIteration,
+                )
+            });
+            group.bench_function(format!("{name}/steady"), |b| b.iter(&mut call));
+        }
+        group.finish();
+    }
+}
+
+// Same graph and full VJP for every policy. A nontrivial contiguous
+// suffix lets interchange retain vector runs while crossing tile tails.
+fn map_schedules(c: &mut Criterion) {
+    for rows in [7, 65] {
+        let n = rows * 5 * 13;
+        let x: Vec<_> = (0..n).map(|i| (i % 29) as f64 / 16. - 1.).collect();
+        let shape = Shape::new([rows, 5, 13]).unwrap();
+        let mut group = c.benchmark_group(format!("tensor_map_schedules/{n}"));
+        let mut expected = None;
+        for (name, request) in [
+            ("automatic", None),
+            ("fused", Some(MapSchedule::fused(128))),
+            ("distributed", Some(MapSchedule::distributed(128))),
+            (
+                "interchanged",
+                Some(MapSchedule::fused(128).interchange(0, 1)),
+            ),
+        ] {
+            let compile = || {
+                let mut b = ModelBuilder::new().region();
+                let x = b.input("x", shape.clone()).unwrap();
+                let a = b.unary(UnaryOp::Tanh, x).unwrap();
+                let square = b.binary(B::Multiply, a, a).unwrap();
+                let y = b.binary(B::Add, square, x).unwrap();
+                let z = b.unary(UnaryOp::Neg, y).unwrap();
+                let sum = b.sum(z).unwrap();
+                if let Some(policy) = request {
+                    b.schedule_maps(a, z, policy).unwrap();
+                }
+                b.compile(sum).unwrap().bind(&[]).unwrap()
+            };
+            let mut program = None;
+            let plan = allocation_counter::measure(|| program = Some(compile()));
+            let p = program.unwrap();
+            let mut workspace = None;
+            let scratch = allocation_counter::measure(|| workspace = Some(p.workspace()));
+            let mut workspace = workspace.unwrap();
+            let mut value = [0.];
+            let mut grad = vec![0.; n];
+            let admission = allocation_counter::measure(|| {
+                p.value_and_vjp(&x, &[1.], &mut value, &mut grad, &mut workspace)
+                    .unwrap();
+            });
+            assert_eq!(admission.count_total, 0);
+            let bits = (
+                value[0].to_bits(),
+                grad.iter().map(|g| g.to_bits()).collect::<Vec<_>>(),
+            );
+            if let Some(ref expected) = expected {
+                assert_eq!(&bits, expected);
+            }
+            expected = Some(bits);
+            let mut call = |work: &mut _| {
+                p.value_and_vjp(black_box(&x), &[1.], &mut value, &mut grad, work)
+                    .unwrap();
+                black_box((&value, &grad));
+            };
+            eprintln!(
+                "ALKAT_MAP_SCHEDULE_V1\t{n}\t{name}\t{}\t{}\t{}\t{}",
+                plan.bytes_current,
+                plan.bytes_max,
+                scratch.bytes_current,
+                p.workspace_bytes()
+            );
+            group.bench_function(format!("{name}/compile_bind"), |b| {
+                b.iter_batched(|| (), |()| compile(), criterion::BatchSize::PerIteration)
+            });
+            group.bench_function(format!("{name}/workspace"), |b| {
+                b.iter_batched(
+                    || (),
+                    |()| p.workspace(),
+                    criterion::BatchSize::PerIteration,
+                )
+            });
+            group.bench_function(format!("{name}/first"), |b| {
+                b.iter_batched_ref(
+                    || p.workspace(),
+                    &mut call,
+                    criterion::BatchSize::PerIteration,
+                )
+            });
+            group.bench_function(format!("{name}/steady"), |b| {
+                b.iter(|| call(&mut workspace))
+            });
+        }
+        group.finish();
+    }
+}
+
 fn benchmark(c: &mut Criterion) {
     for n in [1_000, 10_000] {
         let scalar = assembled(n, false);
@@ -244,7 +428,8 @@ fn joint_tiles(c: &mut Criterion) {
                 )
                 .unwrap();
             group.throughput(Throughput::Elements(q.len() as u64));
-            for (name, mut work) in bound.qualification_workspaces() {
+            for (name, create) in bound.qualification_placements() {
+                let mut work = create();
                 bound
                     .value_and_vjp(&q, &[1.], &mut output, &mut scores, &mut work)
                     .unwrap();
@@ -264,6 +449,22 @@ fn joint_tiles(c: &mut Criterion) {
                     cost.map_passes,
                     cost.replay_advances,
                 );
+                eprintln!(
+                    "ALKAT_TENSOR_PLAN_WORK_V1\t{case}\t{name}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    cost.workspace_bytes,
+                    cost.kernel_bytes,
+                    cost.operations,
+                    cost.dispatches,
+                    cost.packing_bytes,
+                    cost.provider_calls,
+                );
+                group.bench_function(format!("{case}/setup/{name}"), |b| {
+                    b.iter_batched(
+                        || (),
+                        |()| black_box(create()),
+                        criterion::BatchSize::PerIteration,
+                    )
+                });
                 group.bench_function(format!("{case}/{name}"), |b| {
                     b.iter(|| {
                         bound
@@ -458,7 +659,7 @@ fn broadcast_maps(c: &mut Criterion) {
         }
     }
 }
-criterion_group! {name=benches; config=benchmark_support::criterion().sample_size(30).warm_up_time(Duration::from_millis(500)).measurement_time(Duration::from_secs(2)); targets=benchmark,matrix_kernels,broadcast_maps,joint_tiles,affine_rows}
+criterion_group! {name=benches; config=benchmark_support::criterion().sample_size(30).warm_up_time(Duration::from_millis(500)).measurement_time(Duration::from_secs(2)); targets=benchmark,matrix_kernels,broadcast_maps,joint_tiles,affine_rows,immutable_views,map_schedules}
 #[path = "../../benches/support.rs"]
 mod benchmark_support;
 criterion_main!(benches);

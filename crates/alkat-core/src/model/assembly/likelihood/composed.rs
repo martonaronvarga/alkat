@@ -23,14 +23,19 @@ impl Executable {
         roots: [usize; 2],
         request: LikelihoodSamplingRequest<'_>,
     ) -> Option<PairExecution> {
-        if !self.likelihood_sampling_charts() {
-            return None;
-        }
+        let scoped = |node| Value {
+            node,
+            owner: self.owner,
+        };
         let candidate = |node| {
-            self.likelihood(Value {
-                node,
-                owner: self.owner,
-            })
+            let factor = scoped(node);
+            self.sampling_candidate(
+                factor,
+                LikelihoodSamplingRequest {
+                    root: Some(factor),
+                    ..request
+                },
+            )
         };
         let candidates = [candidate(roots[0])?, candidate(roots[1])?];
         let [first, second] = candidates;
@@ -39,17 +44,28 @@ impl Executable {
             self.checked_likelihood_nodes(roots[1])?,
         ];
         let (removed, writes) = self.ordered_affine_pair(candidates, &masks)?;
-        let prepare = |candidate: &AffineCandidate| match candidate.sampling.as_ref()?(
-            &candidate.predictor,
-            candidate.law.as_ref(),
-            request,
-        )? {
-            PreparedLikelihoodSampling::Isolated {
-                kernel,
-                replay_safe,
-            } => Some((kernel, replay_safe)),
-            PreparedLikelihoodSampling::Ordered { .. } => None,
+        let pair_rows = first.predictor.rows.saturating_add(second.predictor.rows);
+        let prepare = |candidate: &AffineCandidate| {
+            let request = LikelihoodSamplingRequest {
+                root: Some(scoped(candidate.factor)),
+                pair_rows: Some(pair_rows),
+                ..request
+            };
+            let rule = candidate.sampling.as_ref()?;
+            match request.checked(|| rule(&candidate.predictor, candidate.law.as_ref(), request))? {
+                PreparedLikelihoodSampling::Isolated {
+                    kernel,
+                    replay_safe,
+                } => Some((kernel, replay_safe)),
+                PreparedLikelihoodSampling::Ordered { .. } => None,
+            }
         };
+        if request.quote_pair(|| {
+            let _ = prepare(first);
+            let _ = prepare(second);
+        }) {
+            return None;
+        }
         let (first_kernel, first_replay) = prepare(first)?;
         let (second_kernel, second_replay) = prepare(second)?;
         for (node, op) in self.nodes.iter().enumerate() {

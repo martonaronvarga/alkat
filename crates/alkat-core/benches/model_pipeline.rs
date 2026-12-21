@@ -905,6 +905,84 @@ fn grouped_logit_composition(c: &mut Criterion) {
         assert_eq!(x.to_bits(), y.to_bits());
         assert_eq!(reference.map(f64::to_bits), actual.map(f64::to_bits));
 
+        if (n, distinct) == (512, 8) {
+            use alkat_core::model::assembly::{SamplingRequest, SamplingStrategy};
+            let mut group = c.benchmark_group(format!("sampling_plan_costs/{n}/{distinct}"));
+            for (name, strategy) in [
+                ("authored", SamplingStrategy::Authored),
+                ("rows", SamplingStrategy::Rows),
+                ("summary", SamplingStrategy::Summary),
+            ] {
+                let request = SamplingRequest::new(1024, &budget).with_strategy(strategy);
+                let (target, plan) = model.clone().into_target_with_plan(request).unwrap();
+                // Check both complete branches before timing either. The stress
+                // point takes a full authored retry only for the grouped rule.
+                for q in [&bank[0][..], &stress[..]] {
+                    let x = authored.logp_grad(q, &mut reference).unwrap();
+                    let y = target.logp_grad(q, &mut actual).unwrap();
+                    assert!((x - y).abs() <= 1e-8);
+                    assert!(
+                        reference
+                            .iter()
+                            .zip(actual)
+                            .all(|(a, b)| (a - b).abs() <= 1e-8)
+                    );
+                }
+                let counts = match strategy {
+                    SamplingStrategy::Authored => (0, 0),
+                    SamplingStrategy::Rows => (2, 0),
+                    SamplingStrategy::Summary => (1, 1),
+                    _ => unreachable!(),
+                };
+                assert_eq!((plan.accepted(), plan.fallbacks()), counts);
+                for (setup, cold) in [("cold_setup", true), ("cached_setup", false)] {
+                    group.bench_function(format!("{name}/{setup}"), |b| {
+                        b.iter_batched(
+                            || {
+                                if cold {
+                                    binding.compile().unwrap()
+                                } else {
+                                    model.clone()
+                                }
+                            },
+                            |compiled| black_box(compiled.into_target_with_plan(request).unwrap()),
+                            BatchSize::PerIteration,
+                        )
+                    });
+                }
+                for (point, q) in [("ordinary", &bank[0][..]), ("stress", &stress[..])] {
+                    group.bench_function(format!("{name}/{point}"), |b| {
+                        b.iter(|| {
+                            black_box(
+                                target
+                                    .logp_grad(black_box(q), black_box(&mut actual))
+                                    .unwrap(),
+                            )
+                        })
+                    });
+                }
+            }
+            // All strategies report through the same authored factors.
+            let reporting = model
+                .clone()
+                .into_target()
+                .unwrap()
+                .into_model()
+                .batch_likelihood()
+                .unwrap();
+            let mut values = vec![0.; n];
+            group.bench_function("report", |b| {
+                b.iter(|| {
+                    black_box(
+                        reporting
+                            .evaluate(black_box(&bank[0]), black_box(&mut values))
+                            .unwrap(),
+                    )
+                })
+            });
+            group.finish();
+        }
+
         let mut group = c.benchmark_group(format!("grouped_logit_composition/{n}/{distinct}"));
         for (name, policy, target) in [
             ("ordered", &exact, ordered),

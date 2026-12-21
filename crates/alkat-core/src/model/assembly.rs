@@ -32,13 +32,18 @@ pub use batch::{BatchLikelihood, BatchUnit};
 pub use curvature::NativeCurvature;
 pub use factors::{FactorMetadata, FactorRole};
 pub use inputs::ScalarInput;
+pub(super) use likelihood::ReuseCounts;
 #[doc(hidden)]
 pub use likelihood::{
     AffineOffset, AffinePredictor, BoundedLikelihoodEvaluation, BoundedPatternEvaluation,
     GroupedElimination, LikelihoodInputs, LikelihoodMatch, LikelihoodPattern,
     LikelihoodPatternRule, LikelihoodSamplingPreparation, LikelihoodSamplingRequest,
     LikelihoodScalar, LikelihoodSourceRule, PatternCandidate, PatternOperation,
-    PreparedLikelihoodSampling, likelihood_within_budget,
+    PreparedLikelihoodSampling, SamplingRule, likelihood_within_budget,
+};
+pub use likelihood::{
+    AffinePlan, LikelihoodPlan, LikelihoodRoute, SamplingCosts, SamplingDecision,
+    SamplingRejection, SamplingRequest, SamplingStrategy,
 };
 pub(in crate::model) use likelihood::{ErasedLikelihoodSource, RowPattern};
 pub use pointwise::{PointwiseError, PointwiseLikelihood, PredictiveUnit};
@@ -208,6 +213,9 @@ pub enum AssemblyError {
     Name,
     #[error("model dimension or plate shape mismatch")]
     Shape,
+    /// An explicit native map schedule could not be proved legal.
+    #[error("cannot schedule tensor node {node} ({reason})")]
+    MapSchedule { node: usize, reason: &'static str },
     #[error("model plan is empty or exhausted its identity space")]
     Empty,
     #[error("model workspace is already in use")]

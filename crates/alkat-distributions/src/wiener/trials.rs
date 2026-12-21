@@ -103,6 +103,42 @@ fn repeated_events(trials: &[WienerTrial]) -> (Vec<Option<usize>>, usize) {
 }
 
 impl WienerTrials {
+    // Split validated data into unconditioned likelihood terms for graph
+    // assembly. Each term keeps the family's existing fused evaluator.
+    fn single(&self, event: WienerTrial) -> Self {
+        Self {
+            trials: vec![event],
+            repeated: Vec::new(),
+            slots: 0,
+            window: None,
+            options: self.options,
+        }
+    }
+
+    pub(crate) fn inclusion_term(&self) -> Option<Self> {
+        let (lower_rt, upper_rt) = self.window?;
+        if self.trials.is_empty() || (lower_rt == f64::NEG_INFINITY && upper_rt == f64::INFINITY) {
+            return None;
+        }
+        Some(self.single(WienerTrial::Interval {
+            lower_rt,
+            upper_rt,
+            boundary: None,
+        }))
+    }
+
+    pub(crate) fn repeated_slots(&self) -> usize {
+        self.slots
+    }
+
+    pub(crate) fn term_slots(&self) -> impl ExactSizeIterator<Item = Option<usize>> {
+        (0..self.trials.len()).map(|index| self.repeated.get(index).copied().flatten())
+    }
+
+    pub(crate) fn observed_term(&self, index: usize) -> Self {
+        self.single(self.trials[index].intersect(self.window))
+    }
+
     /// Construct a trial collection with default numerical options.
     ///
     /// # Errors
@@ -171,6 +207,27 @@ impl WienerTrials {
         }
         self.window = Some((lower_rt, upper_rt));
         Ok(self)
+    }
+}
+
+impl WienerTrial {
+    // Window admissibility is checked once by with_rt_window.
+    fn intersect(self, window: Option<(f64, f64)>) -> Self {
+        match (self, window) {
+            (
+                Self::Interval {
+                    lower_rt,
+                    upper_rt,
+                    boundary,
+                },
+                Some((lo, hi)),
+            ) => Self::Interval {
+                lower_rt: lower_rt.max(lo),
+                upper_rt: upper_rt.min(hi),
+                boundary,
+            },
+            _ => self,
+        }
     }
 }
 
@@ -243,11 +300,7 @@ macro_rules! mixed_model {
                     }
                     Some(_) => (0., [0.; $n]),
                 };
-                let (window_lo, window_hi) = self
-                    .data
-                    .window
-                    .unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-                let evaluate = |trial| match trial {
+                let evaluate = |trial: WienerTrial| match trial.intersect(self.data.window) {
                     WienerTrial::Exact(obs) => self
                         .family
                         .try_fused(&obs, &p, options)
@@ -273,7 +326,7 @@ macro_rules! mixed_model {
                         lower_rt,
                         upper_rt,
                         boundary,
-                    } => interval(lower_rt.max(window_lo), upper_rt.min(window_hi), boundary),
+                    } => interval(lower_rt, upper_rt, boundary),
                 };
                 let mut value = CompensatedSum::default();
                 let mut score = [CompensatedSum::default(); $n];

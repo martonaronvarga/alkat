@@ -1,11 +1,100 @@
 use alkat_core::model::{
     assembly::{AssemblyError as E, ModelBuilder},
-    tensor::{BinaryOp as B, Comparison, Shape, TensorOperation, UnaryOp as U},
+    tensor::{BinaryOp as B, Comparison, MapSchedule, Shape, TensorOperation, UnaryOp as U},
 };
 use alkat_core::target::LogDensityGradient;
 
 fn shape(d: &[usize]) -> Shape {
     Shape::new(d.to_vec()).unwrap()
+}
+
+#[test]
+fn bind_rows_checks_shapes_and_keeps_old_maps_and_workspaces_live() {
+    let mut r = ModelBuilder::new().region();
+    let design = r.data("X", shape(&[1, 2])).unwrap();
+    let observed = r.data("y", shape(&[1])).unwrap();
+    let beta = r.input("beta", shape(&[2, 1])).unwrap();
+    let intercept = r.input("alpha", Shape::scalar()).unwrap();
+    let product = r.matmul(design, beta).unwrap();
+    let prediction = r.reshape(product, shape(&[1])).unwrap();
+    let shifted = r.binary(B::Add, prediction, intercept).unwrap();
+    let residual = r.binary(B::Subtract, shifted, observed).unwrap();
+    let copies = r.gather(residual, shape(&[1, 2]), vec![0, 0]).unwrap();
+    let program = r.compile(copies).unwrap();
+    let names = ["X", "y"];
+    let old = program
+        .bind_rows(1, &names, &[("X", &[1., 2.]), ("y", &[3.])])
+        .unwrap();
+    let mut scratch = old.workspace();
+    let point = [2., 3., 1.];
+    for n in [0, 3, 4097] {
+        let x: Vec<_> = (0..n).flat_map(|i| [1., i as f64]).collect();
+        let y = vec![2.; n];
+        let fit = program
+            .bind_rows(n, &names, &[("y", &y), ("X", &x)])
+            .unwrap();
+        assert_eq!(fit.output_shape(), &shape(&[n, 2]));
+        let mut output = vec![0.; 2 * n];
+        let mut scores = [0.; 3];
+        let mut work = fit.workspace();
+        fit.value_and_vjp(
+            &point,
+            &vec![1.; 2 * n],
+            &mut output,
+            &mut scores,
+            &mut work,
+        )
+        .unwrap();
+        for (i, pair) in output.chunks_exact(2).enumerate() {
+            assert_eq!(pair, &[1. + 3. * i as f64; 2]);
+        }
+        let n = n as f64;
+        assert_eq!(scores, [2. * n, n * (n - 1.), 2. * n]);
+        assert!(fit.evaluate(&point, &mut output, &mut scratch).is_err());
+    }
+    let wrong = [("X", &[0., 1., 2., 3.][..]), ("y", &[1.][..])];
+    assert!(matches!(
+        program.bind_rows(2, &names, &wrong),
+        Err(E::Shape)
+    ));
+    assert!(matches!(
+        program.bind_rows(usize::MAX, &names, &wrong),
+        Err(E::Shape)
+    ));
+    for bad in [["X", "X"], ["X", "missing"]] {
+        assert!(matches!(program.bind_rows(1, &bad, &wrong), Err(E::Name)));
+    }
+    let mut output = [0.; 2];
+    old.evaluate(&point, &mut output, &mut scratch).unwrap();
+    assert_eq!(output, [6.; 2]);
+}
+
+#[test]
+fn bind_rows_reduces_all_rows_and_rejects_moving_the_row_axis() {
+    let mut r = ModelBuilder::new().region();
+    let y = r.data("y", shape(&[1, 2])).unwrap();
+    let a = r.input("a", Shape::scalar()).unwrap();
+    let scaled = r.binary(B::Multiply, y, a).unwrap();
+    let total = r.sum(scaled).unwrap();
+    let program = r.compile(total).unwrap();
+    let data = [1., 2., 3., 4.];
+    let fit = program.bind_rows(2, &["y"], &[("y", &data)]).unwrap();
+    let mut work = fit.workspace();
+    let mut y = [0.];
+    let mut g = [0.];
+    fit.value_and_vjp(&[3.], &[2.], &mut y, &mut g, &mut work)
+        .unwrap();
+    assert_eq!((y, g), ([30.], [20.]));
+
+    let mut r = ModelBuilder::new().region();
+    let y = r.data("y", shape(&[1])).unwrap();
+    let fixed = r.input("x", shape(&[1, 1])).unwrap();
+    let shifted = r.binary(B::Add, y, fixed).unwrap();
+    let program = r.compile(shifted).unwrap();
+    assert!(matches!(
+        program.bind_rows(1, &["y"], &[("y", &[2.])]),
+        Err(E::Shape)
+    ));
 }
 #[test]
 fn tensor_target_budget_rejects_before_allocation_and_counts_control_flow_frames() {
@@ -85,6 +174,148 @@ fn check_vjp(program: &alkat_core::model::tensor::BoundProgram, x: &[f64], seed:
         }
     });
     assert_eq!(allocations.count_total, 0);
+}
+
+#[test]
+fn immutable_view_planning_preserves_aliases_rebinding_and_ordered_derivatives() {
+    let build = |optimize| {
+        let mut b = ModelBuilder::new().region();
+        let data = b.data("d", shape(&[2, 3])).unwrap();
+        let x = b.input("x", shape(&[2])).unwrap();
+        let first = b
+            .gather(data, shape(&[2, 3]), vec![5, 0, 3, 2, 4, 1])
+            .unwrap();
+        let alias = b.reshape(first, shape(&[6])).unwrap();
+        let left = b.gather(alias, shape(&[4]), vec![0, 1, 2, 3]).unwrap();
+        let right = b.gather(first, shape(&[4]), vec![2, 3, 4, 5]).unwrap();
+        // The intermediate has both immutable and parameter-dependent consumers.
+        let z = b.gather(x, shape(&[4]), vec![0, 1, 0, 0]).unwrap();
+        let fixed = b.binary(B::Subtract, left, right).unwrap();
+        let product = b.binary(B::Multiply, z, fixed).unwrap();
+        let answer = b.binary(B::Add, product, right).unwrap();
+        if optimize {
+            b.compile_with_immutable_views(answer)
+        } else {
+            b.compile(answer)
+        }
+        .unwrap()
+    };
+    let (reference, planned) = (build(false), build(true));
+    assert_eq!(planned.workspace_bytes(), reference.workspace_bytes());
+    assert!(
+        planned
+            .nodes()
+            .map(|n| (n.operation, n.shape, n.active))
+            .eq(reference.nodes().map(|n| (n.operation, n.shape, n.active)))
+    );
+    let data = [-0., 2., 4., 1., -2., 3.];
+    let x = [0.25, -0.5];
+    let ordinary = reference.bind(&[("d", &data)]).unwrap();
+    let first = planned.bind(&[("d", &data)]).unwrap();
+    let original_source = first.rust_function().unwrap();
+    let mut work = first.workspace();
+    let replacement = [2., -3., 9., 7., 8., 4.];
+    let second = first.rebind("d", &replacement).unwrap();
+    assert_ne!(original_source, second.rust_function().unwrap());
+    assert!(matches!(
+        first.rebind("d", &[f64::NAN; 6]),
+        Err(E::Numerical)
+    ));
+    for (bound, reference) in [
+        (&first, &ordinary),
+        (&second, &ordinary.rebind("d", &replacement).unwrap()),
+        (&first, &ordinary),
+    ] {
+        let mut control = reference.workspace();
+        let (mut value, mut gradient) = ([17.; 4], [19.; 2]);
+        assert!(matches!(
+            bound.value_and_vjp(
+                &[f64::MAX; 2],
+                &[0.; 4],
+                &mut value,
+                &mut gradient,
+                &mut work
+            ),
+            Err(E::Numerical)
+        ));
+        assert_eq!((value, gradient), ([17.; 4], [19.; 2]));
+        for seed in [[1., 2., -3., 4.], [1e20, 1., -1e20, 1.], [0.; 4]] {
+            let (mut expected, mut scores) = ([0.; 4], [0.; 2]);
+            reference
+                .value_and_vjp(&x, &seed, &mut expected, &mut scores, &mut control)
+                .unwrap();
+            bound
+                .value_and_vjp(&x, &seed, &mut value, &mut gradient, &mut work)
+                .unwrap();
+            assert_eq!(value.map(f64::to_bits), expected.map(f64::to_bits));
+            assert_eq!(gradient.map(f64::to_bits), scores.map(f64::to_bits));
+        }
+        let jvp = |p: &alkat_core::model::tensor::BoundProgram| {
+            let (mut y, mut dy) = ([0.; 4], [0.; 4]);
+            p.jvp(&[true])
+                .unwrap()
+                .value_and_jvp(&x, &[Some(&[1., 2.])], &mut y, &mut dy)
+                .unwrap();
+            (y.map(f64::to_bits), dy.map(f64::to_bits))
+        };
+        assert_eq!(jvp(bound), jvp(reference));
+        let mut lane_values = [0.; 8];
+        bound
+            .batch(2)
+            .unwrap()
+            .evaluate(&x.repeat(2), &mut lane_values)
+            .unwrap();
+        assert_eq!(lane_values, value.repeat(2).as_slice());
+        check_vjp(bound, &x, &[1., 2., -3., 4.]);
+    }
+    assert_eq!(original_source, first.rust_function().unwrap());
+}
+
+#[test]
+fn composed_immutable_reads_match_direct_indexing_including_signed_zero_and_empty_shapes() {
+    let data: [f64; 4] = [-0., 0., f64::MIN_POSITIVE, -f64::MAX];
+    let mut b = ModelBuilder::new().region();
+    let leaf = b.constant(shape(&[4]), data.to_vec()).unwrap();
+    assert!(matches!(
+        b.gather(leaf, shape(&[1]), vec![4]),
+        Err(E::Shape)
+    ));
+    assert!(matches!(
+        b.gather(leaf, shape(&[2]), vec![0]),
+        Err(E::Shape)
+    ));
+    let permutation = [3, 0, 2, 1];
+    for indices in [
+        vec![1, 3],
+        vec![0, 2, 3, 1],
+        vec![1, 1, 1],
+        vec![0, 0, 3, 2, 3],
+        vec![],
+    ] {
+        let mut b = ModelBuilder::new().region();
+        let leaf = b.constant(shape(&[4]), data.to_vec()).unwrap();
+        let first = b.gather(leaf, shape(&[4]), permutation.to_vec()).unwrap();
+        let dims = if indices.is_empty() {
+            shape(&[0, usize::MAX])
+        } else {
+            shape(&[indices.len()])
+        };
+        let second = b.gather(first, dims, indices.clone()).unwrap();
+        let output = b.reshape(second, shape(&[indices.len()])).unwrap();
+        let p = b
+            .compile_with_immutable_views(output)
+            .unwrap()
+            .bind(&[])
+            .unwrap();
+        let mut actual = vec![0.; indices.len()];
+        p.evaluate(&[], &mut actual, &mut p.workspace()).unwrap();
+        assert!(
+            indices
+                .iter()
+                .zip(actual)
+                .all(|(&i, v)| v.to_bits() == data[permutation[i]].to_bits())
+        );
+    }
 }
 
 #[test]
@@ -1738,4 +1969,393 @@ fn matrix_requests_reject_before_node_publication_and_report_original_preference
     let mut out = [99.];
     p.evaluate(&[2.], &mut out, &mut p.workspace()).unwrap();
     assert_eq!(out, [8.]);
+}
+
+#[test]
+fn explicit_maps_match_ordered_values_scores_and_directions_at_every_tile_tail() {
+    let build = |request| {
+        let mut b = ModelBuilder::new().region();
+        let s = shape(&[2, 3, 5]);
+        let x = b.input("x", s.clone()).unwrap();
+        let a = b.unary(U::Tanh, x).unwrap();
+        let view = b.reshape(a, s.clone()).unwrap();
+        let bias = b.data("d", shape(&[1, 3, 1])).unwrap();
+        let shifted = b.binary(B::Add, view, bias).unwrap();
+        let y = b.input("y", s).unwrap();
+        let square = b.binary(B::Multiply, a, view).unwrap();
+        let z = b.binary(B::Multiply, shifted, y).unwrap();
+        let output = b.binary(B::Subtract, square, z).unwrap();
+        if let Some(request) = request {
+            b.schedule_maps(a, output, request).unwrap();
+        }
+        b.compile(output)
+            .unwrap()
+            .bind(&[("d", &[0.5, -1., 2.])])
+            .unwrap()
+    };
+    let x = std::array::from_fn::<_, 60, _>(|i| (i as f64 - 28.) / 16.);
+    let seed = std::array::from_fn::<_, 30, _>(|i| [1e18, -1., 0., -1e18, 0.125][i % 5]);
+    let run = |p: &alkat_core::model::tensor::BoundProgram| {
+        let budget = p.workspace_bytes();
+        assert!(p.workspace_with_limit(budget - 1).is_err());
+        let mut w = p.workspace_with_limit(budget).unwrap();
+        let (mut y, mut grad, mut dy) = ([0.; 30], [0.; 60], [0.; 30]);
+        p.value_and_vjp(&x, &seed, &mut y, &mut grad, &mut w)
+            .unwrap();
+        let bits = y.map(f64::to_bits);
+        let mut jvp = p.jvp(&[true, false]).unwrap();
+        jvp.value_and_jvp(&x, &[Some(&seed), None], &mut y, &mut dy)
+            .unwrap();
+        assert_eq!(bits, y.map(f64::to_bits));
+        (bits, grad.map(f64::to_bits), dy.map(f64::to_bits))
+    };
+    let ordinary = build(None);
+    let expected = run(&ordinary);
+    for width in [1, 4, 7, 30, 31, usize::MAX] {
+        for order in [MapSchedule::fused(width), MapSchedule::distributed(width)] {
+            for policy in [order, order.interchange(0, 1), order.interchange(2, 0)] {
+                let p = build(Some(policy));
+                assert_eq!(run(&p), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn specialized_map_requests_recheck_shapes_and_keep_shared_writes_and_gathers_ordered() {
+    let build = |request| {
+        let mut b = ModelBuilder::new().region();
+        let data = b.data("d", shape(&[1, 3])).unwrap();
+        let x = b.input("x", shape(&[2])).unwrap();
+        let repeated = b.gather(x, shape(&[1, 3]), vec![0, 0, 1]).unwrap();
+        let y = b.binary(B::Multiply, data, repeated).unwrap();
+        let z = b.binary(B::Add, y, repeated).unwrap();
+        if request {
+            b.schedule_maps(y, z, MapSchedule::fused(4).interchange(0, 1))
+                .unwrap();
+        }
+        b.compile_with_immutable_views(z).unwrap()
+    };
+    let (ordinary, requested) = (build(false), build(true));
+    for n in [0, 1, 7, 33] {
+        let data = [1., 2., 3.].repeat(n);
+        let seed: Vec<_> = (0..3 * n).map(|i| [1e20, 1., -1e20, 1.][i % 4]).collect();
+        let run = |p: &alkat_core::model::tensor::TensorProgram| {
+            let bound = p.bind_rows(n, &["d"], &[("d", &data)]).unwrap();
+            let (mut y, mut grad) = (vec![0.; 3 * n], [0.; 2]);
+            bound
+                .value_and_vjp(
+                    &[0.25, 2.],
+                    &seed,
+                    &mut y,
+                    &mut grad,
+                    &mut bound.workspace(),
+                )
+                .unwrap();
+            (y, grad.map(f64::to_bits))
+        };
+        assert_eq!(run(&ordinary), run(&requested));
+    }
+
+    // The prototype matches. At three rows the producer would feed
+    // different lanes of a broadcast before the first tile finished.
+    let mut b = ModelBuilder::new().region();
+    let x = b.input("x", shape(&[1, 2])).unwrap();
+    let d = b.data("d", shape(&[1, 2])).unwrap();
+    let a = b.unary(U::Neg, x).unwrap();
+    let z = b.binary(B::Add, a, d).unwrap();
+    b.schedule_maps(a, z, MapSchedule::fused(1)).unwrap();
+    let p = b.compile(z).unwrap();
+    let first = p.bind_rows(1, &["d"], &[("d", &[3., 4.])]).unwrap();
+    assert!(matches!(
+        p.bind_rows(3, &["d"], &[("d", &[0.; 6])]),
+        Err(E::MapSchedule { .. })
+    ));
+    let mut y = [0.; 2];
+    first
+        .evaluate(&[2., 1.], &mut y, &mut first.workspace())
+        .unwrap();
+    assert_eq!(y, [1., 3.]);
+}
+
+#[test]
+fn map_requests_reject_invalid_spans_and_admission_boundaries() {
+    let mut b = ModelBuilder::new().region();
+    let x = b.input("x", shape(&[2, 2])).unwrap();
+    let first = b.unary(U::Neg, x).unwrap();
+    let last = b.unary(U::Neg, first).unwrap();
+    let other = ModelBuilder::new()
+        .region()
+        .input("y", Shape::scalar())
+        .unwrap();
+    let policy = MapSchedule::fused(2);
+    assert!(matches!(
+        b.schedule_maps(first, other, policy),
+        Err(E::ForeignHandle)
+    ));
+    for (a, z, request) in [
+        (first, last, MapSchedule::distributed(0)),
+        (last, first, policy),
+        (x, last, policy),
+        (first, last, policy.interchange(1, 1)),
+        (first, last, policy.interchange(0, 2)),
+    ] {
+        assert!(matches!(
+            b.schedule_maps(a, z, request),
+            Err(E::MapSchedule { .. })
+        ));
+    }
+    b.schedule_maps(last, last, policy).unwrap();
+    assert!(b.schedule_maps(first, last, policy).is_err());
+    b.schedule_maps(first, first, policy).unwrap();
+    b.compile(last).unwrap();
+
+    for cut in 0..7 {
+        let mut b = ModelBuilder::new().region();
+        let x = b.input("x", shape(&[2, 2])).unwrap();
+        let a = b.unary(U::Neg, x).unwrap();
+        let barrier = match cut {
+            0 => b.gather(a, shape(&[2, 2]), vec![0, 0, 1, 2]).unwrap(),
+            1 => b.sum(a).unwrap(),
+            2 => b.matmul(a, x).unwrap(),
+            3 => {
+                let data = b.data("d", shape(&[2, 2])).unwrap();
+                b.unary(U::Log, data).unwrap()
+            }
+            4 => {
+                let mut body = ModelBuilder::new().region();
+                let c = body.input("carry", shape(&[2, 2])).unwrap();
+                let row = body.input("row", shape(&[2, 2])).unwrap();
+                let next = body.binary(B::Add, c, row).unwrap();
+                let body = body.compile(next).unwrap().bind(&[]).unwrap();
+                let xs = b.data("xs", shape(&[3, 2, 2])).unwrap();
+                b.scan(a, xs, &[], body).unwrap()
+            }
+            5 => {
+                let predicate = b.input("predicate", Shape::scalar()).unwrap();
+                let mut child = ModelBuilder::new().region();
+                let v = child.input("arg", shape(&[2, 2])).unwrap();
+                let child = child.compile(v).unwrap().bind(&[]).unwrap();
+                b.cond(
+                    predicate,
+                    predicate,
+                    Comparison::Greater,
+                    &[a],
+                    child.clone(),
+                    child,
+                )
+                .unwrap()
+            }
+            _ => x,
+        };
+        let z = b
+            .binary(B::Add, barrier, if cut == 6 { x } else { a })
+            .unwrap();
+        b.schedule_maps(a, z, policy).unwrap();
+        assert!(
+            matches!(b.compile(z), Err(E::MapSchedule { .. })),
+            "cut {cut}"
+        );
+    }
+}
+
+#[test]
+fn scheduled_maps_keep_all_admission_checks_even_for_empty_results_or_zero_seeds() {
+    let mut b = ModelBuilder::new().region();
+    let x = b.input("x", shape(&[2, 3])).unwrap();
+    let exp = b.unary(U::Exp, x).unwrap();
+    let one = b.constant(Shape::scalar(), vec![1.]).unwrap();
+    let inv = b.binary(B::Divide, one, exp).unwrap();
+    b.schedule_maps(exp, inv, MapSchedule::fused(3).interchange(0, 1))
+        .unwrap();
+    let p = b.compile(inv).unwrap().bind(&[]).unwrap();
+    let mut w = p.workspace();
+    let (mut y, mut g) = ([17.; 6], [19.; 6]);
+    for bad in [1000., -1000.] {
+        let mut x = [0.; 6];
+        x[5] = bad;
+        assert!(matches!(
+            p.value_and_vjp(&x, &[0.; 6], &mut y, &mut g, &mut w),
+            Err(E::Numerical)
+        ));
+        assert_eq!((y, g), ([17.; 6], [19.; 6]));
+    }
+    p.value_and_vjp(&[0.; 6], &[1.; 6], &mut y, &mut g, &mut w)
+        .unwrap();
+    assert_eq!((y, g), ([1.; 6], [-1.; 6]));
+
+    let mut b = ModelBuilder::new().region();
+    let x = b
+        .input("empty", shape(&[0, usize::MAX, usize::MAX]))
+        .unwrap();
+    let y = b.unary(U::Neg, x).unwrap();
+    let z = b.binary(B::Add, y, y).unwrap();
+    b.schedule_maps(y, z, MapSchedule::fused(usize::MAX).interchange(0, 1))
+        .unwrap();
+    let p = b.compile(z).unwrap().bind(&[]).unwrap();
+    p.value_and_vjp(&[], &[], &mut [], &mut [], &mut p.workspace())
+        .unwrap();
+}
+
+#[test]
+fn map_recipes_are_logical_rechecked_and_specific_to_the_binding() {
+    let build = |index: usize, op| {
+        let mut r = ModelBuilder::new().region();
+        let s = shape(&[2, 3]);
+        let x = r.input("x", s.clone()).unwrap();
+        let d = r.data("bias", Shape::scalar()).unwrap();
+        let grouped = r.gather(x, s, vec![index, 1, 1, 3, 4, 0]).unwrap();
+        let a = r.binary(B::Add, grouped, d).unwrap();
+        let y = r.unary(op, a).unwrap();
+        let z = r.binary(B::Multiply, a, y).unwrap();
+        let total = r.sum(z).unwrap();
+        r.compile_with_immutable_views(total)
+            .unwrap()
+            .bind(&[("bias", &[0.])])
+            .unwrap()
+    };
+    let p = build(0, U::Tanh);
+    let id = p.schedule_identity().unwrap();
+    let other = build(0, U::Tanh);
+    let changed = p.rebind("bias", &[-0.]).unwrap();
+    let regrouped = build(2, U::Tanh);
+    let new_op = build(0, U::Sin);
+    assert_eq!(other.schedule_identity().unwrap(), id);
+    assert_ne!(changed.schedule_identity().unwrap().values, id.values);
+    assert_ne!(
+        regrouped.schedule_identity().unwrap().structure,
+        id.structure
+    );
+    assert_eq!(regrouped.schedule_identity().unwrap().graph, id.graph);
+    assert_ne!(new_op.schedule_identity().unwrap().graph, id.graph);
+    let policy = MapSchedule::fused(4).interchange(0, 1);
+    let choices = [(3, 4, policy), (5, 5, MapSchedule::distributed(2))];
+    for mismatch in [changed, regrouped, new_op] {
+        assert!(matches!(
+            mismatch.compile_map_recipe(&id, &choices, usize::MAX),
+            Err(E::MapSchedule { .. })
+        ));
+    }
+    for bad in [
+        vec![(2, 5, policy)],
+        vec![(3, 6, policy)],
+        vec![(3, usize::MAX, policy)],
+        vec![(3, 5, MapSchedule::fused(0))],
+        vec![choices[1], choices[0]],
+        vec![choices[0], choices[0]],
+    ] {
+        assert!(matches!(
+            p.compile_map_recipe(&id, &bad, usize::MAX),
+            Err(E::MapSchedule { .. })
+        ));
+    }
+    let fresh = other.compile_map_recipe(&id, &choices, usize::MAX).unwrap();
+    let cap = fresh.workspace_bytes();
+    assert!(p.compile_map_recipe(&id, &choices, cap - 1).is_err());
+    let rebuilt = p.compile_map_recipe(&id, &choices, cap).unwrap();
+    let mut stale = p.workspace();
+    assert!(rebuilt.evaluate(&[0.; 6], &mut [0.], &mut stale).is_err());
+    for x in [[-0., 2., 3., 1., -0.2, 0.3], [1., 2., 3., 4., 5., 6.]] {
+        let run = |p: &alkat_core::model::tensor::BoundProgram| {
+            let (mut value, mut scores) = ([0.], [0.; 6]);
+            p.value_and_vjp(&x, &[1.], &mut value, &mut scores, &mut p.workspace())
+                .unwrap();
+            (value.map(f64::to_bits), scores.map(f64::to_bits))
+        };
+        for candidate in [&fresh, &rebuilt] {
+            assert_eq!(run(&p), run(candidate));
+        }
+    }
+    assert!(recurrence(2).schedule_identity().is_err());
+}
+
+#[test]
+fn row_schedule_identity_uses_the_concrete_shape_and_layout() {
+    let mut b = ModelBuilder::new().region();
+    let x = b.input("x", Shape::scalar()).unwrap();
+    let d = b.data("d", shape(&[1, 3])).unwrap();
+    let y = b.binary(B::Add, x, d).unwrap();
+    let z = b.unary(U::Neg, y).unwrap();
+    let p = b.compile(z).unwrap();
+    let first = p.bind_rows(1, &["d"], &[("d", &[1.; 3])]).unwrap();
+    let later = p.bind_rows(4, &["d"], &[("d", &[1.; 12])]).unwrap();
+    let key = first.schedule_identity().unwrap();
+    assert_ne!(key.graph, later.schedule_identity().unwrap().graph);
+    assert!(
+        later
+            .compile_map_recipe(&key, &[(2, 3, MapSchedule::fused(3))], usize::MAX)
+            .is_err()
+    );
+    let fresh = later
+        .compile_map_recipe(
+            &later.schedule_identity().unwrap(),
+            &[(2, 3, MapSchedule::fused(3))],
+            usize::MAX,
+        )
+        .unwrap();
+    let mut g = [0.];
+    fresh
+        .value_and_vjp(
+            &[2.],
+            &[1.; 12],
+            &mut [0.; 12],
+            &mut g,
+            &mut fresh.workspace(),
+        )
+        .unwrap();
+    assert_eq!(g, [-12.]);
+}
+
+#[test]
+fn map_replay_keeps_matrix_policy_and_aliases_and_rechecks_constant_bits() {
+    use alkat_core::model::tensor::{MatrixCpu, MatrixRequest};
+    let build = |request, first| {
+        let mut b = ModelBuilder::new().region();
+        let x = b.input("x", shape(&[2, 1])).unwrap();
+        let a = b.constant(shape(&[2, 2]), vec![first, 2., 3., 4.]).unwrap();
+        let product = b.matmul_with_request(a, x, request).unwrap();
+        let flat = b.reshape(product, shape(&[2])).unwrap();
+        let y = b.unary(U::Neg, flat).unwrap();
+        b.compile(y).unwrap().bind(&[]).unwrap()
+    };
+    let scalar = MatrixRequest {
+        cpu: MatrixCpu::Scalar,
+        ..MatrixRequest::default()
+    };
+    let reference = build(scalar, 1.);
+    let key = reference.schedule_identity().unwrap();
+    let choices = [(4, 4, MapSchedule::fused(1))];
+    #[cfg(any(feature = "faer", feature = "openblas"))]
+    {
+        use alkat_core::model::tensor::MatrixProvider;
+        let accelerated = build(MatrixRequest::standard(MatrixProvider::Auto), 1.);
+        assert!(accelerated.schedule_identity().is_err());
+    }
+    for changed in [build(MatrixRequest::default(), 1.), build(scalar, 0.)] {
+        assert!(
+            changed
+                .compile_map_recipe(&key, &choices, usize::MAX)
+                .is_err()
+        );
+    }
+    let scheduled = reference
+        .compile_map_recipe(&key, &choices, usize::MAX)
+        .unwrap();
+    assert_eq!(scheduled.schedule_identity().unwrap(), key);
+    let automatic = scheduled.compile_map_recipe(&key, &[], usize::MAX).unwrap();
+    for executable in [scheduled, automatic] {
+        assert_eq!(executable.matrix_policies(), reference.matrix_policies());
+        let (mut output, mut g) = ([0.; 2], [0.; 2]);
+        executable
+            .value_and_vjp(
+                &[1., -1.],
+                &[1., 2.],
+                &mut output,
+                &mut g,
+                &mut executable.workspace(),
+            )
+            .unwrap();
+        assert_eq!(output, [1., 1.]);
+        assert_eq!(g, [-7., -10.]);
+    }
 }

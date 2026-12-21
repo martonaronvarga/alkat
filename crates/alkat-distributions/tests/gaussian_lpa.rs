@@ -315,6 +315,16 @@ fn frequency_binding_matches_duplicated_partial_rows() {
 
     let spec = GaussianLpaSpec::new(1, LpaCovariance::EqualDiagonal).unwrap();
     let standardization = weighted.standardized().unwrap();
+    let prepared = standardization.prepared();
+    assert_eq!(prepared.observation_count(), weighted.observation_count());
+    assert!(prepared.with_frequencies(&[1; 5]).is_err());
+    assert_eq!(
+        prepared
+            .with_frequencies(&frequencies)
+            .unwrap()
+            .observation_count(),
+        10
+    );
     let standardized = standardization.compile(spec).unwrap();
     let expanded_standardized_rows: Vec<_> = expanded_rows
         .iter()

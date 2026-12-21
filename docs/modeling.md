@@ -755,6 +755,153 @@ supplied budget and uses the authored evaluation when the bound fails.
 Likelihood and MAP objectives use their existing objective constructor.
 Predictive reports for the conditional model retain the authored factors.
 
+### Inspect or restrict a sampling plan
+
+Call `into_target_with_reuse_report` with the same arguments to inspect
+automatic selection. It returns the target and a `LikelihoodPlan`. Its
+`decisions` list shows the rules tried in order, stopping when an
+implementation is installed. Each rejected rule records the first failed
+check. For example, `Reuse { minimum: 7 }` means the forecast was too short
+for that shape. `Budget` means the law could not admit the requested
+tolerances. Increasing the forecast cannot relax the numerical checks.
+
+Use `into_target_with_plan` to restrict the choices for one native target.
+This example requests fused rows for a Normal regression where automatic
+selection would prepare a square root.
+
+```rust
+use alkat::{
+    distributions::modeling::normal_region_observations,
+    model::{assembly::{LikelihoodRoute, ModelBuilder, SamplingRequest, SamplingStrategy},
+            tensor::Shape},
+};
+
+let n = 256;
+let mut b = ModelBuilder::new();
+let beta = b.real_vector("beta", &["intercept", "slope"])?;
+let beta = b.vector_value(&beta, Shape::new(vec![2, 1])?)?;
+let sigma = b.positive("sigma")?.expr();
+let x = (0..n).flat_map(|i| [1., i as f64 / n as f64]).collect();
+let x = b.constant_block(Shape::new(vec![n, 2])?, x)?;
+let product = b.matmul(x, beta)?;
+let mean = b.reshape(product, Shape::new(vec![n])?)?;
+let mut law = b.region();
+let mu = law.input("mean", Shape::new(vec![n])?)?;
+let sd = law.input("scale", Shape::scalar())?;
+let y = (0..n).map(|i| (i as f64).sin()).collect::<Vec<_>>();
+let rows = normal_region_observations(&mut law, y, mu, sd)?;
+let rows = b.call_region(&[mean, sigma], law.compile(rows)?.bind(&[])?)?;
+let joint = b.sum_value(rows)?;
+b.likelihood("responses", joint)?;
+let executable = b.finish()?.bind().compile()?;
+
+// Density, two coefficients and log scale, each with absolute and relative tolerances.
+let budget = [[1e-8; 2]; 4];
+let request = SamplingRequest::new(1_024, &budget)
+    .with_strategy(SamplingStrategy::Rows)
+    .with_preparation_limit(n)
+    .with_workspace_limit(4096);
+let (target, plan) = executable.clone().into_target_with_plan(request)?;
+assert_eq!(plan.route, LikelihoodRoute::Ordered);
+assert_eq!(plan.roots, [joint]);
+for decision in &plan.decisions {
+    println!("{} {:?}", decision.kernel, decision.rejection);
+}
+
+// Illustrative nanoseconds for this example, with a 25% chance of retry.
+use alkat::model::{ExecutionCost, assembly::SamplingCosts};
+let reference = ExecutionCost { accepted: 10., ..Default::default() };
+let mut costs = SamplingCosts::new(&executable, &budget, reference);
+costs.rows = Some(ExecutionCost { accepted: 8., ..reference });
+costs.summary = Some(ExecutionCost {
+    shared_setup: 512.,
+    context_setup: 128.,
+    accepted: 4.,
+    retry: 12.,
+    decline_probability: 0.25,
+    ..Default::default()
+});
+costs.contexts = 2;
+let request = SamplingRequest::new(1_024, &budget).with_costs(&costs);
+let (_, ranked) = executable.into_target_with_plan(request)?;
+assert_eq!(ranked.route, LikelihoodRoute::Isolated);
+assert_eq!(ranked.authored_ns, Some(20_480.));
+assert_eq!(ranked.estimated_ns, Some(13_056.));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+| Strategy | Eligible implementations |
+|---|---|
+| `Automatic` | Existing qualified rules in their usual order |
+| `Authored` | Original graph only, skipping replacement preparation |
+| `Rows` | Fused Normal, Bernoulli-logit or Poisson-log observations |
+| `Summary` | Normal square roots, including grouped and paired designs, or grouped Bernoulli-logit predictors |
+| `Joint` | A bivariate Normal from matched conditional likelihoods |
+
+`Unrecognized` means no selected structure matched. `Declined` means a
+recognized candidate could not serve the request. Both retain authored
+evaluation. A decision with no rejection identifies an installed kernel.
+Kernel names are diagnostic text. Use the strategy and route enums in code.
+The report includes the executable and binding identities, likelihood names
+and original roots, affine shapes and matrix policies, reuse and budget.
+The request leaves source generation, reporting units and objective
+construction unchanged.
+
+Both limits apply to estimates for each proposed replacement.
+`preparation_rows` counts input observations on a cold binding, even when
+immutable preparation can be shared. A bivariate observation counts once.
+The two entries for a paired affine replacement each report the same combined
+cost, so count it once. `workspace_bytes` estimates additional reusable
+numeric buffers for checks, replay and law evaluation. The authored context,
+immutable data, callback internals, stack and metadata are outside that
+estimate. These limits cannot bound elapsed time or process memory.
+
+After evaluation, `accepted()` counts successful replacements and
+`fallbacks()` counts retries on the authored path, including retries that
+also failed. A diagnostic probe or an authored-only target contributes
+neither count. Create a separate report for each chain and each data binding.
+The ordinary constructor leaves these counters disabled.
+
+### Rank sampling plans with offline estimates
+
+`with_costs` asks the planner to compare complete legal alternatives for
+one executable and budget. The example uses synthetic inputs. Each call
+to the summary costs an estimated `0.75 × 4 + 0.25 × 12 = 6` ns. Two
+contexts share one preparation, so the estimate for the binding is
+`512 + 2 × (128 + 1024 × 6) = 13056` ns. The request creates one target.
+Create each additional target from a clone of the same executable.
+
+Use the same machine, threads, data, factors, chart, matrix policies,
+report outputs and tolerances for every alternative. Supply the remaining
+shared setup once, private setup per context, and evaluation and report
+counts per context. Use zero remaining shared setup for data that have
+already been prepared. Measure a retry from the start of the guard through
+the end of authored recomputation. Provide a positive cost for every
+branch with nonzero demand. The complete forecast in nanoseconds is
+
+```text
+call = (1 - decline_probability) × accepted + decline_probability × retry
+total = shared_setup + contexts × (context_setup + evaluations × call + reports × report)
+```
+
+The planner checks eligibility and resource limits before ranking. It
+tries the cheapest eligible preparation first. If the data or graph cut
+prevent installation, it tries the next eligible choice. A paired rule
+has one estimate for the complete pair. The two decisions repeat that
+number. `minimum_gain` sets the fractional saving a replacement must
+exceed relative to authored evaluation. Equal alternatives retain rule
+order. Missing or invalid estimates exclude that candidate. An unknown
+reference, a new executable or a changed budget retains authored evaluation.
+Without `with_costs`, the existing automatic rule order applies.
+
+For matched measurements, run
+`cargo bench --manifest-path crates/Cargo.toml -p alkat-core --bench model_pipeline -- sampling_plan_costs`.
+The 512-row, eight-group Bernoulli-logit fixture compares authored,
+row and summary targets. The cold setup includes private setup. Use
+the difference from cached setup to estimate the shareable portion.
+Only the summary retries at the stress point. The reporting case uses the
+original 512 rows. The planner never times inputs or predicts convergence.
+
 ## Batch regression likelihoods
 
 The reuse-aware sampling constructor can also prepare two typed affine Normal

@@ -13,6 +13,7 @@ pub(super) enum Visit {
 pub(in super::super) struct OrderedReuse {
     patterns: Box<[Option<Box<[Visit]>>]>,
     cached: usize,
+    replayed: usize,
 }
 
 impl OrderedReuse {
@@ -28,6 +29,7 @@ impl OrderedReuse {
         let visit_bytes = data.source_count.checked_mul(size_of::<Visit>())?;
         let scratch_bytes = byte_limit.checked_sub(header_bytes.checked_add(visit_bytes)?)?;
         let mut cached = 0;
+        let mut replayed = 0;
         let mut patterns = Vec::with_capacity(data.patterns.len());
         for pattern in data.patterns.iter() {
             let width = pattern.columns.len();
@@ -41,6 +43,7 @@ impl OrderedReuse {
                         entry.insert((i, None));
                     }
                     Entry::Occupied(mut entry) => {
+                        replayed += 1;
                         let (first, slot) = entry.get_mut();
                         let slot = *slot.get_or_insert_with(|| {
                             let next = slots;
@@ -61,6 +64,7 @@ impl OrderedReuse {
         (cached != 0).then(|| Self {
             patterns: patterns.into_boxed_slice(),
             cached,
+            replayed,
         })
     }
 
@@ -70,6 +74,10 @@ impl OrderedReuse {
 
     pub(in super::super) fn scratch_len(&self) -> usize {
         self.cached
+    }
+
+    pub(super) fn replayed_rows(&self) -> usize {
+        self.replayed
     }
 }
 

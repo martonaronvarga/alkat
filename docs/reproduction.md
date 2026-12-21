@@ -48,7 +48,10 @@ predictions for existing and new groups. For each, the mean must lie within
 six estimated Monte Carlo standard errors of the reference. The [full
 protocol](hierarchical-models.md#independent-reference-and-fixed-gates)
 also checks convergence diagnostics, chain outcomes and export semantics.
-The release workflow requires a successful native session. Both controls
+The release workflow also requires a successful native session and the
+stricter diagnostic and precision limits in the protocol. Inspect
+`mcse_budget_fractions` in the complete outcome. Each value divides the
+estimated MCSE by that quantity's limit and must be at most one. Both controls
 must report `qualified: false`. A missing completion record means the run
 is incomplete. Keep failed attempts and use a new directory for another run.
 

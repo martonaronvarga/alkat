@@ -28,22 +28,25 @@ struct MissingBatchRule {
 }
 
 impl BoundProgram {
-    /// Prepares an independent lane axis with a reusable frame per lane.
-    ///
-    /// Builtins reuse their existing arithmetic and matrix provider. Registered
-    /// calls require explicit independent-lane admission. Even zero lanes check
-    /// operator support. The binding and derivative plan are shared by all lanes.
-    ///
-    /// # Errors
-    /// Rejects unaddressable storage, active control flow, and registered calls
-    /// without independent first-order rules.
-    pub fn batch(&self, lanes: usize) -> Result<TensorBatch<'_>, E> {
+    // Both branches can run in one batch. Admission is structural, while
+    // forward_nodes selects and records just one branch per live lane.
+    fn check_lane_rules(&self) -> Result<(), E> {
         for index in 0..self.plan.nodes.len() {
             if !self.plan.facts.admission(index) {
                 continue;
             }
             let supported = match linear::Rule::at(&self.plan, index) {
-                linear::Rule::Cond(_) | linear::Rule::Scan(_) => false,
+                linear::Rule::Cond(c) => {
+                    c.yes.check_lane_rules()?;
+                    c.no.check_lane_rules()?;
+                    true
+                }
+                linear::Rule::Scan(s) => {
+                    if s.steps != 0 {
+                        s.body.check_lane_rules()?;
+                    }
+                    true
+                }
                 linear::Rule::Native(call) => call.supports_batching(),
                 linear::Rule::Input(_)
                 | linear::Rule::Fixed
@@ -58,6 +61,21 @@ impl BoundProgram {
                 return Err(E::Factor(Box::new(MissingBatchRule { node: index })));
             }
         }
+        Ok(())
+    }
+
+    /// Prepares an independent lane axis with a reusable frame per lane.
+    ///
+    /// Each lane keeps its selected branches and scan frames through differentiation.
+    /// Builtins reuse their existing arithmetic and matrix provider. Registered
+    /// calls require explicit independent-lane admission, including inside either
+    /// branch or a nonempty scan. Even zero lanes check operator support.
+    ///
+    /// # Errors
+    /// Rejects unaddressable storage, scans without JVP support and registered
+    /// calls without independent first-order rules.
+    pub fn batch(&self, lanes: usize) -> Result<TensorBatch<'_>, E> {
+        self.check_lane_rules()?;
         for width in [self.dimension(), self.output_shape().elements()] {
             BatchShape::new(width, lanes, BatchLayout::ChainMajor).map_err(|_| E::Shape)?;
         }

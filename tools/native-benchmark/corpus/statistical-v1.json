@@ -1,0 +1,1284 @@
+{
+  "allowances": [
+    0,
+    4096,
+    65536,
+    16777216
+  ],
+  "cases": [
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "complete",
+        "rows": 253,
+        "seed": 292497167982441465
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "block",
+        "rows": 221,
+        "seed": 332247952121675589
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "block",
+        "rows": 133,
+        "seed": 366458913042864173
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "complete",
+        "rows": 157,
+        "seed": 369475744184994680
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "block",
+        "rows": 293,
+        "seed": 399066036175844244
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "complete",
+        "rows": 317,
+        "seed": 414473311114600056
+      },
+      "split": "test"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "logit",
+        "mask": "block",
+        "rows": 397,
+        "seed": 417582467694909630
+      },
+      "split": "test"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "logit",
+        "mask": "complete",
+        "rows": 457,
+        "seed": 468815136748441984
+      },
+      "split": "test"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "maps2",
+        "parameters": 4,
+        "round": 0,
+        "rows": 257,
+        "seed": 532760425888901314,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "maps2",
+        "parameters": 4,
+        "round": 0,
+        "rows": 255,
+        "seed": 665544764483112384,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "periodic",
+        "rows": 193,
+        "seed": 716435310548765847
+      },
+      "split": "test"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "maps2",
+        "parameters": 4,
+        "round": 0,
+        "rows": 4097,
+        "seed": 755423443110724043,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "logit",
+        "mask": "periodic",
+        "rows": 349,
+        "seed": 848842049691851111
+      },
+      "split": "test"
+    },
+    {
+      "kind": "adversarial",
+      "request": {
+        "family": "maps2",
+        "parameters": 31,
+        "round": 0,
+        "rows": 1031,
+        "seed": 890242679215663977,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "adversarial",
+      "request": {
+        "family": "maps2",
+        "parameters": 31,
+        "round": 0,
+        "rows": 149,
+        "seed": 956513472584830410,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "logit",
+        "mask": "periodic",
+        "rows": 509,
+        "seed": 991712334810640696
+      },
+      "split": "test"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "logit",
+        "mask": "periodic",
+        "rows": 269,
+        "seed": 1007108322551817684
+      },
+      "split": "test"
+    },
+    {
+      "kind": "adversarial",
+      "request": {
+        "family": "maps2",
+        "parameters": 61,
+        "round": 0,
+        "rows": 389,
+        "seed": 1032318072042167420,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "adversarial",
+      "request": {
+        "family": "maps2",
+        "parameters": 31,
+        "round": 0,
+        "rows": 43,
+        "seed": 1053691865178696045,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "adversarial",
+      "request": {
+        "family": "maps2",
+        "parameters": 31,
+        "round": 0,
+        "rows": 773,
+        "seed": 1118486652279470589,
+        "variant": 0
+      },
+      "split": "test"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 2,
+        "round": 0,
+        "rows": 541,
+        "seed": 31832888663229626,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 8,
+        "round": 0,
+        "rows": 3967,
+        "seed": 44930299770013192,
+        "variant": 20
+      },
+      "split": "train"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "gaussian",
+        "mask": "block",
+        "rows": 312,
+        "seed": 81319197255709074
+      },
+      "split": "train"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "gaussian",
+        "mask": "complete",
+        "rows": 360,
+        "seed": 139328889015449544
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "periodic",
+        "rows": 168,
+        "seed": 145165190525110648
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "complete",
+        "rows": 144,
+        "seed": 169235508926586004
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 128,
+        "seed": 196391380568699499,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 33,
+        "round": 0,
+        "rows": 4127,
+        "seed": 219290356613809627,
+        "variant": 22
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 8321,
+        "seed": 247179623205821463,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 4,
+        "round": 0,
+        "rows": 113,
+        "seed": 308071954577025152,
+        "variant": 21
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 7,
+        "round": 0,
+        "rows": 1051,
+        "seed": 322811321547864913,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 33,
+        "round": 0,
+        "rows": 2003,
+        "seed": 323993987333568819,
+        "variant": 21
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "periodic",
+        "rows": 204,
+        "seed": 330262352658200995
+      },
+      "split": "train"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "gaussian",
+        "mask": "block",
+        "rows": 384,
+        "seed": 332471126680815330
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 16,
+        "round": 0,
+        "rows": 73,
+        "seed": 361958608433109718,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 2,
+        "round": 0,
+        "rows": 351,
+        "seed": 371355264182890386,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 16,
+        "round": 0,
+        "rows": 433,
+        "seed": 381249952466550982,
+        "variant": 23
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 65,
+        "seed": 408430798036889390,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 642,
+        "seed": 475443658718783497,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 33,
+        "round": 0,
+        "rows": 197,
+        "seed": 492980124897810695,
+        "variant": 22
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "block",
+        "rows": 192,
+        "seed": 507070214732609232
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 4,
+        "round": 0,
+        "rows": 595,
+        "seed": 514310145981789160,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 4223,
+        "seed": 551750955586123787,
+        "variant": 21
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 640,
+        "seed": 573930691289449063,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 63,
+        "seed": 589097972510010211,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "complete",
+        "rows": 216,
+        "seed": 605041725302798262
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 130,
+        "seed": 617756303202440188,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "block",
+        "rows": 264,
+        "seed": 622135417336545731
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 7,
+        "round": 0,
+        "rows": 1237,
+        "seed": 623628849329378783,
+        "variant": 21
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 6143,
+        "seed": 630679721704846398,
+        "variant": 22
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 17,
+        "round": 0,
+        "rows": 8449,
+        "seed": 661537563501993856,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 769,
+        "seed": 699013902358271175,
+        "variant": 23
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 4,
+        "round": 0,
+        "rows": 287,
+        "seed": 705576704166761148,
+        "variant": 21
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 12,
+        "round": 0,
+        "rows": 1537,
+        "seed": 730131544353270043,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 4,
+        "round": 0,
+        "rows": 445,
+        "seed": 748280802647455729,
+        "variant": 22
+      },
+      "split": "train"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "gaussian",
+        "mask": "periodic",
+        "rows": 336,
+        "seed": 771820215885600277
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 153,
+        "seed": 800278597587990931,
+        "variant": 23
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 126,
+        "seed": 803537207167375996,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "complete",
+        "rows": 252,
+        "seed": 834659999048550976
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "block",
+        "rows": 156,
+        "seed": 845353848660951740
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 64,
+        "seed": 850442728743434015,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 8,
+        "round": 0,
+        "rows": 117,
+        "seed": 852179072231277822,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "periodic",
+        "rows": 240,
+        "seed": 935575817092993469
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 12,
+        "round": 0,
+        "rows": 5119,
+        "seed": 937646389956262593,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 4,
+        "round": 0,
+        "rows": 2729,
+        "seed": 940361287379971290,
+        "variant": 19
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 2,
+        "round": 0,
+        "rows": 3071,
+        "seed": 941008373068226652,
+        "variant": 23
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 639,
+        "seed": 948271470985478587,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "gaussian",
+        "mask": "periodic",
+        "rows": 276,
+        "seed": 963540294388157780
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "block",
+        "rows": 228,
+        "seed": 977128293206770755
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 12,
+        "round": 0,
+        "rows": 79,
+        "seed": 989140583137367554,
+        "variant": 22
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "complete",
+        "rows": 180,
+        "seed": 1005627189425584956
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 16769,
+        "seed": 1011671870867478657,
+        "variant": 23
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 17,
+        "round": 0,
+        "rows": 2039,
+        "seed": 1020211214226554776,
+        "variant": 22
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather",
+        "parameters": 4,
+        "round": 0,
+        "rows": 271,
+        "seed": 1044581052337682376,
+        "variant": 20
+      },
+      "split": "train"
+    },
+    {
+      "kind": "registered",
+      "request": {
+        "family": "regression",
+        "fit": false,
+        "law": "gaussian",
+        "mask": "periodic",
+        "rows": 132,
+        "seed": 1061363740790638977
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 2,
+        "round": 0,
+        "rows": 41,
+        "seed": 1078125176698776752,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "workflow",
+      "request": {
+        "family": "regression",
+        "fit": true,
+        "law": "gaussian",
+        "mask": "complete",
+        "rows": 288,
+        "seed": 1115858137533631642
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 12,
+        "round": 0,
+        "rows": 989,
+        "seed": 1120364206485814204,
+        "variant": 20
+      },
+      "split": "train"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design",
+        "parameters": 17,
+        "round": 0,
+        "rows": 213,
+        "seed": 1137420130167754824,
+        "variant": 20
+      },
+      "split": "train"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design",
+        "parameters": 9,
+        "round": 0,
+        "rows": 8320,
+        "seed": 1142158455176388864,
+        "variant": 18
+      },
+      "split": "train"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather2",
+        "parameters": 7,
+        "round": 0,
+        "rows": 571,
+        "seed": 5024678384278182,
+        "variant": 1
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 8,
+        "round": 0,
+        "rows": 449,
+        "seed": 163761123444655600,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 12,
+        "round": 0,
+        "rows": 557,
+        "seed": 217225625366458952,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 8,
+        "round": 0,
+        "rows": 2143,
+        "seed": 266443496088684001,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 2,
+        "round": 0,
+        "rows": 181,
+        "seed": 436020888904940094,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 2,
+        "round": 0,
+        "rows": 331,
+        "seed": 445089990919340606,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 8,
+        "round": 0,
+        "rows": 8521,
+        "seed": 576335682565735480,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "boundary",
+      "request": {
+        "family": "design2",
+        "parameters": 8,
+        "round": 0,
+        "rows": 8191,
+        "seed": 600705842881192312,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 17,
+        "round": 0,
+        "rows": 83,
+        "seed": 703369504232382749,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 12,
+        "round": 0,
+        "rows": 141,
+        "seed": 742107343329090044,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather2",
+        "parameters": 7,
+        "round": 0,
+        "rows": 4093,
+        "seed": 778530809242757826,
+        "variant": 4
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather2",
+        "parameters": 16,
+        "round": 0,
+        "rows": 2053,
+        "seed": 792144123319731229,
+        "variant": 3
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather2",
+        "parameters": 16,
+        "round": 0,
+        "rows": 151,
+        "seed": 814122477358948684,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 7,
+        "round": 0,
+        "rows": 4243,
+        "seed": 874790166304331006,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather2",
+        "parameters": 7,
+        "round": 0,
+        "rows": 1019,
+        "seed": 967756315861518621,
+        "variant": 2
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 4,
+        "round": 0,
+        "rows": 1043,
+        "seed": 976422319524927878,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 9,
+        "round": 0,
+        "rows": 711,
+        "seed": 985763323883922490,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "grouped",
+      "request": {
+        "family": "gather2",
+        "parameters": 16,
+        "round": 0,
+        "rows": 313,
+        "seed": 1044738076975778944,
+        "variant": 5
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 4,
+        "round": 0,
+        "rows": 59,
+        "seed": 1064975268363290292,
+        "variant": 0
+      },
+      "split": "validation"
+    },
+    {
+      "kind": "generated",
+      "request": {
+        "family": "design2",
+        "parameters": 9,
+        "round": 0,
+        "rows": 227,
+        "seed": 1075587876403056202,
+        "variant": 0
+      },
+      "split": "validation"
+    }
+  ],
+  "evaluations": 1024,
+  "features": {
+    "regression": 1,
+    "tensor": 4
+  },
+  "hardware": {
+    "development": [
+      "x86_64",
+      "AuthenticAMD"
+    ],
+    "transfer": [
+      "x86_64",
+      "GenuineIntel"
+    ]
+  },
+  "mix": {
+    "adversarial": 5,
+    "boundary": 15,
+    "generated": 35,
+    "grouped": 15,
+    "registered": 20,
+    "workflow": 10
+  },
+  "probes": [
+    {
+      "family": "conditional",
+      "parameters": 1,
+      "round": 0,
+      "rows": 27,
+      "seed": 170611576935951705,
+      "variant": 0
+    },
+    {
+      "family": "regression",
+      "fit": false,
+      "law": "logit",
+      "mask": "complete",
+      "rows": 513,
+      "seed": 1148195365727772368
+    },
+    {
+      "active": [
+        true,
+        false
+      ],
+      "family": "random_intercept",
+      "groups": 7,
+      "rows": 191,
+      "seed": 1084968573034230724
+    },
+    {
+      "active": [
+        false,
+        true
+      ],
+      "family": "random_intercept",
+      "groups": 7,
+      "rows": 191,
+      "seed": 1084968573034230724
+    },
+    {
+      "active": [
+        true,
+        true
+      ],
+      "family": "random_intercept",
+      "groups": 7,
+      "rows": 191,
+      "seed": 1084968573034230724
+    }
+  ],
+  "schema": 1,
+  "seed": 20261221,
+  "workspace": 67108864
+}
