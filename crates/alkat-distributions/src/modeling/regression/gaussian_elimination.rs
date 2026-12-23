@@ -1,7 +1,10 @@
-//! Elimination of independent centered Gaussian random intercepts.
+//! Elimination of independent centered Gaussian random coefficients.
 use super::{E, error};
 use crate::{
-    modeling::{AffineRows, NormalFactor},
+    modeling::{
+        AffineRows, GaussianSlopes, NormalFactor,
+        gaussian_slopes::{cells, residual},
+    },
     scalar::{Normal, normal_scale_log},
 };
 use alkat_core::{
@@ -16,6 +19,12 @@ use alkat_math::numeric::CompensatedSum;
 use std::{ops::Range, sync::Arc};
 mod recovery;
 pub use recovery::{GroupedNormalRecovery, PredictionGroup};
+// A constant unit column admits the linear-time Helmert transform.
+// General random designs need a joint square root per group.
+enum Kernel {
+    Intercept(MarginalRows),
+    Slopes(GaussianSlopes),
+}
 
 /// A scale in the reduced constrained coordinate system.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,11 +42,11 @@ pub struct GroupedNormalReconstruction {
     effects: Range<usize>,
     coefficients: Range<usize>,
     residual_scale: MarginalScale,
-    effect_scale: MarginalScale,
+    effect_scales: Vec<MarginalScale>,
     design: Arc<[f64]>,
     observations: Arc<[f64]>,
     groups: Arc<[usize]>,
-    kernel: MarginalRows,
+    kernel: Kernel,
     authored_coordinates: Arc<[alkat_core::model::assembly::Coordinate]>,
     factor: String,
 }
@@ -68,9 +77,15 @@ impl GroupedNormalReconstruction {
         self.residual_scale
     }
 
-    /// Random-intercept prior scale in reduced constrained coordinates.
+    /// Prior scale of the first column (the intercept in a random-intercept model).
     pub fn effect_scale(&self) -> MarginalScale {
-        self.effect_scale
+        self.effect_scales[0]
+    }
+
+    /// Prior scales in random design column order, in reduced constrained coordinates.
+    /// The authored effects are packed by group, then by column.
+    pub fn effect_scales(&self) -> &[MarginalScale] {
+        &self.effect_scales
     }
 
     /// Row-major fixed design in authored observation order.
@@ -106,17 +121,22 @@ pub struct GroupedNormalEliminationRequest<'a> {
     /// Authored outputs that must remain direct coordinates. Only surviving
     /// parameter handles are admitted. Effects are available via recovery.
     pub protected_outputs: &'a [Value],
-    /// Maximum augmented row/group cells processed by the Helmert factorization.
+    /// Maximum augmented cells for Helmert or square-root rotation work for slopes.
     pub max_preparation_work: usize,
     /// Maximum estimated numerical factorization and kernel buffer bytes.
-    /// Existing model data, graph metadata and caller-sized predictions are excluded.
+    /// Existing data, metadata and caller-sized predictions are excluded.
     pub max_scratch_bytes: usize,
 }
 
 /// Finds one checked grouped Gaussian elimination in a declared posterior.
 ///
 /// The returned model preserves the surviving coordinate charts and the order
-/// of the surviving factor roots. This query is opt-in.
+/// of the surviving factor roots. This query is opt-in. The mean is a
+/// reference matrix product plus one gather (random intercept), or a sum
+/// of gathers from the same group-major effect vector. In column j of q,
+/// row i must gather `group[i] * q + j`, optionally multiplied by fixed data.
+/// Each column has its own shared, centered Normal prior scale. See
+/// [GaussianSlopes] for specifying correlated priors directly.
 /// # Errors
 /// Rejects joint MAP, unsupported factor incidence, incompatible outputs and
 /// a factorization exceeding the given limits.
@@ -133,7 +153,10 @@ pub fn plan_grouped_normal_elimination(
             continue;
         }
         if let Some((predictor, _)) = executable.likelihood_lowering::<AffineRows<Normal>>(factor)
-            && matches!(predictor.offset, AffineOffset::Grouped { .. })
+            && matches!(
+                predictor.offset,
+                AffineOffset::Grouped { .. } | AffineOffset::GroupedSlopes { .. }
+            )
         {
             if matched.is_some() {
                 return Err(E::Shape);
@@ -142,7 +165,9 @@ pub fn plan_grouped_normal_elimination(
         }
     }
     let (likelihood, name, predictor) = matched.ok_or(E::Shape)?;
-    let AffineOffset::Grouped { effects, .. } = &predictor.offset else {
+    let (AffineOffset::Grouped { effects, .. } | AffineOffset::GroupedSlopes { effects, .. }) =
+        &predictor.offset
+    else {
         return Err(E::Shape);
     };
     let effect_priors = executable
@@ -158,11 +183,11 @@ pub fn plan_grouped_normal_elimination(
     lower_grouped_normal(executable, likelihood, name, &effect_priors, request)
 }
 
-/// Integrates one declared vector of centered Normal random intercepts.
+/// Integrates a declared vector of centered Normal random coefficients.
 ///
 /// The executable must contain a reference-matrix grouped Normal likelihood
 /// and one declared scalar Normal prior per effect with zero location and a
-/// shared fixed or scalar-positive scale. The reduced model retains the
+/// shared fixed or scalar-positive scale per column. The reduced model retains the
 /// coefficient and active scale charts. The returned descriptor associates the
 /// original joint binding with this specific reduced executable.
 /// # Errors
@@ -202,16 +227,30 @@ fn lower_grouped_normal(
     let (predictor, law) = executable
         .grouped_likelihood_lowering::<AffineRows<Normal>>(likelihood)
         .ok_or(E::Shape)?;
-    let AffineOffset::Grouped { effects, indices } = &predictor.offset else {
-        return Err(E::Shape);
+    let (effects, indices, random) = match &predictor.offset {
+        AffineOffset::Grouped { effects, indices } => (effects, indices, None),
+        AffineOffset::GroupedSlopes {
+            effects,
+            first,
+            columns,
+        } => (effects, first, Some(columns)),
+        _ => return Err(E::Shape),
     };
     if predictor.matrix.is_accelerated() {
         return Err(E::Shape);
     }
+    let columns = predictor.coefficients.len();
+    let q = random.map_or(1, Vec::len);
+    if q > 1 {
+        // The returned reconstruction must admit one joint root per
+        // authored group, including groups with no observations.
+        cells(effects.len(), q).map_err(error)?;
+    }
     check_budget(
         law.events.len(),
-        effects.len(),
-        predictor.coefficients.len(),
+        effects.len() / q,
+        columns,
+        random.map(Vec::len),
         request,
     )?;
     let mut plan = executable.grouped_elimination_builder(
@@ -219,49 +258,79 @@ fn lower_grouped_normal(
         effect_priors,
         request.protected_outputs,
     )?;
-    let mut shared = None;
+    let mut shared = vec![None; q];
     for &prior in effect_priors {
+        let slot = executable.direct_prior_event(prior).ok_or(E::Shape)?;
         let (center, scale) = executable
             .scalar_elimination_prior::<NormalFactor>(prior)
             .ok_or(E::Shape)?;
-        if center != 0. {
-            return Err(E::Shape);
-        }
         let scale = authored_scale(scale)?;
-        if shared.is_some_and(|old| old != scale) {
+        let column = (slot - effects.start) % q;
+        if center != 0.
+            || shared[column]
+                .replace(scale)
+                .is_some_and(|old| old != scale)
+        {
             return Err(E::Shape);
         }
-        shared = Some(scale);
     }
-    let effect_scale = shared.ok_or(E::Shape)?;
-    let residual_scale = match law.scale.ok_or(E::Shape)? {
-        LikelihoodScalar::Fixed(value) => MarginalScale::Fixed(value),
-        LikelihoodScalar::Parameter { slot, .. } => MarginalScale::Parameter(slot),
-    };
-    let columns = predictor.coefficients.len();
+    let effect_scales = shared
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or(E::Shape)?;
+    let residual_scale = authored_scale(law.scale.ok_or(E::Shape)?)?;
     let mut inputs = predictor
         .coefficients
         .clone()
         .map(|slot| plan.parameters[slot].ok_or(E::Shape))
         .collect::<Result<Vec<_>, _>>()?;
-    for scale in [residual_scale, effect_scale] {
+    for scale in std::iter::once(residual_scale).chain(effect_scales.iter().copied()) {
         let value = match scale {
             MarginalScale::Fixed(value) => plan.builder.constant(value)?,
             MarginalScale::Parameter(slot) => plan.parameters[slot].ok_or(E::Shape)?,
         };
-        if inputs.contains(&value) {
+        if random.is_none() && inputs.contains(&value) {
             return Err(E::Shape);
         }
         inputs.push(value);
     }
-    let kernel = MarginalRows::prepare(
-        &predictor.design,
-        &law.events,
-        indices,
-        effects.len(),
-        columns,
-    )?;
-    let factor = plan.builder.primitive(&inputs, kernel.clone())?;
+    let (factor, kernel, groups) = if let Some(random) = random {
+        let groups: Arc<[usize]> = indices.iter().map(|&i| i / q).collect();
+        let mut z = vec![1.; cells(groups.len(), q).map_err(error)?];
+        for (j, column) in random.iter().enumerate() {
+            if let Some(column) = column {
+                for (row, &v) in z.chunks_exact_mut(q).zip(column.iter()) {
+                    row[j] = v;
+                }
+            }
+        }
+        let slopes =
+            GaussianSlopes::new(&law.events, &groups, &predictor.design, &z).map_err(error)?;
+        let mut lower = Vec::new();
+        for (j, &sd) in inputs[columns + 1..].iter().enumerate() {
+            for _ in 0..j {
+                lower.push(plan.builder.constant(0.)?);
+            }
+            lower.push(sd);
+        }
+        let factor = slopes.factor(
+            &mut plan.builder,
+            &inputs[..columns],
+            inputs[columns],
+            &lower,
+        )?;
+        (factor, Kernel::Slopes(slopes), groups)
+    } else {
+        let rows = MarginalRows::prepare(
+            &predictor.design,
+            &law.events,
+            indices,
+            effects.len(),
+            columns,
+        )?;
+        let factor = plan.builder.primitive(&inputs, rows.clone())?;
+        (factor, Kernel::Intercept(rows), Arc::clone(indices))
+    };
     let model = plan.finish(factor)?;
     let reduced = |slot| {
         if slot >= effects.end {
@@ -281,10 +350,10 @@ fn lower_grouped_normal(
         coefficients: reduced(predictor.coefficients.start)
             ..reduced(predictor.coefficients.start) + columns,
         residual_scale: reduce_scale(residual_scale),
-        effect_scale: reduce_scale(effect_scale),
+        effect_scales: effect_scales.into_iter().map(reduce_scale).collect(),
         design: Arc::clone(&predictor.design),
         observations: Arc::clone(&law.events),
-        groups: Arc::clone(indices),
+        groups,
         kernel,
         authored_coordinates: executable.coordinates(),
         factor: name.into(),
@@ -309,10 +378,26 @@ fn check_budget(
     rows: usize,
     groups: usize,
     columns: usize,
+    random: Option<usize>,
     request: GroupedNormalEliminationRequest<'_>,
 ) -> Result<(), E> {
     let estimate = || {
         let width = columns.checked_add(1)?;
+        if let Some(q) = random {
+            // One root per group and a pooled tail. Include staging and
+            // immutable copies of the group tails retained for reporting,
+            // plus space for conditional roots for unobserved groups.
+            let w = width.checked_add(q)?;
+            let square = w.checked_mul(w)?;
+            let work = rows
+                .checked_add(groups.checked_mul(width)?)?
+                .checked_mul(square)?;
+            let cells = rows
+                .checked_mul(w.checked_mul(2)?.checked_add(8)?)?
+                .checked_add(groups.checked_mul(q)?.checked_mul(w.checked_add(q)?)?)?
+                .checked_add(square.checked_mul(10)?)?;
+            return Some((work, cells.checked_mul(size_of::<f64>())?));
+        }
         let work = rows.checked_add(groups)?.checked_mul(width)?;
         let centers = groups.checked_mul(width)?.checked_mul(size_of::<f64>())?;
         // Reserve for both the staging vectors and their immutable kernel copies.
@@ -539,13 +624,4 @@ impl MarginalRows {
         }
         Ok(())
     }
-}
-
-fn residual(row: &[f64], beta: &[f64]) -> f64 {
-    let mut residual = CompensatedSum::default();
-    residual.add(row[beta.len()]);
-    for (&design, &coefficient) in row.iter().zip(beta) {
-        residual.add_product(-design, coefficient);
-    }
-    residual.total()
 }

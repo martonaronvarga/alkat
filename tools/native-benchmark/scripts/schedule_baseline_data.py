@@ -137,6 +137,9 @@ def fixture(pool):
             setup = 10 + x["workspace_bytes"]/128 + x["packing_bytes"]/16
             cost = base*(1.3 if key == pool.reference else 1.) + x["replayed"] + x["saved"]*.15
             cost *= 1 - .18*x["kernel_panel4"] - .09*x["policy_tile"]
+        elif pool.source == "gaussian":
+            cold, cost = encode(pool, key)[1]
+            setup = cold - cost
         else:
             require(len(v) == 13, "wrong law schema")
             setup = 12 + v[-1]/64
@@ -231,8 +234,8 @@ def partition(train, validation):
             seen.add("family", pool.family, "validation" if split == "validation" else "development")
     return sets
 
-# Algorithm, placement, hardware channels. The two schemas never share fitted parameters.
-WIDTHS = {"tensor": (20, 38, 4), "statistical": (8, 5, 4)}
+# Algorithm, placement, hardware channels. Schemas never share fitted parameters.
+WIDTHS = {"tensor": (20, 38, 4), "statistical": (8, 5, 4), "gaussian": (5, 7, 4)}
 
 
 def encode(pool, key):
@@ -250,6 +253,14 @@ def encode(pool, key):
         reads = x["design_reads"] or 2*n*max(x["parameters"], 1)
         ops = reads+(n+x["replayed"])*(1+x["maps"]+6*x["elementary_maps"])
         traffic = 8*(reads+x["read"]+x["saved"])+scratch
+    elif pool.source == "gaussian":
+        algorithm, placed = v[:5], v[5:]
+        n, groups, _, _, anova = algorithm
+        p, q, patterns, _, qr, cache, scratch = placed
+        pack = 8*(groups*q*(p+q+1) + (p+1)**2)
+        roots = patterns*q**3*(1+qr)
+        ops = roots*(1+anova*(1-cache)) + (p+1)**2*(p+1+q*patterns)
+        traffic = pack + scratch
     else:
         require(pool.source == "statistical" and len(v) == 13, "not a registration vector")
         algorithm, placed = v[:8], v[8:]

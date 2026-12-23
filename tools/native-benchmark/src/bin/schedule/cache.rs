@@ -43,7 +43,7 @@ pub struct Recipe {
 
 pub struct Machine {
     pub binary: String,
-    cpu: String,
+    pub(super) cpu: String,
     pub limit: usize,
     pub evaluations: usize,
 }

@@ -3,14 +3,7 @@
 use super::*;
 mod gradient;
 
-pub(super) fn log_add(a: f64, b: f64) -> f64 {
-    let m = a.max(b);
-    if m == f64::NEG_INFINITY {
-        m
-    } else {
-        m + (-(a - b).abs()).exp().ln_1p()
-    }
-}
+pub(super) use crate::mixture::log_add;
 pub(super) fn log_sub(a: f64, b: f64) -> Option<f64> {
     (a > b).then(|| a + (-(-(a - b)).exp_m1()).ln())
 }

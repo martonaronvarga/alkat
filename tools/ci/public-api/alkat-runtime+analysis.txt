@@ -1,5 +1,41 @@
 pub mod alkat_runtime
 pub mod alkat_runtime::analysis
+pub mod alkat_runtime::analysis::campaign
+pub struct alkat_runtime::analysis::campaign::Campaign
+impl alkat_runtime::analysis::campaign::Campaign
+pub fn alkat_runtime::analysis::campaign::Campaign::conditional_likelihood(&self, evaluation: &alkat_runtime::analysis::campaign::ConditionalPoint<'_>) -> std::io::error::Result<impl alkat_core::model::ConstrainedModel<Error = std::io::error::Error> + use<>>
+impl alkat_runtime::analysis::campaign::Campaign
+pub fn alkat_runtime::analysis::campaign::Campaign::open(root: impl core::convert::AsRef<std::path::Path>, provenance: &alkat_runtime::analysis::Provenance, seed: [u8; 32], units: usize, maximum_result_bytes: usize) -> std::io::error::Result<Self>
+pub fn alkat_runtime::analysis::campaign::Campaign::shard(&self, rank: usize, workers: usize) -> std::io::error::Result<impl core::iter::traits::iterator::Iterator<Item = alkat_runtime::output::ChainId> + use<>>
+pub fn alkat_runtime::analysis::campaign::Campaign::summarize(&self, coordinate: usize, draws: usize) -> std::io::error::Result<alkat_runtime::diagnostics::modern::Summary>
+pub fn alkat_runtime::analysis::campaign::Campaign::try_claim(&self, id: alkat_runtime::output::ChainId) -> std::io::error::Result<core::option::Option<alkat_runtime::analysis::campaign::Claim<'_>>>
+pub fn alkat_runtime::analysis::campaign::Campaign::visit(&self, visit: impl core::ops::function::FnMut(alkat_runtime::output::ChainId, &[u8]) -> std::io::error::Result<()>) -> std::io::error::Result<()>
+pub struct alkat_runtime::analysis::campaign::Claim<'a>
+impl alkat_runtime::analysis::campaign::Claim<'_>
+pub fn alkat_runtime::analysis::campaign::Claim<'_>::complete(self, payload: &[u8]) -> std::io::error::Result<()>
+pub fn alkat_runtime::analysis::campaign::Claim<'_>::session(&self, initial: alloc::vec::Vec<f64>) -> alkat_runtime::session::SessionBuilder
+pub fn alkat_runtime::analysis::campaign::Claim<'_>::workspace(&self) -> &std::path::Path
+impl alkat_runtime::analysis::campaign::Claim<'_>
+pub fn alkat_runtime::analysis::campaign::Claim<'_>::complete_likelihood(self, evaluation: &alkat_runtime::analysis::campaign::ConditionalPoint<'_>) -> std::io::error::Result<()>
+pub struct alkat_runtime::analysis::campaign::ConditionalPoint<'a>
+impl alkat_runtime::analysis::campaign::ConditionalPoint<'_>
+pub fn alkat_runtime::analysis::campaign::ConditionalPoint<'_>::evaluate(&self, execution: alkat_core::model::Execution<'_>) -> std::io::error::Result<impl alkat_core::model::ConstrainedModel<Error = std::io::error::Error> + use<>>
+pub struct alkat_runtime::analysis::campaign::LikelihoodPartition
+impl alkat_runtime::analysis::campaign::LikelihoodPartition
+pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::at<'a>(&'a self, epoch: u64, point: &'a [f64]) -> std::io::error::Result<alkat_runtime::analysis::campaign::ConditionalPoint<'a>>
+pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::new(report: &alkat_core::model::assembly::pointwise::PointwiseLikelihood, shards: &[&[&str]]) -> std::io::error::Result<Self>
+pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::units(&self) -> usize
+impl alkat_runtime::analysis::campaign::LikelihoodPartition
+pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::into_worker(self, rank: usize, workers: usize, objective: alkat_runtime::optimize::ObjectiveKind, workload: [u8; 32]) -> std::io::error::Result<alkat_runtime::analysis::campaign::ScoreWorker>
+pub struct alkat_runtime::analysis::campaign::ScoreWorker
+impl alkat_runtime::analysis::campaign::ScoreWorker
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::dimension(&self) -> usize
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::evaluate(&mut self, epoch: u64, point: &[f64], packet: &mut [u8]) -> std::io::error::Result<()>
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::identity(&self) -> [u8; 32]
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::layout(&self) -> &alkat_core::transform::layout::ParameterLayout
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::packet_bytes(&self) -> usize
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::reduce(&mut self, epoch: u64, point: &[f64], packets: &[u8], gradient: &mut [f64]) -> std::io::error::Result<core::option::Option<f64>>
+pub fn alkat_runtime::analysis::campaign::ScoreWorker::target_identity(&self) -> [u8; 32]
 pub enum alkat_runtime::analysis::AnalysisError
 pub alkat_runtime::analysis::AnalysisError::Invalid(&'static str)
 pub alkat_runtime::analysis::AnalysisError::Io(std::io::error::Error)
@@ -154,7 +190,7 @@ pub fn alkat_runtime::chees::CheesWarmupReport::clone(&self) -> alkat_runtime::c
 impl core::fmt::Debug for alkat_runtime::chees::CheesWarmupReport
 pub fn alkat_runtime::chees::CheesWarmupReport::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_runtime::chees::CheesWarmupReport
-pub fn alkat_runtime::chees::warmup<T, I, S>(chains: &mut [alkat_runtime::ensemble::Chain<alkat_mcmc::chees::CheesHmc<'_, T, alkat_math::metric::IdentityMetric, I>, S>], adapter: alkat_mcmc::adapt::chees::CheesEnsembleAdapter, iterations: usize, execution: alkat_runtime::ensemble::Execution<'_>) -> core::result::Result<(alkat_mcmc::adapt::chees::FrozenCheesParameters, alkat_runtime::chees::CheesWarmupReport), alkat_runtime::chees::CheesWarmupError<<T as alkat_core::target::TargetSpace>::Error>> where T: alkat_core::target::LogDensityGradient + core::marker::Sync + ?core::marker::Sized, I: alkat_mcmc::integrator::SymmetricSplitting + core::marker::Send, <T as alkat_core::target::TargetSpace>::Error: core::marker::Send, S: core::marker::Send
+pub fn alkat_runtime::chees::warmup<T, I, S>(chains: &mut [alkat_runtime::ensemble::Chain<alkat_mcmc::chees::CheesHmc<'_, T, alkat_math::metric::IdentityMetric, I>, S>], adapter: alkat_mcmc::adapt::chees::CheesEnsembleAdapter, iterations: usize, execution: alkat_core::model::Execution<'_>) -> core::result::Result<(alkat_mcmc::adapt::chees::FrozenCheesParameters, alkat_runtime::chees::CheesWarmupReport), alkat_runtime::chees::CheesWarmupError<<T as alkat_core::target::TargetSpace>::Error>> where T: alkat_core::target::LogDensityGradient + core::marker::Sync + ?core::marker::Sized, I: alkat_mcmc::integrator::SymmetricSplitting + core::marker::Send, <T as alkat_core::target::TargetSpace>::Error: core::marker::Send, S: core::marker::Send
 pub mod alkat_runtime::diagnostics
 pub mod alkat_runtime::diagnostics::modern
 #[non_exhaustive] pub enum alkat_runtime::diagnostics::modern::Error
@@ -239,12 +275,7 @@ pub fn alkat_runtime::draws::Draws::fmt(&self, f: &mut core::fmt::Formatter<'_>)
 impl core::marker::StructuralPartialEq for alkat_runtime::draws::Draws
 pub fn alkat_runtime::draws::collect_draws<C: alkat_mcmc::MarkovChain, R: rand_core::Rng + ?core::marker::Sized>(chain: &mut C, rows: usize, rng: &mut R) -> core::result::Result<alkat_runtime::draws::Draws, alkat_runtime::draws::DrawError<<C as alkat_mcmc::MarkovChain>::Error>>
 pub mod alkat_runtime::ensemble
-pub enum alkat_runtime::ensemble::Execution<'a>
-pub alkat_runtime::ensemble::Execution::Parallel(&'a rayon_core::thread_pool::ThreadPool)
-pub alkat_runtime::ensemble::Execution::Sequential
-impl<'a> core::clone::Clone for alkat_runtime::ensemble::Execution<'a>
-pub fn alkat_runtime::ensemble::Execution<'a>::clone(&self) -> alkat_runtime::ensemble::Execution<'a>
-impl<'a> core::marker::Copy for alkat_runtime::ensemble::Execution<'a>
+pub use alkat_runtime::ensemble::Execution
 pub enum alkat_runtime::ensemble::RunError<E: core::error::Error + 'static>
 pub alkat_runtime::ensemble::RunError::Chain
 pub alkat_runtime::ensemble::RunError::Chain::chain: alkat_runtime::output::ChainId
@@ -306,8 +337,8 @@ pub fn alkat_runtime::ensemble::RunReport::clone(&self) -> alkat_runtime::ensemb
 impl core::fmt::Debug for alkat_runtime::ensemble::RunReport
 pub fn alkat_runtime::ensemble::RunReport::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn alkat_runtime::ensemble::chain_rng(seed: [u8; 32], id: alkat_runtime::output::ChainId) -> chacha20::rng::ChaCha12Rng
-pub fn alkat_runtime::ensemble::run<C, S>(chains: &mut [alkat_runtime::ensemble::Chain<C, S>], options: &alkat_runtime::ensemble::RunOptions, execution: alkat_runtime::ensemble::Execution<'_>, cancel: &tokio_util::sync::cancellation_token::CancellationToken, publisher: core::option::Option<&alkat_runtime::monitor::Publisher>) -> core::result::Result<alkat_runtime::ensemble::RunReport, alkat_runtime::ensemble::RunError<<C as alkat_mcmc::MarkovChain>::Error>> where C: alkat_mcmc::MarkovChain + core::marker::Send, <C as alkat_mcmc::MarkovChain>::Error: core::marker::Send, <C as alkat_mcmc::MarkovChain>::Transition: alkat_runtime::output::DiagnosticTransition, S: for<'a> core::ops::function::FnMut(alkat_runtime::output::Draw<'a, <C as alkat_mcmc::MarkovChain>::Transition>) -> core::ops::control_flow::ControlFlow<()> + core::marker::Send
-pub fn alkat_runtime::ensemble::run_with_progress<C, S>(chains: &mut [alkat_runtime::ensemble::Chain<C, S>], options: &alkat_runtime::ensemble::RunOptions, execution: alkat_runtime::ensemble::Execution<'_>, cancel: &tokio_util::sync::cancellation_token::CancellationToken, publisher: core::option::Option<&alkat_runtime::monitor::Publisher>) -> core::result::Result<alkat_runtime::ensemble::RunReport, alkat_runtime::ensemble::RunError<<C as alkat_mcmc::MarkovChain>::Error>> where C: alkat_mcmc::MarkovChain + core::marker::Send, <C as alkat_mcmc::MarkovChain>::Error: core::marker::Send, <C as alkat_mcmc::MarkovChain>::Transition: alkat_runtime::output::DiagnosticTransition, S: for<'a> core::ops::function::FnMut(alkat_runtime::output::Draw<'a, <C as alkat_mcmc::MarkovChain>::Transition>) -> core::ops::control_flow::ControlFlow<()> + core::marker::Send
+pub fn alkat_runtime::ensemble::run<C, S>(chains: &mut [alkat_runtime::ensemble::Chain<C, S>], options: &alkat_runtime::ensemble::RunOptions, execution: alkat_core::model::Execution<'_>, cancel: &tokio_util::sync::cancellation_token::CancellationToken, publisher: core::option::Option<&alkat_runtime::monitor::Publisher>) -> core::result::Result<alkat_runtime::ensemble::RunReport, alkat_runtime::ensemble::RunError<<C as alkat_mcmc::MarkovChain>::Error>> where C: alkat_mcmc::MarkovChain + core::marker::Send, <C as alkat_mcmc::MarkovChain>::Error: core::marker::Send, <C as alkat_mcmc::MarkovChain>::Transition: alkat_runtime::output::DiagnosticTransition, S: for<'a> core::ops::function::FnMut(alkat_runtime::output::Draw<'a, <C as alkat_mcmc::MarkovChain>::Transition>) -> core::ops::control_flow::ControlFlow<()> + core::marker::Send
+pub fn alkat_runtime::ensemble::run_with_progress<C, S>(chains: &mut [alkat_runtime::ensemble::Chain<C, S>], options: &alkat_runtime::ensemble::RunOptions, execution: alkat_core::model::Execution<'_>, cancel: &tokio_util::sync::cancellation_token::CancellationToken, publisher: core::option::Option<&alkat_runtime::monitor::Publisher>) -> core::result::Result<alkat_runtime::ensemble::RunReport, alkat_runtime::ensemble::RunError<<C as alkat_mcmc::MarkovChain>::Error>> where C: alkat_mcmc::MarkovChain + core::marker::Send, <C as alkat_mcmc::MarkovChain>::Error: core::marker::Send, <C as alkat_mcmc::MarkovChain>::Transition: alkat_runtime::output::DiagnosticTransition, S: for<'a> core::ops::function::FnMut(alkat_runtime::output::Draw<'a, <C as alkat_mcmc::MarkovChain>::Transition>) -> core::ops::control_flow::ControlFlow<()> + core::marker::Send
 pub mod alkat_runtime::monitor
 pub enum alkat_runtime::monitor::MonitorError
 pub alkat_runtime::monitor::MonitorError::Policy
@@ -389,6 +420,19 @@ pub fn alkat_runtime::monitor::Subscription::latest(&self) -> core::option::Opti
 impl core::clone::Clone for alkat_runtime::monitor::Subscription
 pub fn alkat_runtime::monitor::Subscription::clone(&self) -> alkat_runtime::monitor::Subscription
 pub mod alkat_runtime::optimize
+pub enum alkat_runtime::optimize::AssembledOptimizationError
+pub alkat_runtime::optimize::AssembledOptimizationError::Optimization(alkat_runtime::optimize::MaximizeError<alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>)
+pub alkat_runtime::optimize::AssembledOptimizationError::Planning(alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>)
+impl core::convert::From<alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>> for alkat_runtime::optimize::AssembledOptimizationError
+pub fn alkat_runtime::optimize::AssembledOptimizationError::from(source: alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>) -> Self
+impl core::convert::From<alkat_runtime::optimize::MaximizeError<alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>> for alkat_runtime::optimize::AssembledOptimizationError
+pub fn alkat_runtime::optimize::AssembledOptimizationError::from(source: alkat_runtime::optimize::MaximizeError<alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>) -> Self
+impl core::error::Error for alkat_runtime::optimize::AssembledOptimizationError
+pub fn alkat_runtime::optimize::AssembledOptimizationError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for alkat_runtime::optimize::AssembledOptimizationError
+pub fn alkat_runtime::optimize::AssembledOptimizationError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alkat_runtime::optimize::AssembledOptimizationError
+pub fn alkat_runtime::optimize::AssembledOptimizationError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum alkat_runtime::optimize::LineSearchFailure
 pub alkat_runtime::optimize::LineSearchFailure::BacktrackLimit
 pub alkat_runtime::optimize::LineSearchFailure::NoRepresentableStep
@@ -404,6 +448,8 @@ impl core::marker::StructuralPartialEq for alkat_runtime::optimize::LineSearchFa
 pub enum alkat_runtime::optimize::MaximizeError<E: core::error::Error + 'static>
 pub alkat_runtime::optimize::MaximizeError::Evaluation(alloc::boxed::Box<alkat_runtime::optimize::OptimizationError<E>>)
 pub alkat_runtime::optimize::MaximizeError::Invalid(alkat_runtime::optimize::InvalidOptimization)
+impl core::convert::From<alkat_runtime::optimize::MaximizeError<alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>> for alkat_runtime::optimize::AssembledOptimizationError
+pub fn alkat_runtime::optimize::AssembledOptimizationError::from(source: alkat_runtime::optimize::MaximizeError<alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>) -> Self
 impl<E: core::error::Error + 'static> core::convert::From<alkat_runtime::optimize::InvalidOptimization> for alkat_runtime::optimize::MaximizeError<E>
 pub fn alkat_runtime::optimize::MaximizeError<E>::from(source: alkat_runtime::optimize::InvalidOptimization) -> Self
 impl<E: core::error::Error + 'static> core::convert::From<alloc::boxed::Box<alkat_runtime::optimize::OptimizationError<E>>> for alkat_runtime::optimize::MaximizeError<E>
@@ -552,6 +598,7 @@ pub fn alkat_runtime::optimize::OptimizationResult::clone(&self) -> alkat_runtim
 impl core::fmt::Debug for alkat_runtime::optimize::OptimizationResult
 pub fn alkat_runtime::optimize::OptimizationResult::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub fn alkat_runtime::optimize::maximize<T: alkat_core::target::LogDensityGradient + ?core::marker::Sized>(target: &T, initial: &[f64], objective: alkat_runtime::optimize::ObjectiveDescription, options: alkat_runtime::optimize::LbfgsOptions) -> core::result::Result<alkat_runtime::optimize::OptimizationResult, alkat_runtime::optimize::MaximizeError<<T as alkat_core::target::TargetSpace>::Error>>
+pub fn alkat_runtime::optimize::maximize_assembled(model: alkat_core::model::assembly::Executable, request: alkat_core::model::assembly::likelihood::planning::SamplingRequest<'_>, initial: &[f64], objective: alkat_runtime::optimize::ObjectiveDescription, options: alkat_runtime::optimize::LbfgsOptions) -> core::result::Result<(alkat_runtime::optimize::OptimizationResult, alkat_core::model::assembly::likelihood::LikelihoodPlan), alkat_runtime::optimize::AssembledOptimizationError>
 pub fn alkat_runtime::optimize::maximize_with_cancel<T: alkat_core::target::LogDensityGradient + ?core::marker::Sized>(target: &T, initial: &[f64], objective: alkat_runtime::optimize::ObjectiveDescription, options: alkat_runtime::optimize::LbfgsOptions, cancelled: impl core::ops::function::FnMut() -> bool) -> core::result::Result<alkat_runtime::optimize::OptimizationResult, alkat_runtime::optimize::MaximizeError<<T as alkat_core::target::TargetSpace>::Error>>
 pub mod alkat_runtime::output
 pub enum alkat_runtime::output::Phase
@@ -637,6 +684,7 @@ impl alkat_runtime::output::DiagnosticTransition for alkat_runtime::output::Tran
 pub fn alkat_runtime::output::TransitionStats::diagnostic_stats(&self) -> alkat_runtime::output::TransitionStats
 pub fn alkat_runtime::output::run_chain_with_progress<C, R>(chain: &mut C, steps: usize, rng: &mut R, observe: impl core::ops::function::FnMut(&[f64], &<C as alkat_mcmc::MarkovChain>::Transition) -> core::ops::control_flow::ControlFlow<()>) -> core::result::Result<usize, <C as alkat_mcmc::MarkovChain>::Error> where C: alkat_mcmc::MarkovChain, R: rand_core::Rng + ?core::marker::Sized
 pub mod alkat_runtime::prelude
+pub use alkat_runtime::prelude::Execution
 #[non_exhaustive] pub enum alkat_runtime::prelude::DiagnosticError
 pub alkat_runtime::prelude::DiagnosticError::InvalidDraws
 pub alkat_runtime::prelude::DiagnosticError::Shape
@@ -664,12 +712,6 @@ impl<E> core::error::Error for alkat_runtime::draws::DrawError<E> where E: core:
 pub fn alkat_runtime::draws::DrawError<E>::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl<E> core::fmt::Display for alkat_runtime::draws::DrawError<E> where E: core::fmt::Display + core::error::Error + 'static
 pub fn alkat_runtime::draws::DrawError<E>::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub enum alkat_runtime::prelude::Execution<'a>
-pub alkat_runtime::prelude::Execution::Parallel(&'a rayon_core::thread_pool::ThreadPool)
-pub alkat_runtime::prelude::Execution::Sequential
-impl<'a> core::clone::Clone for alkat_runtime::ensemble::Execution<'a>
-pub fn alkat_runtime::ensemble::Execution<'a>::clone(&self) -> alkat_runtime::ensemble::Execution<'a>
-impl<'a> core::marker::Copy for alkat_runtime::ensemble::Execution<'a>
 #[non_exhaustive] pub enum alkat_runtime::prelude::ModernDiagnosticError
 pub alkat_runtime::prelude::ModernDiagnosticError::Nonfinite
 pub alkat_runtime::prelude::ModernDiagnosticError::Shape
@@ -769,8 +811,8 @@ impl alkat_runtime::session::Session
 pub fn alkat_runtime::session::Session::observables(&self) -> &[alkat_runtime::session::Observable]
 pub fn alkat_runtime::session::Session::plan(&self) -> alkat_runtime::session::RunPlan
 pub fn alkat_runtime::session::Session::provenance(&self) -> &alkat_runtime::session::Provenance
-pub fn alkat_runtime::session::Session::run<T, F, E, S>(&self, factory: F, execution: alkat_runtime::ensemble::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::target::LogDensityGradient<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
-pub fn alkat_runtime::session::Session::run_density<T, F, E, S>(&self, factory: F, execution: alkat_runtime::ensemble::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::density::LogDensity<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
+pub fn alkat_runtime::session::Session::run<T, F, E, S>(&self, factory: F, execution: alkat_core::model::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::target::LogDensityGradient<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
+pub fn alkat_runtime::session::Session::run_density<T, F, E, S>(&self, factory: F, execution: alkat_core::model::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::density::LogDensity<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
 pub struct alkat_runtime::prelude::SessionBuilder
 impl alkat_runtime::session::SessionBuilder
 pub fn alkat_runtime::session::SessionBuilder::build(self) -> core::result::Result<alkat_runtime::session::Session, alkat_runtime::session::ConfigurationError>
@@ -778,6 +820,7 @@ pub fn alkat_runtime::session::SessionBuilder::cancellation(self, cancel: tokio_
 pub fn alkat_runtime::session::SessionBuilder::collect(self, collect: bool) -> Self
 pub fn alkat_runtime::session::SessionBuilder::diagnostics(self, diagnostics: alkat_runtime::session::Diagnostics) -> Self
 pub fn alkat_runtime::session::SessionBuilder::draws(self, draws: usize) -> Self
+pub fn alkat_runtime::session::SessionBuilder::first_chain(self, id: alkat_runtime::output::ChainId) -> Self
 pub fn alkat_runtime::session::SessionBuilder::new(target_id: impl core::convert::Into<alloc::string::String>, dimension: usize, initial: alloc::vec::Vec<alloc::vec::Vec<f64>>) -> Self
 pub fn alkat_runtime::session::SessionBuilder::numerical_limit(self, limit: usize) -> Self
 pub fn alkat_runtime::session::SessionBuilder::observables(self, observables: alloc::vec::Vec<alkat_runtime::session::Observable>) -> Self
@@ -1101,6 +1144,7 @@ pub fn alkat_runtime::session::RunOutcome<E>::fmt(&self, f: &mut core::fmt::Form
 pub alkat_runtime::session::RunPlan::collected: bool
 pub alkat_runtime::session::RunPlan::diagnostics: alkat_runtime::session::Diagnostics
 pub alkat_runtime::session::RunPlan::draws: usize
+pub alkat_runtime::session::RunPlan::first_chain: alkat_runtime::output::ChainId
 pub alkat_runtime::session::RunPlan::initial: alloc::vec::Vec<alloc::vec::Vec<f64>>
 pub alkat_runtime::session::RunPlan::kernel: alkat_runtime::session::SamplerConfig
 pub alkat_runtime::session::RunPlan::numerical_limit: usize
@@ -1118,8 +1162,8 @@ impl alkat_runtime::session::Session
 pub fn alkat_runtime::session::Session::observables(&self) -> &[alkat_runtime::session::Observable]
 pub fn alkat_runtime::session::Session::plan(&self) -> alkat_runtime::session::RunPlan
 pub fn alkat_runtime::session::Session::provenance(&self) -> &alkat_runtime::session::Provenance
-pub fn alkat_runtime::session::Session::run<T, F, E, S>(&self, factory: F, execution: alkat_runtime::ensemble::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::target::LogDensityGradient<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
-pub fn alkat_runtime::session::Session::run_density<T, F, E, S>(&self, factory: F, execution: alkat_runtime::ensemble::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::density::LogDensity<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
+pub fn alkat_runtime::session::Session::run<T, F, E, S>(&self, factory: F, execution: alkat_core::model::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::target::LogDensityGradient<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
+pub fn alkat_runtime::session::Session::run_density<T, F, E, S>(&self, factory: F, execution: alkat_core::model::Execution<'_>, sink: &S) -> core::result::Result<alkat_runtime::session::RunOutcome<E>, alkat_runtime::session::ConfigurationError> where T: alkat_core::density::LogDensity<Error = E>, F: core::ops::function::Fn(alkat_runtime::output::ChainId) -> core::result::Result<T, E> + core::marker::Sync, E: core::error::Error + core::marker::Send + 'static, S: alkat_runtime::session::storage::Sink
 pub struct alkat_runtime::session::SessionBuilder
 impl alkat_runtime::session::SessionBuilder
 pub fn alkat_runtime::session::SessionBuilder::build(self) -> core::result::Result<alkat_runtime::session::Session, alkat_runtime::session::ConfigurationError>
@@ -1127,6 +1171,7 @@ pub fn alkat_runtime::session::SessionBuilder::cancellation(self, cancel: tokio_
 pub fn alkat_runtime::session::SessionBuilder::collect(self, collect: bool) -> Self
 pub fn alkat_runtime::session::SessionBuilder::diagnostics(self, diagnostics: alkat_runtime::session::Diagnostics) -> Self
 pub fn alkat_runtime::session::SessionBuilder::draws(self, draws: usize) -> Self
+pub fn alkat_runtime::session::SessionBuilder::first_chain(self, id: alkat_runtime::output::ChainId) -> Self
 pub fn alkat_runtime::session::SessionBuilder::new(target_id: impl core::convert::Into<alloc::string::String>, dimension: usize, initial: alloc::vec::Vec<alloc::vec::Vec<f64>>) -> Self
 pub fn alkat_runtime::session::SessionBuilder::numerical_limit(self, limit: usize) -> Self
 pub fn alkat_runtime::session::SessionBuilder::observables(self, observables: alloc::vec::Vec<alkat_runtime::session::Observable>) -> Self

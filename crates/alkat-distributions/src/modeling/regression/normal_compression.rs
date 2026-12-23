@@ -255,7 +255,8 @@ impl PreparedReferenceNormal {
             AffineOffset::Scalar(LikelihoodScalar::Fixed(value)) => (None, *value),
             AffineOffset::Rows(values) => (Some(values.as_ref()), 0.),
             AffineOffset::Scalar(LikelihoodScalar::Parameter { .. })
-            | AffineOffset::Grouped { .. } => return None,
+            | AffineOffset::Grouped { .. }
+            | AffineOffset::GroupedSlopes { .. } => return None,
         };
         let p = predictor.coefficients.len();
         let offset = |i| offsets.map_or(fixed, |values| values[i]);

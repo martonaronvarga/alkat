@@ -181,6 +181,17 @@ impl<'a> Matcher<'a, '_> {
         let right = self.normalize(site.tensor(right))?;
         let left_matrix = !left_scalar && matches!(self.operation(left), Some(Node::Matrix(..)));
         let right_matrix = !right_scalar && matches!(self.operation(right), Some(Node::Matrix(..)));
+        if !left_scalar
+            && !right_scalar
+            && ((!left_matrix && !right_matrix)
+                || matches!(self.operation(left), Some(Node::Add(_) | Node::Multiply(_)))
+                || matches!(
+                    self.operation(right),
+                    Some(Node::Add(_) | Node::Multiply(_))
+                ))
+        {
+            return self.slopes(left, right, rows);
+        }
         let (matrix, offset, scalar_map) = match (left_matrix, right_matrix) {
             (true, false) => (left, right, right_scalar),
             (false, true) => (right, left, left_scalar),
@@ -203,6 +214,88 @@ impl<'a> Matcher<'a, '_> {
             }
             _ => {}
         }
+        Some(predictor)
+    }
+
+    // Match X beta plus a sum of gathers from a single group-major
+    // identity pack, optionally scaled by fixed row data. Every expansion
+    // of a shared expression still spends traversal steps. Keep the gather
+    // arrays borrowed until their alignment has been checked.
+    fn slopes(&mut self, left: Site, right: Site, rows: usize) -> Option<AffinePredictor> {
+        let mut pending = vec![right, left];
+        let mut predictor = None;
+        let mut pack = None;
+        let mut indices = Vec::new();
+        let mut columns = Vec::new();
+        while let Some(site) = pending.pop() {
+            let (gather, multiplier) = match self.operation(site)? {
+                Node::Add([(a, false), (b, false)]) => {
+                    pending.push(self.normalize(site.tensor(b))?);
+                    pending.push(self.normalize(site.tensor(a))?);
+                    continue;
+                }
+                Node::Matrix(..) if predictor.is_none() => {
+                    predictor = Some(self.matrix(site, rows)?);
+                    continue;
+                }
+                Node::Multiply([a, b]) => {
+                    if self.shape(site.tensor(a))? != [rows]
+                        || self.shape(site.tensor(b))? != [rows]
+                    {
+                        return None;
+                    }
+                    let a = self.normalize(site.tensor(a))?;
+                    let b = self.normalize(site.tensor(b))?;
+                    match (self.fixed(a), self.fixed(b)) {
+                        (Some(z), None) => (b, Some(z)),
+                        (None, Some(z)) => (a, Some(z)),
+                        _ => return None,
+                    }
+                }
+                Node::Gather(..) => (site, None),
+                _ => return None,
+            };
+            let Node::Gather(input, ids) = self.operation(gather)? else {
+                return None;
+            };
+            let source = self.normalize(gather.tensor(input))?;
+            if pack.replace(source).is_some_and(|p| p != source) || ids.len() != rows {
+                return None;
+            }
+            indices.push(ids);
+            columns.push(multiplier);
+        }
+        let mut predictor = predictor?;
+        let effects = self.parameter_pack(pack?)?;
+        let q = columns.len();
+        if q == 0
+            || !effects.len().is_multiple_of(q)
+            || (effects.start < predictor.coefficients.end
+                && predictor.coefficients.start < effects.end)
+        {
+            return None;
+        }
+        let first = indices[0];
+        if first
+            .iter()
+            .any(|&i| i >= effects.len() || !i.is_multiple_of(q))
+        {
+            return None;
+        }
+        for (j, ids) in indices.iter().enumerate().skip(1) {
+            if ids
+                .iter()
+                .zip(first.iter())
+                .any(|(&i, &base)| i != base + j)
+            {
+                return None;
+            }
+        }
+        predictor.offset = AffineOffset::GroupedSlopes {
+            effects,
+            first: Arc::clone(first),
+            columns,
+        };
         Some(predictor)
     }
 
@@ -310,11 +403,18 @@ pub(super) fn discover(
         [argument] => Some(*argument),
         _ => None,
     };
+    // A slope block has its own reduction contract. Never advertise
+    // intercept-only or fixed-row sampling replacements for this graph.
+    let sampling = if matches!(predictor.offset, AffineOffset::GroupedSlopes { .. }) {
+        None
+    } else {
+        recipe.sampling.clone()
+    };
     Some(AffineCandidate {
         factor,
         predictor,
         law,
-        sampling: recipe.sampling.clone(),
+        sampling,
         argument,
         cut,
     })

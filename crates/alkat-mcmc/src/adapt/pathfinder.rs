@@ -698,23 +698,9 @@ fn cholesky<E: Error + 'static>(
     matrix: &[f64],
     dimension: usize,
 ) -> Result<Vec<f64>, PathfinderError<E>> {
-    let mut lower = vec![0.0; matrix.len()];
-    for row in 0..dimension {
-        for column in 0..=row {
-            let mut residual = matrix[row * dimension + column];
-            for k in 0..column {
-                residual -= lower[row * dimension + k] * lower[column * dimension + k];
-            }
-            if row == column {
-                if !residual.is_finite() || residual <= 0.0 {
-                    return Err(PathfinderError::NoApproximation);
-                }
-                lower[row * dimension + column] = residual.sqrt();
-            } else {
-                lower[row * dimension + column] = residual / lower[column * dimension + column];
-            }
-        }
-    }
+    let mut lower = matrix.to_vec();
+    alkat_math::matrix::cholesky_in_place::<alkat_math::matrix::RowMajor>(dimension, &mut lower)
+        .map_err(|_| PathfinderError::NoApproximation)?;
     Ok(lower)
 }
 

@@ -1,7 +1,7 @@
 //! Cold, target-local selection. The law proposes a checked implementation,
 //! and assembly still has the final say on ownership, cuts and replay safety.
 use super::{Executable, LikelihoodRoute, LikelihoodSamplingRequest, RefCell, Value};
-use crate::model::{ExecutionCost, cost::improves};
+use crate::model::{ExecutionCost, ExecutionPolicy};
 
 /// Allowed native replacements for one sampling target. Every choice keeps
 /// the authored evaluator available for numerical retries.
@@ -15,7 +15,7 @@ pub enum SamplingStrategy {
     Authored,
     /// Fuse the row calculation while retaining individual observations.
     Rows,
-    /// Prepare sufficient statistics or repeated-predictor groups.
+    /// Prepare sufficient statistics, repeated groups or native block reuse.
     Summary,
     /// Combine conditional likelihoods into one joint law.
     Joint,
@@ -301,6 +301,7 @@ pub struct SamplingRule {
 }
 
 pub(super) struct Inspection<'a> {
+    pub(super) counts: std::sync::Arc<super::ReuseCounts>,
     request: SamplingRequest<'a>,
     replay_slots: usize,
     pub(super) reference_ns: Option<f64>,
@@ -331,6 +332,7 @@ impl<'a> Inspection<'a> {
                     costs.total(SamplingStrategy::Authored, request.expected_evaluations)
                 }),
             replay_slots,
+            counts: Default::default(),
             decisions: RefCell::default(),
         }
     }
@@ -355,6 +357,7 @@ impl<'a> Inspection<'a> {
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, strategy)| strategy)?;
             let trial = Inspection {
+                counts: self.counts.clone(),
                 request: SamplingRequest {
                     strategy,
                     costs: None,
@@ -387,6 +390,9 @@ impl<'a> Inspection<'a> {
     }
 
     fn workspace_bytes(&self, dimension: usize, rule: &SamplingRule) -> usize {
+        if rule.route == LikelihoodRoute::Native {
+            return rule.scratch_bytes;
+        }
         // attach_isolated_likelihood owns two constrained buffers and one
         // mapped endpoint. Each cut adds scores and bounds (or masses).
         let endpoints = dimension
@@ -568,18 +574,16 @@ impl LikelihoodSamplingRequest<'_> {
         let workspace_bytes = inspection.workspace_bytes(self.constrained_dimension, &rule);
         let preparation_rows = self.pair_rows.unwrap_or(rule.rows);
         let mut estimated_ns = None;
+        let policy = ExecutionPolicy {
+            workspace_limit: request.workspace_limit,
+            preparation_limit: request.preparation_limit,
+            minimum_gain: request.costs.map_or(0., |costs| costs.minimum_gain),
+            ..ExecutionPolicy::new(request.expected_evaluations)
+        };
         let result = if !request.strategy.allows(&rule) {
             Err(SamplingRejection::Strategy)
-        } else if request
-            .workspace_limit
-            .is_some_and(|limit| workspace_bytes > limit)
-        {
-            Err(SamplingRejection::WorkspaceLimit)
-        } else if request
-            .preparation_limit
-            .is_some_and(|limit| preparation_rows > limit)
-        {
-            Err(SamplingRejection::PreparationLimit)
+        } else if let Err(reason) = policy.check(workspace_bytes, preparation_rows) {
+            Err(reason)
         } else if let Err(reason) = qualify() {
             Err(reason)
         } else if self.pair_rows.is_some() && rule.route != LikelihoodRoute::Pair {
@@ -588,13 +592,9 @@ impl LikelihoodSamplingRequest<'_> {
             estimated_ns = inspection
                 .reference_ns
                 .and_then(|_| costs.total(rule.strategy, request.expected_evaluations));
-            match estimated_ns.zip(inspection.reference_ns) {
-                Some((total, reference)) if improves(total, reference, costs.minimum_gain) => {
-                    Ok(None)
-                }
-                Some(_) => Err(SamplingRejection::Cost),
-                None => Err(SamplingRejection::UnknownCost),
-            }
+            policy
+                .compare(estimated_ns, inspection.reference_ns)
+                .map(|()| None)
         } else {
             prepare().map(Some)
         };

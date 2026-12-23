@@ -278,6 +278,8 @@ pub fn alkat_core::distribution::Distribution::event_shape(&self) -> alkat_core:
 pub fn alkat_core::distribution::Distribution::log_prob(&self, event: &Self::Event) -> core::result::Result<f64, Self::Error>
 pub fn alkat_core::distribution::Distribution::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_core::distribution::Distribution::support(&self) -> alkat_core::distribution::Support
+pub trait alkat_core::distribution::EventGradient: alkat_core::distribution::Distribution<Event = [f64]>
+pub fn alkat_core::distribution::EventGradient::event_gradient(&self, event: &[f64], output: &mut [f64]) -> core::result::Result<(), Self::Error>
 pub trait alkat_core::distribution::ParameterScore: alkat_core::distribution::Distribution
 pub fn alkat_core::distribution::ParameterScore::log_prob_event_parameter_score(&self, event: f64, output: &mut [f64]) -> core::result::Result<(f64, f64), Self::Error> where Self: alkat_core::distribution::ScalarEventScore + core::marker::Sized
 pub fn alkat_core::distribution::ParameterScore::log_prob_parameter_score(&self, event: &Self::Event, output: &mut [f64]) -> core::result::Result<f64, Self::Error>
@@ -330,6 +332,7 @@ pub alkat_core::model::assembly::AssemblyError::Name
 pub alkat_core::model::assembly::AssemblyError::NativeHvpChart
 pub alkat_core::model::assembly::AssemblyError::NativeHvpChart::block: usize
 pub alkat_core::model::assembly::AssemblyError::Numerical
+pub alkat_core::model::assembly::AssemblyError::NumericalFactor(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>)
 pub alkat_core::model::assembly::AssemblyError::PosteriorPotential
 pub alkat_core::model::assembly::AssemblyError::PosteriorPotential::index: usize
 pub alkat_core::model::assembly::AssemblyError::ScanReplayBudget
@@ -445,6 +448,7 @@ impl core::marker::StructuralPartialEq for alkat_core::model::assembly::FactorRo
 pub alkat_core::model::assembly::LikelihoodRoute::Authored
 pub alkat_core::model::assembly::LikelihoodRoute::Declined
 pub alkat_core::model::assembly::LikelihoodRoute::Isolated
+pub alkat_core::model::assembly::LikelihoodRoute::Native
 pub alkat_core::model::assembly::LikelihoodRoute::Ordered
 pub alkat_core::model::assembly::LikelihoodRoute::Pair
 pub alkat_core::model::assembly::LikelihoodRoute::Pattern
@@ -717,7 +721,9 @@ pub fn alkat_core::model::assembly::Executable::layout(&self) -> &alkat_core::tr
 impl alkat_core::model::assembly::Executable
 pub fn alkat_core::model::assembly::Executable::factors(&self) -> &[alkat_core::model::assembly::FactorMetadata]
 pub fn alkat_core::model::assembly::Executable::select_all(self) -> Self
+pub fn alkat_core::model::assembly::Executable::select_global_factors(self) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_core::model::assembly::Executable::select_likelihood(self) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_core::model::assembly::Executable::select_likelihood_factors(self, names: &[&str]) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_core::model::assembly::Executable::select_posterior(self) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_core::model::assembly::Executable::select_prior(self) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_core::model::assembly::Executable::selected_factors(&self) -> impl core::iter::traits::iterator::Iterator<Item = &alkat_core::model::assembly::FactorMetadata>
@@ -725,6 +731,7 @@ impl alkat_core::model::assembly::Executable
 pub fn alkat_core::model::assembly::Executable::graph(&self) -> impl core::iter::traits::iterator::Iterator<Item = alkat_core::model::assembly::GraphNode<'_>>
 pub fn alkat_core::model::assembly::Executable::source_capabilities(&self) -> alkat_core::model::assembly::SourceCapabilities
 impl alkat_core::model::assembly::Executable
+pub fn alkat_core::model::assembly::Executable::into_objective_with_plan(self, request: alkat_core::model::assembly::SamplingRequest<'_>) -> core::result::Result<(alkat_core::model::ComposedObjective<alkat_core::model::assembly::NativeModel>, alkat_core::model::assembly::LikelihoodPlan), alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>
 pub fn alkat_core::model::assembly::Executable::into_target_with_plan(self, request: alkat_core::model::assembly::SamplingRequest<'_>) -> core::result::Result<(alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeModel>, alkat_core::model::assembly::LikelihoodPlan), alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>
 pub fn alkat_core::model::assembly::Executable::into_target_with_reuse(self, expected_evaluations: usize, budget: &[[f64; 2]]) -> core::result::Result<alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeModel>, alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>
 pub fn alkat_core::model::assembly::Executable::into_target_with_reuse_report(self, expected_evaluations: usize, budget: &[[f64; 2]]) -> core::result::Result<(alkat_core::model::TransformedTarget<alkat_core::model::assembly::NativeModel>, alkat_core::model::assembly::LikelihoodPlan), alkat_core::model::ModelError<alkat_core::model::assembly::AssemblyError>>
@@ -797,9 +804,11 @@ pub alkat_core::model::assembly::LikelihoodPlan::decisions: alloc::vec::Vec<alka
 pub alkat_core::model::assembly::LikelihoodPlan::estimated_ns: core::option::Option<f64>
 pub alkat_core::model::assembly::LikelihoodPlan::executable_identity: u64
 pub alkat_core::model::assembly::LikelihoodPlan::expected_evaluations: usize
+pub alkat_core::model::assembly::LikelihoodPlan::includes_jacobian: bool
 pub alkat_core::model::assembly::LikelihoodPlan::likelihoods: alloc::vec::Vec<alloc::string::String>
 pub alkat_core::model::assembly::LikelihoodPlan::pattern_candidates: usize
 pub alkat_core::model::assembly::LikelihoodPlan::preparation_limit: core::option::Option<usize>
+pub alkat_core::model::assembly::LikelihoodPlan::roles: alloc::vec::Vec<alkat_core::model::assembly::FactorRole>
 pub alkat_core::model::assembly::LikelihoodPlan::roots: alloc::vec::Vec<alkat_core::model::assembly::Value>
 pub alkat_core::model::assembly::LikelihoodPlan::route: alkat_core::model::assembly::LikelihoodRoute
 pub alkat_core::model::assembly::LikelihoodPlan::strategy: alkat_core::model::assembly::SamplingStrategy
@@ -900,11 +909,19 @@ pub fn alkat_core::model::assembly::NativeModel::logp_grad(&self, q: &[f64], g: 
 impl core::ops::deref::Deref for alkat_core::model::assembly::NativeModel
 pub type alkat_core::model::assembly::NativeModel::Target = alkat_core::model::assembly::Executable
 pub fn alkat_core::model::assembly::NativeModel::deref(&self) -> &Self::Target
+pub struct alkat_core::model::assembly::NativeReuse<W>
+pub alkat_core::model::assembly::NativeReuse::extra_bytes: usize
+pub alkat_core::model::assembly::NativeReuse::kernel: &'static str
+pub alkat_core::model::assembly::NativeReuse::rows: usize
+pub alkat_core::model::assembly::NativeReuse::workspace: W
+impl<W: core::clone::Clone> core::clone::Clone for alkat_core::model::assembly::NativeReuse<W>
+pub fn alkat_core::model::assembly::NativeReuse<W>::clone(&self) -> alkat_core::model::assembly::NativeReuse<W>
 pub struct alkat_core::model::assembly::NativeRules<D: alkat_core::model::assembly::OperationDescriptor>
 pub alkat_core::model::assembly::NativeRules::batch: core::option::Option<alkat_core::model::assembly::BatchRule<D>>
 pub alkat_core::model::assembly::NativeRules::batch_workspace: fn(&D) -> <D as alkat_core::model::assembly::OperationDescriptor>::Workspace
 pub alkat_core::model::assembly::NativeRules::evaluate: alkat_core::model::assembly::NativeEvaluator<D>
 pub alkat_core::model::assembly::NativeRules::preparation: core::option::Option<alkat_core::model::assembly::ScalarPreparation<D>>
+pub alkat_core::model::assembly::NativeRules::reuse: core::option::Option<alkat_core::model::assembly::NativeReuse<fn(&D) -> <D as alkat_core::model::assembly::OperationDescriptor>::Workspace>>
 pub alkat_core::model::assembly::NativeRules::signature: alkat_core::model::assembly::PrimitiveSignature
 pub alkat_core::model::assembly::NativeRules::source: core::option::Option<alkat_core::model::assembly::SourceRule<D>>
 pub alkat_core::model::assembly::NativeRules::workspace: fn(&D) -> <D as alkat_core::model::assembly::OperationDescriptor>::Workspace
@@ -1479,6 +1496,12 @@ impl core::marker::StructuralPartialEq for alkat_core::model::tensor::WorkspaceB
 pub type alkat_core::model::tensor::BlockJvp<D, W> = fn(&D, alkat_core::model::tensor::BlockInputs<'_>, alkat_core::model::tensor::BlockTangents<'_>, &[f64], &mut [f64], &W) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>
 pub type alkat_core::model::tensor::BlockVjp<D, W> = fn(&D, alkat_core::model::tensor::BlockInputs<'_>, &[f64], &[f64], &mut [f64], &mut W) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>
 pub type alkat_core::model::tensor::BlockVjpJvp<D, W> = fn(&D, alkat_core::model::tensor::BlockInputs<'_>, alkat_core::model::tensor::BlockTangents<'_>, &[f64], [&[f64]; 2], &mut [f64], &W) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>
+pub enum alkat_core::model::Execution<'a>
+pub alkat_core::model::Execution::Parallel(&'a rayon_core::thread_pool::ThreadPool)
+pub alkat_core::model::Execution::Sequential
+impl<'a> core::clone::Clone for alkat_core::model::Execution<'a>
+pub fn alkat_core::model::Execution<'a>::clone(&self) -> alkat_core::model::Execution<'a>
+impl<'a> core::marker::Copy for alkat_core::model::Execution<'a>
 pub enum alkat_core::model::ModelError<E: core::error::Error + 'static>
 pub alkat_core::model::ModelError::Dimension
 pub alkat_core::model::ModelError::Evaluation(alkat_core::target::EvaluationError<E>)
@@ -1554,6 +1577,26 @@ impl core::fmt::Debug for alkat_core::model::ExecutionCost
 pub fn alkat_core::model::ExecutionCost::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_core::model::ExecutionCost
 impl core::marker::StructuralPartialEq for alkat_core::model::ExecutionCost
+pub struct alkat_core::model::ExecutionPolicy
+pub alkat_core::model::ExecutionPolicy::contexts: usize
+pub alkat_core::model::ExecutionPolicy::evaluations: usize
+pub alkat_core::model::ExecutionPolicy::minimum_gain: f64
+pub alkat_core::model::ExecutionPolicy::preparation_limit: core::option::Option<usize>
+pub alkat_core::model::ExecutionPolicy::reports: usize
+pub alkat_core::model::ExecutionPolicy::workspace_limit: core::option::Option<usize>
+impl alkat_core::model::ExecutionPolicy
+pub fn alkat_core::model::ExecutionPolicy::check(self, bytes: usize, rows: usize) -> core::result::Result<(), alkat_core::model::assembly::SamplingRejection>
+pub fn alkat_core::model::ExecutionPolicy::compare(self, total: core::option::Option<f64>, reference: core::option::Option<f64>) -> core::result::Result<(), alkat_core::model::assembly::SamplingRejection>
+pub fn alkat_core::model::ExecutionPolicy::new(evaluations: usize) -> Self
+pub fn alkat_core::model::ExecutionPolicy::total(self, cost: alkat_core::model::ExecutionCost) -> core::option::Option<f64>
+impl core::clone::Clone for alkat_core::model::ExecutionPolicy
+pub fn alkat_core::model::ExecutionPolicy::clone(&self) -> alkat_core::model::ExecutionPolicy
+impl core::cmp::PartialEq for alkat_core::model::ExecutionPolicy
+pub fn alkat_core::model::ExecutionPolicy::eq(&self, other: &alkat_core::model::ExecutionPolicy) -> bool
+impl core::fmt::Debug for alkat_core::model::ExecutionPolicy
+pub fn alkat_core::model::ExecutionPolicy::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_core::model::ExecutionPolicy
+impl core::marker::StructuralPartialEq for alkat_core::model::ExecutionPolicy
 pub struct alkat_core::model::PrimitiveModel<P, const N: usize>(pub P)
 impl<P: alkat_core::model::OpaquePrimitive<N>, const N: usize> alkat_core::model::ConstrainedModel for alkat_core::model::PrimitiveModel<P, N>
 pub type alkat_core::model::PrimitiveModel<P, N>::Error = alkat_core::model::PrimitiveError<<P as alkat_core::model::OpaquePrimitive<N>>::Error>
@@ -1563,6 +1606,8 @@ pub fn alkat_core::model::PrimitiveModel<P, N>::logp_grad(&self, input: &[f64], 
 pub struct alkat_core::model::SumModel<A, B>
 impl<A: alkat_core::model::ConstrainedModel, B: alkat_core::model::ConstrainedModel> alkat_core::model::SumModel<A, B>
 pub fn alkat_core::model::SumModel<A, B>::new(first: A, second: B) -> core::result::Result<Self, alkat_core::model::SumModelError<<A as alkat_core::model::ConstrainedModel>::Error, <B as alkat_core::model::ConstrainedModel>::Error>>
+impl<A: alkat_core::model::ConstrainedModel, B: alkat_core::model::ConstrainedModel> alkat_core::model::SumModel<A, B>
+pub fn alkat_core::model::SumModel<A, B>::with_execution(self, execution: alkat_core::model::Execution<'_>) -> impl alkat_core::model::ConstrainedModel<Error = alkat_core::model::SumModelError<<A as alkat_core::model::ConstrainedModel>::Error, <B as alkat_core::model::ConstrainedModel>::Error>> + use<'_, A, B> where A: core::marker::Send, B: core::marker::Send, <A as alkat_core::model::ConstrainedModel>::Error: core::marker::Send, <B as alkat_core::model::ConstrainedModel>::Error: core::marker::Send
 impl<A: alkat_core::model::ConstrainedModel, B: alkat_core::model::ConstrainedModel> alkat_core::model::ConstrainedModel for alkat_core::model::SumModel<A, B>
 pub type alkat_core::model::SumModel<A, B>::Error = alkat_core::model::SumModelError<<A as alkat_core::model::ConstrainedModel>::Error, <B as alkat_core::model::ConstrainedModel>::Error>
 pub fn alkat_core::model::SumModel<A, B>::dimension(&self) -> usize

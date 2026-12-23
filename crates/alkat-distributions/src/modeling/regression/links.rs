@@ -2,8 +2,7 @@
 use super::*;
 use crate::scalar::{BernoulliLogit, PoissonLog};
 use alkat_core::model::assembly::{
-    AffinePredictor, BoundedLikelihoodEvaluation, NativeRules, OperationDescriptor, SourceBody,
-    SourceRule,
+    AffinePredictor, BoundedLikelihoodEvaluation, NativeRules, OperationDescriptor,
 };
 use std::cell::RefCell;
 
@@ -286,16 +285,7 @@ impl BernoulliLogitRegression {
 impl OperationDescriptor for BernoulliLogitRegression {
     type Workspace = LinkRegressionWorkspace;
     fn rules(&self) -> NativeRules<Self> {
-        let mut rules = NativeRules::new(self.signature(), Self::workspace, Self::evaluate);
-        rules.batch_workspace = Self::batch_workspace;
-        rules.batch = self.batch_rule();
-        let body = self.source_rule().map(SourceBody::Generated);
-        rules.source = body.map(|body| SourceRule {
-            body,
-            gradient: self.source_gradient_rule(),
-            workspace: 0,
-        });
-        rules
+        batch_rules!(self)
     }
 }
 impl PoissonLogRegression {
@@ -428,16 +418,7 @@ impl PoissonLogRegression {
 impl OperationDescriptor for PoissonLogRegression {
     type Workspace = LinkRegressionWorkspace;
     fn rules(&self) -> NativeRules<Self> {
-        let mut rules = NativeRules::new(self.signature(), Self::workspace, Self::evaluate);
-        rules.batch_workspace = Self::batch_workspace;
-        rules.batch = self.batch_rule();
-        let body = self.source_rule().map(SourceBody::Generated);
-        rules.source = body.map(|body| SourceRule {
-            body,
-            gradient: self.source_gradient_rule(),
-            workspace: 0,
-        });
-        rules
+        batch_rules!(self)
     }
 }
 fn source<Y: std::fmt::Debug>(data: &RegressionData<Y>, event: &str, law: &str) -> String {

@@ -8,6 +8,25 @@ use alkat_core::distribution::{
 use rand::Rng;
 use std::f64::consts::{PI, TAU};
 
+// t = log(sqrt(x) / scale), dx/dt = 2x. Keep the ratio on log
+// scale so a representable density never requires forming scale².
+fn scaled_inverse_chi_log_sd<const N: usize>(df: Jet<N>, t: Jet<N>) -> Jet<N> {
+    let h = df * 0.5;
+    let base = if N == 0 && df.v == 1. {
+        Jet::c(0.5 * std::f64::consts::FRAC_2_PI.ln())
+    } else {
+        2_f64.ln() + h * h.ln() - h.lgamma()
+    };
+    base - df * t - (h.ln() - 2. * t).exp()
+}
+
+impl ScaledInverseChiSquared {
+    // The df=1 mixing law in relative log-SD coordinates.
+    pub(crate) fn unit_log_sd_density(t: f64) -> f64 {
+        scaled_inverse_chi_log_sd(Jet::<0>::c(1.), Jet::c(t)).v
+    }
+}
+
 #[cfg(test)]
 std::thread_local! {
     static DERIVATIVE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -121,11 +140,20 @@ impl Kernel {
         let [a, b, c, d] = p;
         match self.kind {
             Kind::BetaProportion => {
-                let alpha = a * b;
-                let beta = (1.0 - a) * b;
-                (alpha + beta).lgamma() - alpha.lgamma() - beta.lgamma()
-                    + (alpha - 1.0) * x.ln()
-                    + (beta - 1.0) * (-x).ln_1p()
+                let t = super::radial::beta_terms(
+                    a.v * b.v,
+                    (1. - a.v) * b.v,
+                    x.v,
+                    Some((x.v - a.v) * b.v),
+                );
+                Jet {
+                    v: t.logp,
+                    d: std::array::from_fn(|i| {
+                        x.d[i] * t.event
+                            + a.d[i] * (b.v * (t.alpha - t.beta))
+                            + b.d[i] * (t.log_precision / b.v)
+                    }),
+                }
             }
             Kind::GeneralizedExtremeValue => {
                 let z = (x - a) / b;
@@ -159,7 +187,7 @@ impl Kernel {
             Kind::Laplace => -(2.0 * b).ln() - ((x - a) / b).abs(),
             Kind::Logistic => {
                 let z = (x - a) / b;
-                -b.ln() - z - 2.0 * (-z).softplus()
+                -b.ln() - z.abs() - 2.0 * (-z.abs()).softplus()
             }
             Kind::Gumbel => {
                 let z = (x - a) / b;
@@ -219,17 +247,16 @@ impl Kernel {
                 -h * 2.0_f64.ln() - h.lgamma() - (h + 1.0) * x.ln() - 0.5 / x
             }
             Kind::ScaledInverseChiSquared => {
-                let h = a * 0.5;
-                let r = h * b * b;
-                h * r.ln() - h.lgamma() - (h + 1.0) * x.ln() - r / x
+                let log_x = x.ln();
+                let t = 0.5 * log_x - b.ln();
+                scaled_inverse_chi_log_sd(a, t) - 2_f64.ln() - log_x
             }
             Kind::FisherF => {
                 let h = a * 0.5;
                 let j = b * 0.5;
                 let log_ratio = a.ln() - b.ln();
-                h * log_ratio + (h - 1.0) * x.ln()
-                    - (h + j) * (log_ratio + x.ln()).softplus()
-                    - (h.lgamma() + j.lgamma() - (h + j).lgamma())
+                h * log_ratio + (h - 1.0) * x.ln() - (h + j) * (log_ratio + x.ln()).softplus()
+                    + h.beta_normalizer(j)
             }
             Kind::Rayleigh => x.ln() - 2.0 * a.ln() - 0.5 * (x / a) * (x / a),
             Kind::InverseGaussian => {
@@ -258,10 +285,7 @@ impl Kernel {
                 let alpha = 1.0 + d * (c - a) / (b - a);
                 let beta = 1.0 + d * (b - c) / (b - a);
                 let z = (x - a) / (b - a);
-                (alpha + beta).lgamma() - alpha.lgamma() - beta.lgamma()
-                    + (alpha - 1.0) * z.ln()
-                    + (beta - 1.0) * (-z).ln_1p()
-                    - (b - a).ln()
+                z.beta_logp(alpha, beta) - (b - a).ln()
             }
             Kind::VonMises => {
                 let i0 = spec_math::cephes64::i0e(b.v);

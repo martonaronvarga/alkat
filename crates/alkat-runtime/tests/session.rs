@@ -1106,3 +1106,467 @@ fn nonfinite_initial_evaluations_are_numerical_while_factory_errors_remain_backe
         Some(Failure::Target(Fault))
     ));
 }
+
+#[test]
+fn global_chain_indices_and_restarts_keep_rng_streams() {
+    assert!(
+        builder(hmc(), 2, 10)
+            .first_chain(ChainId(u64::MAX))
+            .build()
+            .is_err()
+    );
+    let run = |spec: SessionBuilder| {
+        spec.build()
+            .unwrap()
+            .run(
+                |_| Ok(Normal { dimension: 3 }),
+                Execution::Sequential,
+                &Discard,
+            )
+            .unwrap()
+    };
+    let mut full = run(builder(hmc(), 2, 50).first_chain(ChainId(u64::MAX - 1)));
+    let last = full.chains.pop().unwrap();
+    assert_eq!(last.chain, ChainId(u64::MAX));
+    let checkpoint = last.checkpoint.unwrap();
+    assert!(
+        builder(hmc(), 1, 100)
+            .restart(vec![checkpoint.clone()])
+            .build()
+            .is_err()
+    );
+    let resumed = run(builder(hmc(), 1, 100)
+        .first_chain(last.chain)
+        .restart(vec![checkpoint]));
+    let all = run(builder(hmc(), 2, 100).first_chain(ChainId(u64::MAX - 1)));
+    assert_eq!(resumed.chains[0].draws, all.chains[1].draws[50..]);
+    assert_eq!(resumed.chains[0].checkpoint, all.chains[1].checkpoint);
+}
+
+#[cfg(feature = "analysis")]
+mod campaign_fixture {
+    use super::*;
+    use alkat_runtime::{
+        analysis::campaign::{Campaign, Claim},
+        diagnostics::modern,
+    };
+    use std::{
+        fs,
+        path::Path,
+        process::{Child, Command},
+        time::Instant,
+    };
+
+    pub const LIMIT: usize = 65536;
+    pub const ROOT: &str = "ALKAT_SESSION_TEST_CAMPAIGN";
+    pub const ROLE: &str = "ALKAT_SESSION_TEST_RANK";
+
+    pub fn spawn(root: &Path, role: &str) -> Child {
+        spawn_test(root, role, "independent_campaign_reassembles_actual_chains")
+    }
+
+    pub fn spawn_test(root: &Path, role: &str, test: &str) -> Child {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(ROOT, root)
+            .env(ROLE, role)
+            .spawn()
+            .unwrap()
+    }
+
+    fn draws(id: ChainId, claim: &Claim<'_>, attempt: &str) -> Vec<u8> {
+        let session = claim
+            .session(vec![id.0 as f64 * 0.1; 3])
+            .sampler(hmc())
+            .draws(64)
+            .build()
+            .unwrap();
+        let path = claim.workspace().join(attempt);
+        let sink = DurableSink::create_new(&path, session.provenance(), LIMIT).unwrap();
+        let result = session
+            .run(
+                |chain| {
+                    assert_eq!(chain, id);
+                    Ok(Normal { dimension: 3 })
+                },
+                Execution::Sequential,
+                &sink,
+            )
+            .unwrap();
+        assert!(result.sink_failure.is_none() && result.chains[0].failure.is_none());
+        assert_eq!(result.chains[0].completed, 64);
+        drop(sink);
+        fs::read(path).unwrap()
+    }
+
+    pub fn verify(campaign: &Campaign) {
+        for id in campaign.shard(0, 1).unwrap() {
+            assert!(campaign.try_claim(id).unwrap().is_none());
+        }
+        let reference = builder(hmc(), 4, 64)
+            .build()
+            .unwrap()
+            .run(
+                |_| Ok(Normal { dimension: 3 }),
+                Execution::Sequential,
+                &Discard,
+            )
+            .unwrap();
+        campaign
+            .visit(|id, bytes| {
+                let mut reader = DrawReader::new(bytes, LIMIT).unwrap();
+                for draw in &reference.chains[id.0 as usize].draws {
+                    assert_eq!(reader.next_draw().unwrap().as_ref(), Some(draw));
+                }
+                assert!(reader.next_draw().unwrap().is_none());
+                Ok(())
+            })
+            .unwrap();
+        let columns: Vec<Vec<_>> = reference
+            .chains
+            .iter()
+            .map(|chain| chain.draws.iter().map(|d| d.position[0]).collect())
+            .collect();
+        assert_eq!(
+            campaign.summarize(0, 64).unwrap(),
+            modern::summarize(&columns.iter().map(Vec::as_slice).collect::<Vec<_>>()).unwrap()
+        );
+        assert!(campaign.summarize(0, 65).is_err());
+    }
+
+    fn signal(root: &Path, name: &str) {
+        File::create_new(root.join(name))
+            .unwrap()
+            .sync_all()
+            .unwrap();
+    }
+
+    fn wait(root: &Path, name: &str) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(90) {
+            if root.join(name).try_exists().unwrap() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+
+    pub fn worker(root: &Path, campaign: &Campaign, role: &str) {
+        match role {
+            "owner" => {
+                // Interrupt only our own subprocess. The kernel must release
+                // its lock without running Claim's destructor.
+                let id = ChainId(2);
+                let claim = campaign.try_claim(id).unwrap().unwrap();
+                let bytes = draws(id, &claim, "draws");
+                claim.complete(&bytes).unwrap();
+                let mut child = spawn(root, "interrupted");
+                let observed = wait(root, "contended");
+                child.kill().unwrap();
+                assert!(!child.wait().unwrap().success());
+                assert!(observed, "peer never confirmed contention");
+                assert!(campaign.summarize(0, 64).is_err());
+                signal(root, "released");
+                assert!(wait(root, "recovered"));
+                verify(campaign);
+                println!("owner verified all 256 draws and pooled diagnostics after worker loss");
+            }
+            "interrupted" => {
+                let id = ChainId(0);
+                let claim = campaign.try_claim(id).unwrap().unwrap();
+                // Stop between the durable write and immutable publication.
+                let _unpublished = draws(id, &claim, "abandoned");
+                signal(root, "held");
+                std::thread::sleep(Duration::from_secs(120));
+                panic!("worker interruption timed out");
+            }
+            "peer" => {
+                assert!(wait(root, "held"));
+                let id = ChainId(0);
+                assert!(
+                    matches!(campaign.try_claim(id),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock)
+                );
+                // Other units can make progress despite the busy first one.
+                worker(root, campaign, "1");
+                signal(root, "contended");
+                assert!(wait(root, "released"));
+                let claim = campaign.try_claim(id).unwrap().unwrap();
+                let bytes = draws(id, &claim, "retry");
+                assert_eq!(
+                    fs::read(claim.workspace().join("abandoned")).unwrap(),
+                    bytes
+                );
+                claim.complete(&bytes).unwrap();
+                verify(campaign);
+                signal(root, "recovered");
+                println!("peer observed WouldBlock, reclaimed unit zero and verified exact replay");
+            }
+            "0" | "1" => {
+                let rank = role.parse().unwrap();
+                for id in campaign.shard(rank, 2).unwrap() {
+                    let Some(claim) = campaign.try_claim(id).unwrap() else {
+                        continue;
+                    };
+                    let bytes = draws(id, &claim, "draws");
+                    claim.complete(&bytes).unwrap();
+                }
+            }
+            _ => panic!("unknown campaign role"),
+        }
+    }
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn interrupted_campaign_reclaims_a_durable_unpublished_unit() {
+    let dir = Directory::new();
+    let mut owner = campaign_fixture::spawn(&dir.0, "owner");
+    let mut peer = campaign_fixture::spawn(&dir.0, "peer");
+    let outcomes = [owner.wait().unwrap(), peer.wait().unwrap()];
+    assert!(outcomes.iter().all(std::process::ExitStatus::success));
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn independent_campaign_reassembles_actual_chains() {
+    use alkat_runtime::analysis::{Provenance, campaign::Campaign};
+    use campaign_fixture::{LIMIT, ROLE, ROOT};
+    use std::fs;
+    let identity = Provenance {
+        model: "normal".into(),
+        data: "synthetic-v1".into(),
+        source: "test binary".into(),
+        method: "HMC".into(),
+        settings: [("policy".into(), "step=.25,L=4,n=64,init=.1*id".into())].into(),
+    };
+    if let Some(path) = std::env::var_os(ROOT) {
+        let root = std::path::Path::new(&path);
+        let campaign = Campaign::open(root, &identity, [151; 32], 4, LIMIT).unwrap();
+        campaign_fixture::worker(root, &campaign, &std::env::var(ROLE).unwrap());
+        return;
+    }
+    let dir = Directory::new();
+    let campaign = Campaign::open(&dir.0, &identity, [151; 32], 4, LIMIT).unwrap();
+    let first = campaign.try_claim(ChainId(0)).unwrap().unwrap();
+    assert!(
+        matches!(campaign.try_claim(ChainId(0)),Err(e) if e.kind()==std::io::ErrorKind::WouldBlock)
+    );
+    drop(first);
+    assert!(campaign.summarize(0, 64).is_err());
+    assert!(campaign.shard(0, 0).is_err());
+    assert!(campaign.try_claim(ChainId(4)).is_err());
+    let workers = ["0", "1"].map(|role| campaign_fixture::spawn(&dir.0, role));
+    for mut worker in workers {
+        assert!(worker.wait().unwrap().success());
+    }
+    campaign_fixture::verify(&campaign);
+    assert!(
+        Campaign::open(
+            &dir.0,
+            &Provenance {
+                data: "changed".into(),
+                ..identity
+            },
+            [151; 32],
+            4,
+            LIMIT
+        )
+        .is_err()
+    );
+    fs::copy(dir.0.join("results/0"), dir.0.join("results/00")).unwrap();
+    assert!(campaign.summarize(0, 64).is_err());
+    fs::remove_file(dir.0.join("results/00")).unwrap();
+    fs::copy(dir.0.join("results/0"), dir.0.join("results/1")).unwrap();
+    assert!(campaign.summarize(0, 64).is_err());
+    assert!(campaign.try_claim(ChainId(1)).is_err());
+}
+
+#[cfg(feature = "analysis")]
+#[path = "session/partition.rs"]
+mod partition;
+
+#[cfg(feature = "analysis")]
+fn row_partition(
+    model: alkat_core::model::assembly::NativeModel,
+    shards: &[&[&str]],
+) -> Result<alkat_runtime::analysis::campaign::LikelihoodPartition, Box<dyn std::error::Error>> {
+    use alkat_core::model::assembly::{FactorRole, PointwiseLikelihood, PredictiveUnit};
+    use alkat_runtime::analysis::campaign::LikelihoodPartition;
+    let rows = model
+        .factors()
+        .iter()
+        .filter(|f| f.role() == FactorRole::Likelihood)
+        .map(|f| {
+            let name = f.name().unwrap();
+            PredictiveUnit {
+                name: name.into(),
+                factors: vec![name.into()],
+                observations: vec![name.into()],
+                conditioned_on: vec![],
+                integrated_out: vec![],
+            }
+        })
+        .collect();
+    Ok(LikelihoodPartition::new(
+        &PointwiseLikelihood::new(model, rows)?,
+        shards,
+    )?)
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn additive_campaign_uses_one_prior_and_one_chart() -> Result<(), Box<dyn std::error::Error>> {
+    use alkat_core::model::{
+        ConstrainedModel, SumModel, TransformedTarget,
+        assembly::{AssemblyError, ModelBuilder, NativeModel},
+    };
+    use alkat_runtime::analysis::{Provenance, campaign::Campaign};
+    fn model(y: &[f64], name: &str) -> Result<NativeModel, AssemblyError> {
+        let mut b = ModelBuilder::new();
+        let x = b.positive(name)?.expr();
+        let half = b.constant(-0.5)?;
+        for (i, &yi) in y.iter().enumerate() {
+            let offset = b.constant(-yi)?;
+            let residual = b.add(x, offset)?;
+            let square = b.multiply(residual, residual)?;
+            let value = b.multiply(half, square)?;
+            b.likelihood(&format!("row{i}"), value)?;
+        }
+        let prior = b.multiply(half, x)?;
+        b.prior("exponential", prior)?;
+        b.compile()
+    }
+    let dir = Directory::new();
+    let identity = Provenance {
+        model: "positive Gaussian mean".into(),
+        data: "y-v1".into(),
+        method: "conditional score".into(),
+        source: "test binary".into(),
+        settings: [("partition".into(), "rows [0,2), [2,5)".into())].into(),
+    };
+    let c = Campaign::open(&dir.0, &identity, [1; 32], 2, 1024)?;
+    let y = [0.1, 1.3, 1.7, -0.5, 2.1];
+    let full = model(&y, "mu")?;
+    let at = [2.];
+    let groups: &[&[&str]] = &[&["row0", "row1"], &["row2", "row3", "row4"]];
+    let partition = row_partition(model(&y, "mu")?, groups)?;
+    // Both IDs used to be able to publish the first two observations.
+    assert!(row_partition(model(&y, "mu")?, &[groups[0], groups[0]]).is_err());
+    let wrong_size = row_partition(
+        model(&y, "mu")?,
+        &[&["row0", "row1", "row2", "row3", "row4"]],
+    )?;
+    assert!(
+        c.try_claim(ChainId(0))?
+            .unwrap()
+            .complete_likelihood(&wrong_size.at(5, &at)?)
+            .is_err()
+    );
+    let request = partition.at(5, &at)?;
+    for i in [1, 0] {
+        assert!(c.conditional_likelihood(&request).is_err());
+        c.try_claim(ChainId(i))?
+            .unwrap()
+            .complete_likelihood(&request)?;
+    }
+    let other = row_partition(model(&y, "other")?, groups)?;
+    let swapped = row_partition(model(&y, "mu")?, &[groups[1], groups[0]])?;
+    for foreign in [
+        partition.at(6, &at)?,
+        partition.at(5, &[2.01])?,
+        other.at(5, &at)?,
+        swapped.at(5, &at)?,
+        wrong_size.at(5, &at)?,
+    ] {
+        assert!(c.conditional_likelihood(&foreign).is_err());
+    }
+    let partial = c.conditional_likelihood(&request)?;
+    let mut score = [91.];
+    assert!(partial.logp_grad(&[1.9], &mut score).is_err());
+    assert_eq!(score, [91.]);
+    let layout = full.executable().layout().clone();
+    let sum = SumModel::new(partial, model(&y, "mu")?.select_prior()?)?;
+    let joined = TransformedTarget::new(sum, layout)?;
+    let target = full.into_target()?;
+    let mut reference = [0.];
+    let q = [2_f64.ln()];
+    let value = joined.logp_grad(&q, &mut score)?;
+    assert!((value - target.logp_grad(&q, &mut reference)?).abs() < 1e-13);
+    assert!((score[0] - reference[0]).abs() < 1e-13);
+    assert!((score[0] - (2. * (y.iter().sum::<f64>() - 10. - 0.5) + 1.)).abs() < 1e-13);
+    Ok(())
+}
+
+#[cfg(feature = "analysis")]
+#[test]
+fn conditional_scores_cannot_be_republished_for_another_unit_or_campaign()
+-> Result<(), Box<dyn std::error::Error>> {
+    use alkat_core::model::assembly::ModelBuilder;
+    use alkat_runtime::analysis::{Provenance, campaign::Campaign};
+
+    let mut b = ModelBuilder::new();
+    let x = b.positive("rate")?.expr();
+    b.likelihood("data", x)?;
+    b.likelihood("replicate", x)?;
+    let partition = row_partition(b.compile()?, &[&["data"], &["replicate"]])?;
+    let identity = Provenance {
+        model: "two registrations".into(),
+        data: "fixture".into(),
+        method: "score".into(),
+        source: "test".into(),
+        settings: Default::default(),
+    };
+    let dir = Directory::new();
+    let open = |name, seed| Campaign::open(dir.0.join(name), &identity, [seed; 32], 2, 128);
+    let at = [1.0];
+    let request = partition.at(1, &at)?;
+    let short = Campaign::open(dir.0.join("short"), &identity, [1; 32], 2, 47)?;
+    assert!(
+        short
+            .try_claim(ChainId(0))?
+            .unwrap()
+            .complete_likelihood(&request)
+            .is_err()
+    );
+    assert!(!dir.0.join("short/conditional-point").try_exists()?);
+    let original = open("original", 1)?;
+    for id in original.shard(0, 1)? {
+        original
+            .try_claim(id)?
+            .unwrap()
+            .complete_likelihood(&request)?;
+    }
+    let mut records = Vec::new();
+    original.visit(|_, bytes| {
+        records.push(bytes.to_vec());
+        Ok(())
+    })?;
+    // Generic publication rechecksums its input. The contribution itself
+    // must still identify the requested unit, point and campaign manifest.
+    for (name, seed, ids) in [
+        ("duplicate", 1, [0, 0]),
+        ("permuted", 1, [1, 0]),
+        ("stale", 2, [0, 1]),
+        ("changed", 1, [0, 1]),
+    ] {
+        let c = open(name, seed)?;
+        // Keep the correct request identity so this exercises each inner tag.
+        std::fs::copy(
+            dir.0.join("original/conditional-point"),
+            dir.0.join(name).join("conditional-point"),
+        )?;
+        for (i, src) in ids.into_iter().enumerate() {
+            let mut payload = records[src].clone();
+            if name == "changed" && i == 1 {
+                let end = payload.len();
+                payload[end - 8..].copy_from_slice(&17_f64.to_le_bytes());
+            }
+            c.try_claim(ChainId(i as u64))?
+                .unwrap()
+                .complete(&payload)?;
+        }
+        assert!(c.conditional_likelihood(&request).is_err(), "{name}");
+    }
+    Ok(())
+}

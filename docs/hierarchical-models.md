@@ -235,6 +235,243 @@ positive chart for `tau`. Recover predictions from each draw of `mu`, physical
 `tau` and `subject_x` using the same fixed fraction. Changing it requires
 a fresh model and warmup. A posterior mode depends on the chosen measure.
 
+## Integrate Gaussian random slopes
+
+Use `GaussianSlopes` when each participant has an independent vector of
+Gaussian coefficients. For participant `h` the model is
+\(y_h = X_h\beta + Z_h u_h + \epsilon_h\), with
+\(u_h \sim N(0, LL^T)\) and \(\epsilon_h \sim N(0,\sigma^2 I)\).
+The factor integrates each entire vector analytically. It returns the
+normalized joint density conditional on \(\beta, L, \sigma\).
+
+```rust
+use alkat::distributions::modeling::GaussianSlopes;
+use alkat::model::assembly::ModelBuilder;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let y = [2.4, 1.1, 2.8, 1.9, 3.2, 1.4];
+    let participant = [7, 42, 7, 42, 7, 42];
+    // Row-major designs. Include an explicit intercept and a time slope.
+    let x = [1., 0., 1., 0., 1., 1., 1., 1., 1., 2., 1., 2.];
+    let model = GaussianSlopes::new(&y, &participant, &x, &x)?;
+    let value = model.log_likelihood(&[2., 0.3], 0.4, &[0.8, -0.1, 0.2])?;
+    assert!(value.is_finite());
+
+    let mut b = ModelBuilder::new();
+    let beta = [b.real("level")?.expr(), b.real("trend")?.expr()];
+    let sigma = b.positive("noise")?.expr();
+    let lower = [
+        b.positive("l11")?.expr(), b.real("l21")?.expr(), b.positive("l22")?.expr(),
+    ];
+    let factor = model.factor(&mut b, &beta, sigma, &lower)?;
+    b.likelihood("responses", factor)?;
+    let ex = b.finish()?.bind().compile()?.select_likelihood()?;
+    let request = alkat::model::assembly::SamplingRequest::new(200, &[[0.; 2]; 7]);
+    let (_objective, report) = ex.into_objective_with_plan(request)?;
+    assert_eq!(report.route, alkat::model::assembly::LikelihoodRoute::Native);
+    Ok(())
+}
+```
+
+Supply the lower Cholesky triangle by row in response units. The example
+uses \(L_{11}, L_{21}, L_{22}\). The second coefficient has standard
+deviation \(\sqrt{L_{21}^2+L_{22}^2}\). Add priors on the remaining
+parameters before posterior sampling. The random coefficients and their
+priors are already integrated. This explicit first-order factor accepts
+arbitrary numeric designs and one grouping variable. Its batch likelihood
+returns one joint marginal per occupied group, in ascending label order.
+
+The native planner reuses the covariance factorization for consecutive
+groups with bitwise identical transformed random designs. It rebuilds
+the first root on every parameter evaluation and retains group and score
+order. Use `with_square_root()` before binding to force augmented QR for
+multivariate blocks. By default Alkat uses guarded Cholesky and switches
+to QR when a Gram product could lose the unit prior. For authored graphs
+with independent priors, the [grouped Normal planner](modeling.md#include-group-specific-slopes)
+can integrate intercepts and slopes, recover joint conditional draws and
+predict for existing or new groups.
+
+## Compare repeated measures models
+
+For a Bayesian ANOVA, decide which participant effects to retain **before**
+choosing the fixed effect to test. This example tests a shape by color
+interaction while keeping participant intercepts and both participant
+slopes. Every participant has the four combinations in the same order.
+
+```rust
+use alkat::distributions::modeling::anova::{Anova, Factor, Integration, Term};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let rt = [49., 45., 48., 41., 50., 47., 48., 44.,
+              42., 41., 45., 40., 48., 46., 49., 41.];
+    let shape = [0, 0, 1, 1].repeat(4);
+    let color = [0, 1, 0, 1].repeat(4);
+    let id = [1, 2, 3, 4].map(|i| [i; 4]).concat();
+    let factors = [Factor::Fixed(&shape), Factor::Fixed(&color), Factor::Random(&id)];
+    let terms = [
+        Term::new(&[0]), Term::new(&[1]), Term::new(&[0, 1]), // fixed
+        Term::new(&[2]), Term::new(&[0, 2]), Term::new(&[1, 2]), // random
+    ];
+    let model = Anova::new(&rt, &factors, &terms)?;
+    let settings = Integration { draws: 4096, seed: 42 };
+    let interaction = model.compare(&[0, 1, 2, 3, 4, 5], &[0, 1, 3, 4, 5], settings)?;
+    println!("log BF {} (MCSE {})", interaction.log_bf, interaction.mcse);
+    let comparisons = model.compare_all(5, settings)?;
+    assert_eq!(comparisons.len(), 4);
+
+    // Check the conditional likelihood at the six physical variances g = 1.
+    use alkat::model::assembly::{LikelihoodRoute, SamplingRequest};
+    use alkat::target::LogDensityGradient;
+    let selected = [0, 1, 2, 3, 4, 5];
+    let ex = model.executable(&selected)?;
+    let request = SamplingRequest::new(200, &[[0.; 2]; 7]);
+    let (objective, plan) = ex.clone().select_likelihood()?.into_objective_with_plan(request)?;
+    let value = objective.logp_grad(&[0.; 6], &mut [0.; 6])?;
+    assert_eq!(plan.route, LikelihoodRoute::Native);
+    assert_eq!(value, model.log_bf_at(&selected, &[1.; 6])?);
+    let (_posterior, _) = ex.select_posterior()?.into_target_with_plan(request)?;
+    Ok(())
+}
+```
+
+`Term::new` takes **factor indices**. The two slices in `compare` take
+**term indices**. Both start at zero. The first model is the numerator.
+Positive log Bayes factors favor that model. An empty subset retains the
+grand mean and the residual variance. Each side reports its own log Bayes
+factor against this common reference.
+
+`compare_all` holds every random term fixed and compares hierarchical
+fixed-effect subsets against the random-only reference. In the example the
+four alternatives are shape, color, both additive effects and both effects
+with their interaction. The model budget includes the reference. Its
+estimate is shared, so the four comparisons have correlated errors. Use
+`compare` directly for a specific pair. These are pairwise comparisons
+without model prior odds or model-averaged inclusion probabilities.
+
+### Priors and integration
+
+This experimental calculation implements the categorical priors described by
+[Rouder et al. (2012)](https://doi.org/10.1016/j.jmp.2012.08.001) and the
+[BayesFactor ANOVA documentation](https://rdrr.io/cran/BayesFactor/man/anovaBF.html).
+Use complete finite data, with at least two observed levels per factor.
+Integer labels identify levels by equality. Fixed terms use orthonormal
+sum-to-zero contrasts, random factors use indicators and interactions
+multiply their columns. Crossed random factors are allowed. The largest
+grouping factor is eliminated locally and remaining columns enter a
+dense global calculation. For a global random main effect, rotating
+the indicators gives orthonormal contrasts plus a constant direction.
+A translation of the flat grand mean absorbs that direction with unit
+Jacobian. Its Normal prior integrates to one, so the global system can
+omit that column. Interactions retain the full random indicator basis.
+Individual expanded design and square-root buffers are limited to \(2^{24}\) cells.
+
+The common prior is \(d\mu\,d\sigma^2/\sigma^2\). Each term has an
+independent \(g=r^2/\chi^2_1\). Its coefficients have conditional variance
+\(g\sigma^2\). The default \(r\) is 0.5 for fixed effects and 1 for any
+term containing a random factor. Use `Term::new(&[0]).with_scale(0.7)`
+to change a scale. For a conditional check use
+`model.log_bf_at(&[0, 3], &[0.25, 1.0])`. The second argument contains
+the two **mixing variances** in the given term order.
+
+Alkat prepares orthogonal group summaries once. Participants with identical
+transformed designs share a factorization while retaining their separate
+response scatter and determinant contributions. At each set of variances
+the calculation integrates the coefficients, mean and residual variance.
+It averages the resulting ratios by importance sampling on log standard
+deviations. A deterministic mode search tunes a logistic proposal. Ten
+percent of draws come from the prior, and every draw uses the full mixture
+density. The reported log-scale Monte Carlo standard error (MCSE) uses
+the delta method. Check `effective_draws` and `max_weight` on both sides,
+increase draws and replicate with independent seeds before interpreting
+small differences. The error estimate cannot detect an unsampled mode.
+
+A perfect fit can make the evidence integral diverge. When the residual
+appears to vanish as all effect scales grow, Alkat checks subsets for
+nondecaying tails. It declines this extra search above ten terms. These
+numerical checks can also reject near-perfect fits and cannot certify
+propriety. The ANOVA priors assume independent effects. Use the Gaussian
+factor above to specify correlated coefficients in a separate model.
+
+### Optimize and schedule conditional evidence
+
+`executable` creates one positive parameter per selected term and a separate
+normalized `ScaledInverseChiSquared(1, r)` prior for each variance.
+Importance sampling evaluates the same law at `t = log(sqrt(g) / r)`
+and includes the change of variables `dg/dt = 2g`. The free coordinates are
+`log(g)` in the supplied order. Use `select_likelihood()` to reproduce
+`log_bf_at`. Use `select_posterior()` to include the mixing priors.
+`into_objective_with_plan` supplies the chart gradient to `maximize` while
+keeping the physical density measure. `into_target_with_plan` includes the
+change of variables for sampling. A mode of either surface cannot replace
+the integral over the mixing variances. See the [complete optimizer test](../tools/downstream-conformance/tests/gaussian_schedules.rs).
+
+Use `Anova::factor` to supply your own variance expressions and priors.
+The analytic score projects each whitened design column onto the global
+coefficient space and the normalized residual. For a global column with
+large mixing variance, subtracting nearly equal squared norms can erase
+the score. The corresponding unit prior row has the same residual
+projection up to sign and scale. Alkat uses the smaller of these two
+vectors in the projection. Repeated groups contribute
+their full multiplicity and response scatter. The native reuse plan saves
+the whitened blocks and local roots for this score pass only. A workspace
+limit can decline the extra storage. Inspect `plan.decisions` for the
+kernel, extra bytes and any rejection. Both Gaussian factors support
+native first derivatives. Generated source and curvature remain unavailable.
+
+`Anova::with_schedule` can choose a specific grouping factor, keep all
+coefficients in a dense system, disable design pooling or force local QR.
+`plan()` reports the resolved block widths and number of distinct systems.
+Use `Schedule::cheapest` only with cost estimates from matched, numerically
+checked runs. For binding and a decision trace use `Anova::with_costs`.
+Place the reference first. Supply a `model::ExecutionPolicy` with calls,
+contexts, reports, minimum gain and optional limits. An admissible reference
+wins ties and stays selected when its price is unknown. If the reference
+cannot bind or exceeds the workspace cap, the remaining candidates with
+valid prices compete in cost order. The gain threshold only applies to
+replacing a feasible reference. Equal costs preserve the order of the quotes.
+The cap covers one kernel workspace. Budget separately for immutable data,
+workers and the integration bank. These choices precede assembly. The runtime
+workspace plan preserves the arithmetic of the selected binding.
+
+For independent evaluations pass `alkat::ensemble::Execution::Sequential`
+or `Execution::Parallel(&pool)` to `log_bf_batch` or `compare_with_execution`.
+Use the same bounded Rayon pool as for independent chains. Parallel
+evaluation preserves serial draw and weight order. Use
+`compare_all_with_execution` for the independent model bank and
+`compare_all_shared_with_execution` for the common proposal. A shared
+bank worker evaluates every model for a draw, including its denominator.
+The caller generates proposals and updates paired moments in draw order.
+Compare total time to the same precision, including tuning and repeated seeds.
+`log_bf_models_at` shares local solves at a common point in the full term
+order. `compare_all_shared` uses that reuse across the model bank with a
+common proposal, marginal proposal densities and a paired MCSE. A
+two-column QR factorization measures the distance between normalized
+weights even when the evidence estimates are highly correlated. Compare
+effective draw counts with separate fits. A full-model proposal can
+concentrate too narrowly for a smaller model.
+
+### Reproduce the BayesFactor comparison
+
+With R and BayesFactor 0.9.12-4.8 installed, run from the repository root.
+
+```sh
+export CARGO_TARGET_DIR="$(mktemp -d)"
+cargo build --locked --release --manifest-path tools/downstream-conformance/Cargo.toml --example anova
+Rscript --vanilla tools/downstream-conformance/r/anova.R "$CARGO_TARGET_DIR/release/examples/anova"
+```
+
+The [R check](../tools/downstream-conformance/r/anova.R) passes the package's
+`puzzles` data to the [public Rust example](../tools/downstream-conformance/examples/anova.rs).
+It checks six conditional values against dense observation covariances and
+six integrated values against `lmBF` and independent quadrature. The
+optional `--replicate` argument after the executable repeats all six
+Alkat estimates with twelve seed pairs and reports errors in MCSE units.
+The shape comparison keeps the random shape slope in both models when slopes
+are enabled. The cell means have exactly zero interaction. In this balanced
+fixture the log ratio for adding the interaction is
+\(\log(2)+3/2+\log\Phi(-\sqrt{3})\), about −0.985733, under both structures.
+The agreement of those two ratios is specific to this fixture.
+
 ## Qualify an unknown-scale Gaussian hierarchy
 
 The checkout example

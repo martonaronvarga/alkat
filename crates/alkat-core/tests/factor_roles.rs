@@ -25,6 +25,39 @@ fn named(potential: bool) -> NativeModel {
 }
 
 #[test]
+fn global_selection_preserves_the_complement_without_reclassifying_potentials() {
+    let global = named(true)
+        .select_likelihood()
+        .unwrap()
+        .into_executable()
+        .select_global_factors()
+        .unwrap()
+        .into_native_model();
+    assert_eq!(
+        global
+            .selected_factors()
+            .map(|f| f.role())
+            .collect::<Vec<_>>(),
+        [FactorRole::Prior, FactorRole::Potential]
+    );
+    let mut g = [0.];
+    assert_eq!(global.logp_grad(&[2.], &mut g).unwrap(), 6.);
+    assert_eq!(g, [5.]);
+    assert!(matches!(
+        global.select_posterior(),
+        Err(AssemblyError::PosteriorPotential { .. })
+    ));
+    let mut b = ModelBuilder::new();
+    let x = b.real("x").unwrap().expr();
+    b.likelihood("data", x).unwrap();
+    let plan = b.compile().unwrap().into_executable();
+    assert!(matches!(
+        plan.select_global_factors(),
+        Err(AssemblyError::Empty)
+    ));
+}
+
+#[test]
 fn consuming_views_preserve_terms_coordinates_and_chart_semantics() {
     let objective = named(false)
         .select_likelihood()
@@ -370,4 +403,68 @@ fn finite_opaque_primal_with_singular_score_is_not_admitted_by_zero_downstream_w
     assert_eq!(g, [99.]);
     assert_eq!(model.logp_grad(&[2.], &mut g).unwrap(), 0.);
     assert_eq!(g, [0.]);
+}
+
+#[test]
+fn independent_regions_join_before_the_single_parameter_chart() {
+    use alkat_core::model::{Execution, SumModel};
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap();
+    for mode in [Execution::Sequential, Execution::Parallel(&pool)] {
+        let regions = SumModel::new(
+            named(false).select_likelihood().unwrap(),
+            named(false).select_prior().unwrap(),
+        )
+        .unwrap()
+        .with_execution(mode);
+        let mut g = [0.];
+        assert_eq!(regions.logp_grad(&[2.], &mut g).unwrap(), 8.);
+        assert_eq!(g, [8.]);
+        assert!(regions.logp_grad(&[], &mut g).is_err());
+    }
+}
+
+#[test]
+fn named_likelihood_subsets_retain_only_whole_terms_and_their_dependencies()
+-> Result<(), AssemblyError> {
+    let mut b = ModelBuilder::new();
+    let x = b.real("x")?.expr();
+    let y = b.real("y")?.expr();
+    let square = b.multiply(x, x)?;
+    let bad = b.log(y)?;
+    b.likelihood("first", square)?;
+    b.prior("shared", square)?;
+    b.likelihood("omitted", bad)?;
+    b.potential("penalty", x)?;
+    b.likelihood("second", square)?;
+    b.likelihood("last", x)?;
+    let graph = b.compile()?.into_executable();
+    for names in [
+        &[][..],
+        &["first", "first"],
+        &["first", "unknown"],
+        &["shared"],
+        &["penalty"],
+    ] {
+        assert!(graph.clone().select_likelihood_factors(names).is_err());
+    }
+    let subset = graph
+        .select_likelihood_factors(&["last", "second", "first"])?
+        .into_native_model();
+    assert_eq!(
+        subset
+            .selected_factors()
+            .map(|f| f.name().unwrap())
+            .collect::<Vec<_>>(),
+        ["first", "second", "last"]
+    );
+    let mut grad = [f64::NAN; 2];
+    assert_eq!(subset.logp_grad(&[2., -1.], &mut grad)?, 10.);
+    assert_eq!(grad, [9., 0.]);
+    let restored = subset.select_likelihood()?;
+    assert_eq!(restored.selected_factors().count(), 4);
+    assert!(restored.logp_grad(&[2., -1.], &mut grad).is_err());
+    Ok(())
 }

@@ -1,7 +1,25 @@
 //! Distribution-backed factors for typed model assembly.
+// All generated scalar-batch descriptors install the same optional rules.
+// The individual laws retain control of the capability checks and kernels.
+macro_rules! batch_rules {
+    ($law:expr) => {{
+        use alkat_core::model::assembly::{SourceBody, SourceRule};
+        let mut rules = NativeRules::new($law.signature(), Self::workspace, Self::evaluate);
+        rules.batch_workspace = Self::batch_workspace;
+        rules.batch = $law.batch_rule();
+        rules.source = $law.source_rule().map(|generate| SourceRule {
+            body: SourceBody::Generated(generate),
+            gradient: $law.source_gradient_rule(),
+            workspace: 0,
+        });
+        rules
+    }};
+}
+pub mod anova;
 mod builder;
 mod cholesky_normal;
 mod gaussian_effect;
+mod gaussian_slopes;
 mod normal;
 mod observations;
 mod wiener;
@@ -29,11 +47,23 @@ pub use builder::ModelBuilderExt;
 pub use cholesky_normal::CholeskyNormalMatch;
 pub use cholesky_normal::{CholeskyNormalBatch, CholeskyNormalBatchWorkspace};
 pub use gaussian_effect::{GaussianCoordinates, GaussianEffect};
+pub use gaussian_slopes::{GaussianSlopes, GaussianSlopesWorkspace, GroupedGaussianError};
 pub use normal::{NormalBatch, NormalBatchWorkspace, NormalFactor};
 #[doc(hidden)]
 pub use regression::normal_compression::PreparedReferenceNormal;
 fn error(e: impl std::error::Error + Send + Sync + 'static) -> E {
-    E::Factor(Box::new(e))
+    let source: Box<dyn std::error::Error + Send + Sync> = Box::new(e);
+    if matches!(
+        source.downcast_ref::<GroupedGaussianError>(),
+        Some(GroupedGaussianError::Numerical)
+    ) || matches!(
+        source.downcast_ref::<anova::AnovaError>(),
+        Some(anova::AnovaError::Gaussian(GroupedGaussianError::Numerical))
+    ) {
+        E::NumericalFactor(source)
+    } else {
+        E::Factor(source)
+    }
 }
 // Typed source state is constructed once per generated target. Native setup and
 // heap storage stay outside the fixed float-arena receipt; no TLS workspace.

@@ -7,17 +7,20 @@ use alkat_core::distribution::{
 };
 use rand::{Rng, RngExt};
 use statrs::function::gamma::{digamma, ln_gamma};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 mod continuous;
 mod discrete;
 mod jet;
 mod links;
 mod ordinal;
+mod radial;
 pub use continuous::*;
 pub use discrete::*;
 pub use links::*;
 pub use ordinal::*;
+pub(crate) use radial::{StudentRadial, student_normalizer};
+use radial::{beta_normalizer, psi_difference};
 
 pub(crate) const LN_TAU: f64 = 1.8378770664093453;
 
@@ -28,9 +31,21 @@ pub(crate) fn normal_scale_log(scale: f64) -> f64 {
     scale.ln()
 }
 
+// Opposite finite endpoints can overflow even when the ratio is small.
 #[inline]
-fn normal_logp(z: f64, scale: f64) -> f64 {
-    -0.5 * z * z - scale.ln() - 0.5 * LN_TAU
+pub(crate) fn standardized<S: pulp::Simd>(
+    simd: S,
+    x: S::f64s,
+    mu: S::f64s,
+    scale: S::f64s,
+) -> S::f64s {
+    let delta = simd.sub_f64s(x, mu);
+    let finite = simd.less_than_f64s(simd.abs_f64s(delta), simd.splat_f64s(f64::INFINITY));
+    let half = |v| simd.mul_f64s(v, simd.splat_f64s(0.5));
+    simd.div_f64s(
+        simd.select_f64s(finite, delta, simd.sub_f64s(half(x), half(mu))),
+        simd.select_f64s(finite, scale, half(scale)),
+    )
 }
 
 // Shared scalar/packet arithmetic. No reassociation, reciprocal substitution or
@@ -43,7 +58,7 @@ pub(crate) fn normal_standardized_value<S: pulp::Simd>(
     scale: S::f64s,
     log_scale: S::f64s,
 ) -> (S::f64s, S::f64s) {
-    let z = simd.div_f64s(simd.sub_f64s(event, location), scale);
+    let z = standardized(simd, event, location, scale);
     let value = simd.sub_f64s(
         simd.sub_f64s(
             simd.mul_f64s(simd.mul_f64s(simd.splat_f64s(-0.5), z), z),
@@ -62,14 +77,15 @@ pub(crate) fn normal_local_scores<S: pulp::Simd>(
     // IEEE division is sign-symmetric for admitted finite operands. Share the
     // event/location quotient without replacing division by a reciprocal.
     let location = simd.div_f64s(z, scale);
-    [
-        simd.neg_f64s(location),
-        location,
-        simd.div_f64s(
-            simd.sub_f64s(simd.mul_f64s(z, z), simd.splat_f64s(1.)),
-            scale,
-        ),
-    ]
+    let square = simd.mul_f64s(z, z);
+    // At square overflow the unit subtraction is negligible. Divide
+    // first in that lane, retaining the usual order near |z| = 1.
+    let width = simd.select_f64s(
+        simd.less_than_f64s(square, simd.splat_f64s(f64::INFINITY)),
+        simd.div_f64s(simd.sub_f64s(square, simd.splat_f64s(1.)), scale),
+        simd.mul_f64s(location, z),
+    );
+    [simd.neg_f64s(location), location, width]
 }
 
 #[cfg(test)]
@@ -211,27 +227,20 @@ impl Scalar {
         }
         let Self { law, a, b, c } = self;
         let value = match law {
-            Law::Normal => {
-                let z = (x - a) / b;
-                normal_logp(z, b)
-            }
+            Law::Normal => normal_standardized_value(pulp::Scalar, x, a, b, normal_scale_log(b)).1,
             Law::Student => {
                 if x.is_infinite() {
                     return Ok(f64::NEG_INFINITY);
                 }
-                let z = (x - b) / c;
-                ln_gamma((a + 1.0) * 0.5)
-                    - ln_gamma(a * 0.5)
-                    - 0.5 * (a.ln() + PI.ln())
-                    - c.ln()
-                    - (a + 1.0) * (z.hypot(a.sqrt()).ln() - 0.5 * a.ln())
+                let (radial, _) = StudentRadial::scalar(a, x, b, c);
+                student_normalizer(a, 1) - c.ln() - radial.penalty()
             }
             Law::LogNormal => {
                 if x <= 0.0 || x == f64::INFINITY {
                     return Ok(f64::NEG_INFINITY);
                 }
-                let z = (x.ln() - a) / b;
-                -0.5 * z * z - b.ln() - 0.5 * LN_TAU - x.ln()
+                let lx = x.ln();
+                normal_standardized_value(pulp::Scalar, lx, a, b, normal_scale_log(b)).1 - lx
             }
             Law::Exponential => {
                 if x < 0.0 {
@@ -250,9 +259,7 @@ impl Scalar {
                 if !(0.0..=1.0).contains(&x) {
                     return Ok(f64::NEG_INFINITY);
                 }
-                ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b)
-                    + power_log(a - 1.0, x)
-                    + power_log(b - 1.0, 1.0 - x)
+                radial::beta_terms(a, b, x, None).logp
             }
         };
         checked(value)
@@ -264,30 +271,24 @@ impl Scalar {
         let Self { law, a, b, c } = self;
         let result = match law {
             Law::Normal => {
-                let z = (x - a) / b;
-                (-z / b, [z / b, (z * z - 1.0) / b, 0.0], 2)
+                let z = standardized(pulp::Scalar, x, a, b);
+                let [event, location, width] = normal_local_scores(pulp::Scalar, z, b);
+                (event, [location, width, 0.], 2)
             }
             Law::LogNormal => {
                 if x <= 0.0 {
                     return Err(E::Observation);
                 }
-                let z = (x.ln() - a) / b;
-                (-(1.0 + z / b) / x, [z / b, (z * z - 1.0) / b, 0.0], 2)
+                let z = standardized(pulp::Scalar, x.ln(), a, b);
+                let [_, location, width] = normal_local_scores(pulp::Scalar, z, b);
+                (-(1.0 + location) / x, [location, width, 0.0], 2)
             }
             Law::Student => {
-                let z = (x - b) / c;
-                let norm = z.hypot(a.sqrt());
-                let w = (a.sqrt() / norm).powi(2);
-                let location = (a + 1.0) * (z / norm) / norm / c;
-                let nu = 0.5
-                    * (digamma((a + 1.0) * 0.5)
-                        - digamma(a * 0.5)
-                        - a.recip()
-                        - 2.0 * (norm.ln() - 0.5 * a.ln())
-                        + (a + 1.0) / a * (1.0 - w));
+                let (radial, z) = StudentRadial::scalar(a, x, b, c);
+                let location = (radial.scaled_score(z) / c) * radial.shrink;
                 (
                     -location,
-                    [nu, location, ((a + 1.0) * (1.0 - w) - 1.0) / c],
+                    [radial.df_score(), location, radial.width_score(z, c)],
                     3,
                 )
             }
@@ -311,15 +312,8 @@ impl Scalar {
                 if x <= 0.0 || x >= 1.0 {
                     return Err(E::Observation);
                 }
-                (
-                    (a - 1.0) / x - (b - 1.0) / (1.0 - x),
-                    [
-                        digamma(a + b) - digamma(a) + x.ln(),
-                        digamma(a + b) - digamma(b) + (-x).ln_1p(),
-                        0.0,
-                    ],
-                    2,
-                )
+                let terms = radial::beta_terms(a, b, x, None);
+                (terms.event, [terms.alpha, terms.beta, 0.], 2)
             }
         };
         Ok(result)
@@ -572,7 +566,7 @@ macro_rules! shapes {
                 let normalizer = if matches!(Law::$law, Law::Gamma) {
                     a * b.ln() - ln_gamma(a)
                 } else {
-                    ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b)
+                    beta_normalizer(a, b)
                 };
                 if !normalizer.is_finite() {
                     return Err(E::Numerical);

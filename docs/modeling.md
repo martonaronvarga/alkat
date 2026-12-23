@@ -317,7 +317,11 @@ descriptors but do not require their source primals.
 For custom mathematical operations, implement `OperationDescriptor`: retain
 graph-independent immutable data and return a typed `NativeRules` bundle with
 the logical signature, workspace factory and fused value/local-score function.
-Source, scalar preparation and row reporting are independently optional rules.
+Use `NativeRules::new` to initialize the bundle. Source, scalar preparation,
+row reporting and exact workspace reuse are optional. A `NativeReuse` rule
+can supply a different private workspace initializer for the same evaluator.
+It must preserve input checks, score order, failures and subsequent calls.
+Scalar preparation takes precedence when both rules are present.
 Register ordered graph inputs separately with
 `builder.primitive(&inputs, descriptor)`. Registration validates argument counts, shape
 overflow, names and handle ownership. Arbitrary existing `custom` callbacks remain
@@ -755,6 +759,23 @@ supplied budget and uses the authored evaluation when the bound fails.
 Likelihood and MAP objectives use their existing objective constructor.
 Predictive reports for the conditional model retain the authored factors.
 
+### Use the selected factors in an optimization
+
+`alkat::optimize::maximize_assembled` takes an executable, a planning request,
+the initial point, the objective description and L-BFGS options. It derives
+the objective kind from the selected roles. Likelihood terms alone give a
+likelihood. Adding declared priors gives a posterior. A potential,
+unclassified term or absence of likelihood terms gives `Other`. You still
+supply the measure and provenance. The resulting `LikelihoodPlan` records
+the roles and `includes_jacobian`. The latter is false for optimization
+and true for a sampling density.
+
+For two independent additive regions sharing constrained coordinates,
+`model::SumModel::with_execution` can use the same bounded pool as the
+chains. Each side owns a workspace. Both sides may run on failure, so use
+side-effect-free evaluators. The sum retains left-to-right error priority
+and addition order. Wrap the sum in the chart once.
+
 ### Inspect or restrict a sampling plan
 
 Call `into_target_with_reuse_report` with the same arguments to inspect
@@ -1133,6 +1154,36 @@ conditions on the coefficients and any parameterized scales. The row
 report conditions on the coefficients, any parameterized residual scale
 and the row's effect. These reports have different predictive units and
 answer different leave-out questions.
+
+#### Include group-specific slopes
+
+Use the same `plan_grouped_normal_elimination` request for independent
+Gaussian coefficient priors. Add a sum of gathers from one identity
+vector to the fixed reference matrix product. For an intercept and slope,
+gather indices `2 * group` and `2 * group + 1` in that order. Multiply
+the second gather by the fixed row predictor. Each coefficient needs a
+centered scalar Normal prior with the same scale across groups for its
+column. `descriptor.effect_scales()` gives those scales in column order.
+
+With `n` rows, `h` groups, `p` fixed columns and `q` random columns, the
+slope work estimate is `(n + h * (p + 1)) * (p + q + 1)^2`. Preparation
+uses a square root per group. Recovery solves the augmented system with
+the prior included. Even independent prior coefficients can become
+correlated after observing a group's data. `moments` returns the marginal
+variances. `draw` samples the entire conditional vector for each group.
+Groups without observations keep their priors.
+
+For slope predictions, supply each row's fixed columns followed by its
+random columns, including a one for a random intercept. For an intercept
+alone, keep supplying only the fixed columns. Equal group IDs share one
+coefficient vector within a prediction. Existing and new IDs are distinct.
+The marginal report lists every integrated coefficient of the group.
+The conditional row report lists those coefficients as conditioning inputs.
+
+For correlated coefficients use the explicit
+[Gaussian random-coefficient factor](hierarchical-models.md#integrate-gaussian-random-slopes).
+For categorical model comparisons see
+[Bayesian ANOVA](hierarchical-models.md#compare-repeated-measures-models).
 
 ### Inspect or diagnose native CPU execution
 

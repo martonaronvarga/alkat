@@ -51,7 +51,7 @@ impl NativeModel {
     pub fn batch_likelihood_for_factor(self, name: &str) -> Result<BatchLikelihood, AssemblyError> {
         Self::batch_report(
             self.into_executable()
-                .select_likelihood_factor(name)?
+                .select_likelihood_factors(&[name])?
                 .into_native_model(),
         )
     }

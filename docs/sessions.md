@@ -44,8 +44,214 @@ The factory creates a separate target inside each chain worker. This supports
 models with local reusable scratch that cannot be shared across threads. Keep the
 pool alive until the run finishes. Alkat does not install or resize a global pool.
 
-Logical chain IDs come from the input order. A parallel run may interleave output
-differently, while the per-chain random streams remain tied to those IDs.
+Logical chain IDs start at zero by default. To run a contiguous subset on
+another worker, use `SessionBuilder::first_chain(ChainId(start))` with that
+subset of the original initial points and the original seed. IDs advance in
+input order. The factory, RNG stream, draw records and checkpoint all use
+the global ID. Restart with the same IDs. Keep ranges disjoint.
+
+### Coordinate independent workers
+
+With the `analysis` feature, `alkat::analysis::campaign::Campaign` coordinates
+independent units on a trusted shared filesystem. It requires cross-host
+exclusive file locks and atomic hard links on the same filesystem. Verify
+those operations on your storage before use. Launch workers yourself and
+give each a zero-based rank and the worker count.
+
+1. Open a common directory with `Campaign::open`. Supply the same
+   `analysis::Provenance`, master seed, unit count and maximum result bytes
+   on every worker. Record the data partition, input order, initial points,
+   numerical policy, requested outputs, model and build in the identity.
+   The caller is responsible for matching those declarations to the work.
+2. Iterate `campaign.shard(rank, workers)?`. Call `try_claim(id)` for each ID.
+   Skip verified completions. A busy claim returns `WouldBlock`. Keep the
+   claim alive while writing checkpoints under `claim.workspace()`. Retry
+   abandoned work with its original ID, using fresh paths for new attempts.
+3. For an independent chain, start from `claim.session(initial)` and set
+   the declared kernel, warmup and number of draws. Check completion and
+   the sink outcome before publishing the finished durable draw file with
+   `claim.complete(&bytes)`. For bootstrap or validation units, derive the
+   stream with `ensemble::chain_rng(seed, id)` and publish the checked output.
+4. On the coordinator, `campaign.visit` verifies the result set and delivers
+   payloads in ID order. Publish aggregate output only after success.
+   `campaign.summarize(coordinate, draws)` reads one complete stream per
+   chain and computes joint rank diagnostics on the requested coordinate.
+   It requires a contiguous stream from draw zero, including any prefix.
+
+Keep coupled warmup, recurrent start-bank decisions and paired importance
+draws together. A worker count change only redistributes independent IDs.
+The [two-process test](../crates/alkat-runtime/tests/session.rs) checks draws
+and pooled diagnostics against one local run. Repeat the interruption test
+on the filesystem and hosts where you intend to run.
+
+### Test recovery across hosts
+
+Build the session test executable once with
+`cargo test --locked --manifest-path crates/Cargo.toml -p alkat-runtime --features analysis --test session --no-run`.
+Use the printed executable path for `SESSION_TEST`. Create a fresh private
+directory on the shared filesystem and set `CAMPAIGN_DIR` to its absolute
+path. Run the same executable concurrently on two hosts, with `ROLE=owner`
+on the first and `ROLE=peer` on the second.
+
+```sh
+ALKAT_SESSION_TEST_CAMPAIGN="$CAMPAIGN_DIR" ALKAT_SESSION_TEST_RANK="$ROLE" \
+  "$SESSION_TEST" --exact independent_campaign_reassembles_actual_chains --nocapture
+```
+
+The owner starts a child that holds unit zero after writing its durable
+stream. The peer must observe `WouldBlock` and complete two other units.
+The owner then kills its child before publication. The peer reclaims unit
+zero and reruns the chain from the original seed in a fresh file. Its bytes
+must match the unpublished stream. Both hosts check all four chains of 64
+draws and their pooled diagnostics against serial HMC. Require successful
+exits on both hosts and check that each ran the named test.
+
+This checks process loss and replay from the beginning of a unit. It does
+not cover host power loss or a network partition. The coordination files
+can take time to appear on cached mounts. The test waits up to 90 seconds
+for each signal. Its elapsed time does not measure sampling throughput.
+
+The [Atlasz campaign benchmark](../tools/native-benchmark/campaign.md)
+shows how to distribute independent ANOVA replications with one worker
+per node and check the published results against a single worker.
+
+### Reuse processes across campaigns
+
+The experimental [MPI adapter](../adapters/alkat-mpi/README.md) runs
+successive requests on an explicitly launched group of processes. Each
+rank can retain a prepared model and private scratch. Rank zero supplies
+one bounded request at a time. Every rank participates in the same
+collectives, even when it has no units to process. Use the same logical
+IDs, seeds, campaign records and ordered verification described above.
+
+Cancellation takes effect at a request boundary. If a process dies, use
+a launcher timeout to terminate the job. Wait for the old workers to exit
+and restart against the original durable units. The adapter does not move
+live sampler state between ranks. Ordinary Alkat builds require no MPI.
+
+### Qualify a split likelihood
+
+Use the `analysis` feature and a [whole-factor predictive
+report](modeling.md#pointwise-likelihoods-and-predictive-units). Each
+predictive unit declares its observations and all likelihood terms that
+must travel together. Include the normalizer of a joint law in that
+unit. Give integrated variables globally unique identities such as
+`participant-17/intercept`. Use the same ID wherever a variable is shared.
+
+`LikelihoodPartition::new` checks that every declared observation belongs
+to exactly one nonempty shard. It rejects split units, a marginalization
+shared across shards and any variable marked both conditional and
+integrated. Shared conditional inputs are allowed. The model author
+remains responsible for the original statistical declarations, including
+the contents of opaque callbacks. A batch row reporting rule supplies
+values only, so a report made by `PointwiseLikelihood::from_batch` is
+ineligible. A complete named batch factor can still belong to one unit.
+
+This example assigns three independent observations to two logical
+shards. It compares a local evaluation with a file-backed campaign.
+The rank loop simulates two workers. On separate processes, construct
+the same report, partition and request on each worker and run only its
+own rank. The coordinator reduces after publication.
+
+```rust
+use alkat::{
+    analysis::{Provenance, campaign::{Campaign, LikelihoodPartition}},
+    distributions::modeling::normal,
+    model::{ConstrainedModel, Execution, assembly::{
+        ModelBuilder, PointwiseLikelihood, PredictiveUnit,
+    }},
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut b = ModelBuilder::new();
+    let mean = b.real("mean")?.expr();
+    let mut units = Vec::new();
+    for (name, y) in [("a", 1.), ("b", 2.), ("c", -0.5)] {
+        let term = normal(&mut b, y, mean, 1.)?;
+        b.likelihood(name, term)?;
+        units.push(PredictiveUnit {
+            name: name.into(),
+            factors: vec![name.into()],
+            observations: vec![name.into()],
+            conditioned_on: vec!["mean".into()],
+            integrated_out: vec![],
+        });
+    }
+    let report = PointwiseLikelihood::new(b.compile()?, units)?;
+    let plan = LikelihoodPartition::new(&report, &[&["a", "c"], &["b"]])?;
+    let point = [0.5];
+    let request = plan.at(7, &point)?;
+    let local = request.evaluate(Execution::Sequential)?;
+
+    let identity = Provenance {
+        model: "independent Normal observations, unit scale".into(),
+        data: "a=1,b=2,c=-0.5".into(),
+        source: "guide example v1".into(),
+        method: "conditional score".into(),
+        settings: Default::default(),
+    };
+    let root = std::env::temp_dir().join(format!("alkat-score-{}", std::process::id()));
+    std::fs::create_dir(&root)?;
+    let campaign = Campaign::open(&root, &identity, [0; 32], plan.units(), 1024)?;
+    for rank in 0..2 {
+        for id in campaign.shard(rank, 2)? {
+            if let Some(claim) = campaign.try_claim(id)? {
+                claim.complete_likelihood(&request)?;
+            }
+        }
+    }
+    let result = campaign.conditional_likelihood(&request)?;
+    let mut gradient = [0.];
+    let value = result.logp_grad(&point, &mut gradient)?;
+    assert_eq!(gradient, [1.]);
+    assert_eq!(value, local.logp_grad(&point, &mut [0.])?);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+```
+
+Use a fresh directory and epoch for each new request. Retain both for
+retries. The first successful shard binds the directory to the request.
+The coordinator verifies the campaign manifest, partition, epoch, logical
+IDs, layout and exact parameter bits. Use accurate model, data and build
+digests in provenance. Alkat cannot infer captured input bytes from
+factor names. A failed or incomplete reduction returns no model.
+
+`Execution::Parallel(&pool)` runs the same shards in a caller-owned pool.
+Both paths add complete constrained scores in logical ID order. A different
+partition can change floating-point rounding. Compare the value and score
+with the unsplit model. Use `model::SumModel` to add any prior once and
+apply the chart once to that sum. The result accepts only the requested
+point. This qualification path constructs the full model on every worker
+and selects its assigned factors locally. It provides no automatic
+distribution of sampler transitions.
+
+**Migrating the experimental score API.** Replace separately assembled
+shard models and layout-only references with the same `ConditionalPoint`
+in both `complete_likelihood` and `conditional_likelihood`. Recompute
+earlier score campaigns in new directories. Independent chains and
+generic campaign results keep their existing formats.
+
+### Evaluate a sequence of points
+
+For repeated requests, the optional [MPI adapter](../adapters/alkat-mpi/README.md#evaluate-resident-scores)
+uses `LikelihoodPartition::into_worker` once per rank. Each process retains
+the full data binding and prepares its assigned factors. The driver sends
+one constrained point per request. Rank zero restores logical shard order,
+adds any selected priors and potentials once, and receives the complete
+value and analytic gradient. The caller owns the chart and Jacobian policy.
+Numerical rejections allow another proposal. Structural failures stop all
+ranks. This transport keeps results in memory and writes no campaign files.
+
+For [distributed optimization, HMC or NUTS](../adapters/alkat-mpi/README.md#fit-and-sample-on-one-driver),
+use `alkat_mpi::run_inference`. The rank-zero driver supplies a composed
+optimization objective without a Jacobian and a sampling target with
+one Jacobian. Its session builder binds checkpoints to the model layout,
+partition, workload and selected terms. The ordinary session owns the
+logical chain streams, diagnostics, cancellation and frozen restart.
+Run chains sequentially on that driver. A changed rank count can reuse
+the same checkpoints when the ordered partition and numerical build
+are unchanged. Keep all output handling on rank zero.
 
 ## Show sampling progress
 
@@ -187,7 +393,10 @@ Checkpoints store the frozen sampler state, point, geometry, and RNG position.
 They do not resume a half-finished warmup. Use the same model identity, data,
 implementation, target semantics, compiler options, dependencies, and numerical
 backend. Recovery re-evaluates the saved point and rejects a cache mismatch.
-Bitwise replay across arbitrary builds or CPUs is not promised.
+The current numerical implementation is `numerics/5`. Changes to matrix
+admission and distribution scores prevent replay of older checkpoints.
+Older draw streams remain readable. Replay across builds or CPUs has no
+bitwise guarantee.
 
 Durable files and checkpoints use create-new paths. Continuing a run writes a new
 segment rather than appending blindly to an existing file. A truncated tail does

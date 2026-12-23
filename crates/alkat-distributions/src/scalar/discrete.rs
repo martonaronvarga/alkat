@@ -653,15 +653,7 @@ impl Distribution for PoissonBinomial {
             .unwrap_or(f64::NEG_INFINITY))
     }
 }
-fn log_add(a: f64, b: f64) -> f64 {
-    if a == f64::NEG_INFINITY {
-        return b;
-    }
-    if b == f64::NEG_INFINITY {
-        return a;
-    }
-    a.max(b) + (-(a - b).abs()).exp().ln_1p()
-}
+use crate::mixture::log_add;
 impl ParameterScore for PoissonBinomial {
     fn parameter_count(&self) -> usize {
         self.probabilities.len()

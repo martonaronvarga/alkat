@@ -366,6 +366,8 @@ pub struct ChainOutcome<E: Error + 'static> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct RunPlan {
+    /// Global chain ID corresponding to the first local starting point.
+    pub first_chain: ChainId,
     /// Requested kernel before any adaptation.
     pub kernel: SamplerConfig,
     /// Requested finite adaptation policy.
@@ -412,6 +414,7 @@ pub struct RunOutcome<E: Error + 'static> {
 /// Session specification under construction. Defaults perform no adaptation;
 /// covariance warmup must be selected explicitly.
 pub struct SessionBuilder {
+    first_chain: ChainId,
     target_id: String,
     dimension: usize,
     initial: Vec<Vec<f64>>,
@@ -434,6 +437,7 @@ impl SessionBuilder {
     /// for replay, not merely a display name. Initial points are unconstrained.
     pub fn new(target_id: impl Into<String>, dimension: usize, initial: Vec<Vec<f64>>) -> Self {
         Self {
+            first_chain: ChainId(0),
             target_id: target_id.into(),
             dimension,
             initial,
@@ -470,6 +474,13 @@ impl SessionBuilder {
     /// Seed plus logical chain ID determines the independent uniform stream.
     pub fn seed(mut self, seed: [u8; 32]) -> Self {
         self.seed = seed;
+        self
+    }
+    /// Assign consecutive global chain IDs starting here. The default is zero.
+    /// Each ID selects its own stream, factory input, draw and checkpoint identity.
+    /// Restart requires the original global IDs in the same local order.
+    pub fn first_chain(mut self, id: ChainId) -> Self {
+        self.first_chain = id;
         self
     }
     /// Explicit coordinate observables. Empty selects all unconstrained coordinates.
@@ -544,6 +555,10 @@ impl SessionBuilder {
     fn build_inner(mut self) -> Result<Session, ConfigurationError> {
         let r = self.resources;
         let n = self.initial.len();
+        self.first_chain
+            .0
+            .checked_add(n.saturating_sub(1) as u64)
+            .ok_or(ConfigurationError)?;
         let d = self.dimension;
         let depth = match self.kernel {
             SamplerConfig::Nuts(o) => o.max_depth().value(),
@@ -676,7 +691,7 @@ impl SessionBuilder {
             }
             for (i, cp) in self.restart.iter().enumerate() {
                 if cp.provenance != provenance
-                    || cp.chain != ChainId(i as u64)
+                    || cp.chain != ChainId(self.first_chain.0 + i as u64)
                     || cp.completed > self.draws
                     || !self.kernel.compatible(cp.kernel)
                     || !cp.valid()
@@ -710,6 +725,7 @@ impl Session {
     /// Recorded numerical and resource policy.
     pub fn plan(&self) -> RunPlan {
         RunPlan {
+            first_chain: self.spec.first_chain,
             kernel: self.spec.kernel,
             warmup: self.spec.warmup,
             draws: self.spec.draws,
@@ -770,7 +786,7 @@ impl Session {
                 return Err(Failure::Contract);
             }
             let mut rng = self.rng(id);
-            let cp = self.spec.restart.get(id.0 as usize);
+            let cp = self.spec.restart.get(self.slot(id));
             let chain = {
                 #[cfg(feature = "tracing")]
                 let _span = tracing::debug_span!(target: "alkat::session", "initialize", restart = cp.is_some()).entered();
@@ -810,7 +826,7 @@ impl Session {
                     SamplerConfig::Hmc(o) => {
                         let result = HmcWarmup::new(
                             &target,
-                            buffer(&self.spec.initial[id.0 as usize]),
+                            buffer(&self.spec.initial[self.slot(id)]),
                             o,
                             options,
                         )?
@@ -829,7 +845,7 @@ impl Session {
                     SamplerConfig::Nuts(o) => {
                         let mut warmup = NutsWarmup::new(
                             &target,
-                            buffer(&self.spec.initial[id.0 as usize]),
+                            buffer(&self.spec.initial[self.slot(id)]),
                             o,
                             options,
                         )?;
@@ -892,7 +908,7 @@ impl Session {
                 return Err(Failure::Contract);
             }
             let mut rng = self.rng(id);
-            let cp = self.spec.restart.get(id.0 as usize);
+            let cp = self.spec.restart.get(self.slot(id));
             let (q, options, normal) = if let Some(cp) = cp {
                 let SamplerConfig::Rwmh(options) = cp.kernel else {
                     return Err(Failure::RestartMismatch);
@@ -904,7 +920,7 @@ impl Session {
                 )
             } else {
                 (
-                    &self.spec.initial[id.0 as usize],
+                    &self.spec.initial[self.slot(id)],
                     options,
                     NormalGenerator::default(),
                 )
@@ -945,9 +961,14 @@ impl Session {
         })
     }
 
+    // IDs here are generated from the checked contiguous range at dispatch.
+    fn slot(&self, id: ChainId) -> usize {
+        (id.0 - self.spec.first_chain.0) as usize
+    }
+
     fn rng(&self, id: ChainId) -> ChaCha12Rng {
         let mut rng = chain_rng(self.spec.seed, id);
-        if let Some(cp) = self.spec.restart.get(id.0 as usize) {
+        if let Some(cp) = self.spec.restart.get(self.slot(id)) {
             rng.set_word_pos(cp.word_position);
         }
         rng
@@ -1024,6 +1045,7 @@ impl Session {
             )
         });
         let control = Control {
+            first_chain: self.spec.first_chain,
             cancel: &self.spec.cancel,
             deadline,
             progress: display.as_ref().and_then(SamplingProgress::live),
@@ -1036,14 +1058,14 @@ impl Session {
         #[cfg(feature = "tracing")]
         let trace_context = crate::telemetry::Context::capture();
         let chain_work = |i: usize| {
+            let id = ChainId(self.spec.first_chain.0 + i as u64);
             #[cfg(feature = "tracing")]
             let _context = trace_context.enter();
             #[cfg(feature = "tracing")]
-            let _span = tracing::info_span!(target: "alkat::session", "chain", chain_id = i as u64)
-                .entered();
+            let _span =
+                tracing::info_span!(target: "alkat::session", "chain", chain_id = id.0).entered();
             #[cfg(feature = "tracing")]
             tracing::info!(target: "alkat::session", schema_version = 1_u64, event = "chain_started");
-            let id = ChainId(i as u64);
             let mut out = ChainOutcome {
                 chain: id,
                 warmup_completed: 0,
@@ -1191,7 +1213,7 @@ impl Session {
         let mut streak = self
             .spec
             .restart
-            .get(out.chain.0 as usize)
+            .get(self.slot(out.chain))
             .map_or(0, |cp| cp.numerical_streak);
         let result = (|| {
             if streak >= self.spec.numerical_limit {
@@ -1251,6 +1273,7 @@ impl Session {
 }
 
 struct Control<'a> {
+    first_chain: ChainId,
     cancel: &'a CancellationToken,
     deadline: Option<Instant>,
     progress: Option<&'a LiveSampling>,
@@ -1258,7 +1281,11 @@ struct Control<'a> {
 impl Control<'_> {
     fn update_progress<E: Error + 'static>(&self, out: &ChainOutcome<E>) {
         if let Some(progress) = self.progress {
-            progress.update(out.chain.0 as usize, out.warmup_completed, out.completed);
+            progress.update(
+                (out.chain.0 - self.first_chain.0) as usize,
+                out.warmup_completed,
+                out.completed,
+            );
         }
     }
 

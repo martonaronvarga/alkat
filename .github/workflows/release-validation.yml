@@ -101,6 +101,7 @@ jobs:
             python3 target/release-preparation/alkat/tools/release/reproduce.py --check target/gaussian-evidence
             python3 -m unittest discover -s target/release-preparation/alkat/tools/native-benchmark/scripts -p "test_*.py"
             cargo test --manifest-path target/release-preparation/alkat/tools/native-benchmark/Cargo.toml --locked
+            cargo test --manifest-path target/release-preparation/alkat/tools/native-benchmark/Cargo.toml --locked --features analysis --bin campaign
             cargo test --manifest-path target/release-preparation/alkat/tools/wiener-validation/Cargo.toml --locked
             cargo test --manifest-path target/release-preparation/alkat/tools/wiener-modeling/Cargo.toml --locked
             python3 -m unittest discover -s target/release-preparation/alkat/tools/wiener-validation -p "test_*.py"

@@ -422,3 +422,99 @@ fn heavy_tailed_densities_do_not_overflow_intermediate_ratios() {
             .is_finite()
     );
 }
+
+#[test]
+fn scaled_inverse_chi_squared_keeps_representable_ratios_when_scale_squared_overflows_or_underflows()
+ {
+    for (r, x) in [(1e180_f64, 1e300_f64), (1e-180, 1e-300), (0.25, 0.5)] {
+        let law = ScaledInverseChiSquared::new(1., r).unwrap();
+        let ratio = (r / x.sqrt()).powi(2);
+        let mut scores = [0.; 2];
+        let (value, dx) = law.log_prob_event_parameter_score(x, &mut scores).unwrap();
+        close(
+            value,
+            r.ln() - 0.5 * std::f64::consts::TAU.ln() - 1.5 * x.ln() - 0.5 * ratio,
+            3e-13,
+        );
+        close(dx * x, 0.5 * ratio - 1.5, 3e-13);
+        close(scores[1] * r, 1. - ratio, 3e-13);
+    }
+}
+
+#[test]
+fn beta_equivalent_parameters_and_logistic_reflection() {
+    use alkat_core::distribution::Distribution;
+    use alkat_distributions::scalar::{Beta, BetaProportion, Logistic};
+    for bits in [8, 20, 40, 53] {
+        let precision = 2_f64.powi(bits);
+        let b = precision - 1.;
+        let shape = Beta::new(1., b).unwrap();
+        let proportion = BetaProportion::new(precision.recip(), precision).unwrap();
+        for x in [0.1 / b, 0.5 / b, 1. / b] {
+            let expected = b.ln() + (b - 1.) * (-x).ln_1p();
+            assert_eq!(shape.log_prob(&x).unwrap(), expected);
+            assert_eq!(proportion.log_prob(&x).unwrap(), expected);
+        }
+    }
+    let l = Logistic::new(0., 1.).unwrap();
+    for x in [0., 1., 100., 1e308] {
+        assert_eq!(l.log_prob(&x).unwrap(), l.log_prob(&-x).unwrap());
+        assert!(l.log_prob(&-x).unwrap().is_finite());
+    }
+}
+
+#[test]
+fn concentrated_beta_preserves_log_density_and_log_precision() {
+    // Decimal log-gamma and digamma expansions at 110 digits. At x=1/2
+    // the symmetric log density also equals log(2 sqrt(n/π)) - 1/(8n) + O(n^-3).
+    for (a, b, x, logp, event, log_precision) in [
+        (1e18, 1e18, 0.5, 20.844048074581657, 0., 0.5),
+        (
+            1e18,
+            1e18,
+            0.5 + 2_f64.powi(-32),
+            20.627207640084556,
+            -1862645149.230957,
+            0.2831595655028991,
+        ),
+        (1e18, 3e18, 0.25, 21.33446270108752, -8. / 3., 0.5),
+        (
+            1e6,
+            2e6,
+            0.0001,
+            -7300982.880567939,
+            9997989800.980097,
+            -7300997.377092314,
+        ),
+    ] {
+        let shape = Beta::new(a, b).unwrap();
+        let prop = BetaProportion::new(a / (a + b), a + b).unwrap();
+        let mut g = [0.; 2];
+        let mut h = [0.; 2];
+        let (p, dx) = shape.log_prob_event_parameter_score(x, &mut g).unwrap();
+        let (q, dy) = prop.log_prob_event_parameter_score(x, &mut h).unwrap();
+        close(p, logp, 2e-14);
+        close(q, logp, 2e-14);
+        close(dx, event, 2e-14);
+        close(dy, event, 2e-14);
+        close(h[1] * (a + b), log_precision, 2e-14);
+        close(h[0], (a + b) * (g[0] - g[1]), 2e-14);
+        if x == 0.5 || x == 0.25 {
+            close(a * g[0] + b * g[1], 0.5, 2e-14);
+        }
+    }
+    // a+b loses a low bit that still contributes to the event score.
+    let a = 2_f64.powi(62);
+    let law = Beta::new(a, a + 1024.).unwrap();
+    assert_eq!(law.event_score(0.5).unwrap(), -2048.);
+    close(law.log_prob(&0.5).unwrap(), 21.608344834993492, 2e-14);
+    for x in [f64::from_bits(1), 1_f64.next_down()] {
+        assert!(
+            Beta::new(1e18, 1e18)
+                .unwrap()
+                .log_prob(&x)
+                .unwrap()
+                .is_finite()
+        );
+    }
+}

@@ -159,7 +159,7 @@ fn derivative_requests_reuse_prefix_densities_and_allocate_nothing() {
 }
 
 #[test]
-fn scores_keep_original_bits_across_cache_boundaries_and_extreme_events() {
+fn scores_match_uncached_relative_densities_across_cache_boundaries() {
     for n in [1, 2, 8, 31, 32, 33, 65] {
         let weights = vec![1. / n as f64; n];
         for scale in [0.7, 1e-154, 1e154] {
@@ -178,17 +178,28 @@ fn scores_keep_original_bits_across_cache_boundaries_and_extreme_events() {
                 f64::INFINITY,
                 f64::NAN,
             ] {
-                // The previous public-law sequence, not replacement Normal math.
+                // Uncached scalar reference on the component-relative scale.
                 let reference = (|| {
                     let logp = mixture.log_prob(&x)?;
                     if !logp.is_finite() {
                         return Err(E::Numerical);
                     }
+                    let log = components
+                        .iter()
+                        .map(|d| d.log_prob(&x))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let center = log.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let peak = weights[0].ln(); // all weights are equal
+                    let unnormalized: Vec<_> = log
+                        .iter()
+                        .map(|l| (((l - center) + peak) - peak).exp())
+                        .collect();
+                    let sum = unnormalized.iter().sum::<f64>();
                     let mut event = 0.;
                     let mut parameters = vec![0.; 3 * n];
-                    for (i, (weight, law)) in weights.iter().zip(&components).enumerate() {
-                        let r = (weight.ln() + law.log_prob(&x)? - logp).exp();
-                        parameters[i] = r / weight;
+                    for (i, law) in components.iter().enumerate() {
+                        let r = unnormalized[i] / sum;
+                        parameters[i] = (((log[i] - center) - peak) - sum.ln()).exp();
                         if r > 0. {
                             event += r * law.event_score(x)?;
                             let score = &mut parameters[n + 2 * i..n + 2 * i + 2];
@@ -405,10 +416,11 @@ fn unsized_vector_events_reuse_component_workspaces_and_preserve_scores() {
         }
         let mut actual = vec![0.; expected.len()];
         mixture.parameter_score(&event, &mut actual).unwrap();
-        assert_eq!(
-            actual.iter().map(|g| g.to_bits()).collect::<Vec<_>>(),
-            expected.iter().map(|g| g.to_bits()).collect::<Vec<_>>()
-        );
+        // The ordinary-scale absolute-density oracle has its own rounding order.
+        for (&a, &b) in actual.iter().zip(&expected) {
+            assert!((a - b).abs() <= 64. * f64::EPSILON * b.abs().max(1.));
+        }
+        let expected = actual.clone();
         let allocation = allocation_counter::measure(|| {
             mixture.parameter_score(&event, &mut actual).unwrap();
         });
@@ -424,4 +436,45 @@ fn unsized_vector_events_reuse_component_workspaces_and_preserve_scores() {
         mixture.parameter_score(&event, &mut actual).unwrap();
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn splitting_identical_components_preserves_density_and_tied_scores() {
+    let n = Normal::new(0., 1.).unwrap();
+    for weights in [
+        vec![0.25, 0.75],
+        vec![0.75, 0.25],
+        vec![1. / 32.; 32],
+        vec![1. / 33.; 33],
+    ] {
+        let k = weights.len();
+        let m = FiniteMixture::new(weights.clone(), vec![n; k]).unwrap();
+        for x in [1., 1e8, 1e9] {
+            let mut s = vec![0.; m.parameter_count()];
+            m.parameter_score(&x, &mut s).unwrap();
+            assert!((m.log_prob(&x).unwrap() - n.log_prob(&x).unwrap()).abs() < 2e-15);
+            assert!((m.event_score(x).unwrap() / x + 1.).abs() < 2e-15);
+            for i in 0..k {
+                assert!((s[i] - 1.).abs() < 2e-15);
+                assert!((s[k + 2 * i] / x - weights[i]).abs() < 2e-15);
+            }
+            assert!((s[k..].iter().step_by(2).sum::<f64>() / x - 1.).abs() < 2e-15);
+        }
+    }
+    let m = FiniteMixture::new(vec![1e-320, 1.], vec![Normal::new(10., 1.).unwrap(), n]).unwrap();
+    let mut scores = [0.; 6];
+    m.parameter_score(&0., &mut scores).unwrap();
+    assert!((scores[0] / (-50_f64).exp() - 1.).abs() < 1e-14);
+}
+
+#[test]
+fn component_domain_tags_cannot_prove_equal_endpoints() {
+    use alkat_distributions::scalar::Uniform;
+    let m = FiniteMixture::new(
+        vec![0.5, 0.5],
+        vec![Uniform::new(0., 1.).unwrap(), Uniform::new(2., 3.).unwrap()],
+    )
+    .unwrap();
+    assert_eq!(m.support(), Support::Union);
+    assert_eq!(m.log_prob(&1.5).unwrap(), f64::NEG_INFINITY);
 }

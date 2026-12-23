@@ -43,6 +43,7 @@ class SourceTests(unittest.TestCase):
         excluded = ["AGENTS.md", "design.md", "roadmap.md", "roadmap-history.md", "roadmap-cards.md",
                     "models.md", "SECURITY.md",
                     "papers/README.md", "docs/research_program.md", "docs/compiler-architecture-review.md",
+                    "adapters/alkat-mpi/target/debug/campaign", "adapters/alkat-mpi/tests/timing.json",
                     "tools/native-benchmark/unreviewed.csv", "tools/native-benchmark/fit.json",
                     "tools/native-benchmark/logit-replay-raw.json",
                     "tools/native-benchmark/logit-mixed-raw.json",
@@ -66,6 +67,10 @@ class SourceTests(unittest.TestCase):
 
     def test_verification_source_and_locks_ship_without_generated_artifacts(self):
         included = ['.github/logo.svg',
+                    'adapters/alkat-mpi/Cargo.toml','adapters/alkat-mpi/Cargo.lock',
+                    'adapters/alkat-mpi/README.md','adapters/alkat-mpi/src/lib.rs',
+                    'adapters/alkat-mpi/examples/campaign.rs','adapters/alkat-mpi/tests/workers.rs',
+                    'adapters/alkat-mpi/tests/workers/recovery.rs','tools/native-benchmark/scripts/mpi_campaign.py',
                     'docs/native-model-performance.md','docs/kernel-optimization.md',
                     'docs/development.md','docs/reproduction.md', 'tools/release/reproduce.py',
                     'tools/native-benchmark/gaussian-pairs.csv','tools/native-benchmark/covariance-fits.json',
@@ -81,6 +86,8 @@ class SourceTests(unittest.TestCase):
                     'docs/lpa-optimization.md','tools/lpa-gpu/README.md',
                     'tools/lpa-gpu/lpa_diagonal.fut','tools/lpa-gpu/build.sh',
                     'tools/bench-features.sh',
+                    'tools/native-benchmark/campaign.md','tools/native-benchmark/scripts/campaign.sbatch',
+                    'tools/native-benchmark/src/bin/campaign.rs','tools/native-benchmark/scripts/campaign_scaling.py',
                     'tools/native-benchmark/PINNED.json','tools/native-benchmark/REPORT.md',
                     'tools/native-benchmark/stan/linear.stan','tools/native-benchmark/scripts/replay.py',
                     'tools/wiener-validation/report.py','tools/wiener-validation/test_report.py']

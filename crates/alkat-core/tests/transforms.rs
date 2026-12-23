@@ -359,3 +359,64 @@ fn inverse_domains_and_pullback_shape_failures() {
         assert!(g.iter().all(|v| *v == 23.0));
     }
 }
+
+#[test]
+fn rounded_correlations_must_still_be_positive_definite() {
+    for (n, v) in [(5, -5.), (5, -5.5), (8, -3.)] {
+        let t = Transform::correlation(n).unwrap();
+        let q = vec![v; t.unconstrained_dimension()];
+        let mut x = vec![0.; n * n];
+        let mut scratch = vec![0.; t.scratch_dimension()];
+        for density in [true, false] {
+            let result = if density {
+                t.constrain(&q, &mut x, &mut scratch).map(|_| ())
+            } else {
+                t.constrain_values(&q, &mut x, &mut scratch)
+            };
+            assert!(
+                matches!(result, Err(TransformError::PrecisionLoss { .. })),
+                "{n} {v} {result:?}"
+            );
+        }
+        t.constrain(&vec![0.1; q.len()], &mut x, &mut scratch)
+            .unwrap();
+    }
+}
+
+#[test]
+fn exact_banded_covariance_survives_interval_dependency_growth() {
+    // L = I + S + S²/2 for the lower shift S. All entries of LLᵀ are
+    // binary-exact, det(LLᵀ) = 1 and its condition number is below 70.
+    for n in [54, 55, 80] {
+        let t = Transform::covariance(n).unwrap();
+        let mut q = Vec::new();
+        let mut expected = vec![0.; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                q.push(match i - j {
+                    1 => 1.,
+                    2 => 0.5,
+                    _ => 0.,
+                });
+                let a = match i - j {
+                    0 if i == 0 => 1.,
+                    0 if i == 1 => 2.,
+                    0 => 2.25,
+                    1 if j == 0 => 1.,
+                    1 => 1.5,
+                    2 => 0.5,
+                    _ => 0.,
+                };
+                expected[i * n + j] = a;
+                expected[j * n + i] = a;
+            }
+        }
+        let mut x = vec![0.; n * n];
+        let mut scratch = vec![0.; t.scratch_dimension()];
+        assert!(t.constrain(&q, &mut x, &mut scratch).unwrap().is_finite());
+        assert_eq!(x, expected);
+        let mut recovered = vec![f64::NAN; q.len()];
+        t.unconstrain(&x, &mut recovered, &mut scratch).unwrap();
+        assert_eq!(q, recovered);
+    }
+}

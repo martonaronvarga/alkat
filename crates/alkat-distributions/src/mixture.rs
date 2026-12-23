@@ -5,6 +5,18 @@ use alkat_core::distribution::{
     Support,
 };
 use rand::Rng;
+pub(crate) fn log_add(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        return f64::NAN;
+    }
+    let m = a.max(b);
+    if m.is_infinite() {
+        m
+    } else {
+        m + (-(a - b).abs()).exp().ln_1p()
+    }
+}
+
 /// Normalized homogeneous finite mixture. Zero-weight components are never evaluated.
 #[derive(Debug)]
 #[must_use]
@@ -37,57 +49,108 @@ impl<D: Distribution> FiniteMixture<D> {
             selector,
         })
     }
-    fn log_prob_terms(&self, x: &D::Event, terms: &mut [f64; 32]) -> Result<f64, D::Error> {
-        let mut max = f64::NEG_INFINITY;
-        // A bounded stack cache avoids evaluating ordinary small mixtures twice,
-        // without heap allocation, a shared lock, or removing D's Sync property.
-        // Large mixtures retain the exact two-pass reduction, reusing this prefix.
-        for (i, ((w, log_w), d)) in self
-            .weights
-            .iter()
-            .zip(&self.log_weights)
-            .zip(&self.components)
-            .enumerate()
-        {
-            if *w > 0.0 {
-                let logp = d.log_prob(x)?;
-                if logp.is_nan() {
+    // Cache unweighted log densities. The largest density (center) and the
+    // weighted peak relative to it must survive independently of the result.
+    fn log_prob_terms(&self, x: &D::Event, terms: &mut [f64; 32]) -> Result<Mass, D::Error> {
+        let mut center = f64::NEG_INFINITY;
+        let mut best = (f64::NEG_INFINITY, 0.);
+        for (i, d) in self.components.iter().enumerate() {
+            if self.weights[i] == 0. {
+                continue;
+            }
+            let value = d.log_prob(x)?;
+            if value.is_nan() {
+                return Err(E::Numerical.into());
+            }
+            if let Some(slot) = terms.get_mut(i) {
+                *slot = value;
+            }
+            center = center.max(value);
+            let log_w = self.log_weights[i];
+            if (value - best.0) + (log_w - best.1) > 0. {
+                best = (value, log_w);
+            }
+        }
+        if !center.is_finite() {
+            return Ok(Mass {
+                center,
+                peak: 0.,
+                sum: 1.,
+            });
+        }
+        let n = self.components.len();
+        if n <= terms.len() {
+            let (center, peak, sum) =
+                scaled_mixture_sum(terms, &self.log_weights, n, &mut [0.; 32]);
+            return Ok(Mass { center, peak, sum });
+        }
+        // Select the peak by differences above so the tail outside the stack
+        // cache still needs just two evaluations for a density and three for scores.
+        let mut mass = Mass {
+            center,
+            peak: (best.0 - center) + best.1,
+            sum: 0.,
+        };
+        for (i, d) in self.components.iter().enumerate() {
+            if self.weights[i] > 0. {
+                let density = match terms.get(i) {
+                    Some(v) => *v,
+                    None => d.log_prob(x)?,
+                };
+                if density.is_nan() {
                     return Err(E::Numerical.into());
                 }
-                let term = log_w + logp;
-                if let Some(slot) = terms.get_mut(i) {
-                    *slot = term;
-                }
-                max = max.max(term);
+                mass.sum += mass.scaled(density, self.log_weights[i]);
             }
         }
-        if max.is_infinite() {
-            return Ok(max);
-        }
-        let mut sum = 0.0;
-        for (i, ((w, log_w), d)) in self
-            .weights
-            .iter()
-            .zip(&self.log_weights)
-            .zip(&self.components)
-            .enumerate()
-        {
-            if *w > 0.0 {
-                let term = if let Some(term) = terms.get(i) {
-                    *term
-                } else {
-                    let logp = d.log_prob(x)?;
-                    if logp.is_nan() {
-                        return Err(E::Numerical.into());
-                    }
-                    log_w + logp
-                };
-                sum += (term - max).exp();
-            }
-        }
-        Ok(max + sum.ln())
+        Ok(mass)
     }
 }
+
+struct Mass {
+    center: f64,
+    peak: f64,
+    sum: f64,
+}
+impl Mass {
+    fn log(&self) -> f64 {
+        self.center + (self.peak + self.sum.ln())
+    }
+    fn scaled(&self, density: f64, log_weight: f64) -> f64 {
+        (((density - self.center) + log_weight) - self.peak).exp()
+    }
+    fn responsibility(&self, density: f64, log_weight: f64) -> f64 {
+        self.scaled(density, log_weight) / self.sum
+    }
+}
+#[inline]
+pub(crate) fn scaled_mixture_sum(
+    densities: &[f64],
+    log_weights: &[f64],
+    profiles: usize,
+    terms: &mut [f64],
+) -> (f64, f64, f64) {
+    // Center before adding log weights, which could otherwise round away
+    // when the component densities have very large negative magnitudes.
+    let center = densities[..profiles]
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    for i in 0..profiles {
+        terms[i] = (densities[i] - center) + log_weights[i];
+    }
+    let max = terms[..profiles]
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mut sum = 0.;
+    for term in &mut terms[..profiles] {
+        *term = (*term - max).exp();
+        sum += *term;
+    }
+    (center, max, sum)
+}
+
 impl<D: Distribution> Distribution for FiniteMixture<D> {
     type Error = D::Error;
     type Event = D::Event;
@@ -95,25 +158,39 @@ impl<D: Distribution> Distribution for FiniteMixture<D> {
         self.components[0].event_shape()
     }
     fn support(&self) -> Support {
-        let first = self.components[0].support();
-        if self.components.iter().all(|law| law.support() == first) {
-            first
-        } else {
-            Support::Union
+        let mut active = self
+            .components
+            .iter()
+            .zip(&self.weights)
+            .filter(|(_, w)| **w > 0.)
+            .map(|(d, _)| d.support());
+        let first = active.next().expect("positive mixture mass");
+        for next in active {
+            // Equal tags alone cannot establish equal law-specific endpoints.
+            if first != next
+                || matches!(
+                    first,
+                    Support::Interval | Support::LowerBounded | Support::ParameterDependent
+                )
+            {
+                return Support::Union;
+            }
         }
+        first
     }
     fn reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure {
         self.components[0].reference_measure()
     }
     fn log_prob(&self, x: &Self::Event) -> Result<f64, D::Error> {
-        self.log_prob_terms(x, &mut [0.; 32])
+        self.log_prob_terms(x, &mut [f64::NEG_INFINITY; 32])
+            .map(|mass| mass.log())
     }
 }
 impl<D: ScalarEventScore> ScalarEventScore for FiniteMixture<D> {
     fn event_score(&self, x: f64) -> Result<f64, D::Error> {
-        let mut terms = [0.; 32];
-        let logp = self.log_prob_terms(&x, &mut terms)?;
-        if !logp.is_finite() {
+        let mut terms = [f64::NEG_INFINITY; 32];
+        let mass = self.log_prob_terms(&x, &mut terms)?;
+        if !mass.log().is_finite() {
             return Err(E::Numerical.into());
         }
         let mut value = 0.0;
@@ -127,9 +204,9 @@ impl<D: ScalarEventScore> ScalarEventScore for FiniteMixture<D> {
             if *w > 0.0 {
                 let term = match terms.get(i) {
                     Some(term) => *term,
-                    None => log_w + d.log_prob(&x)?,
+                    None => d.log_prob(&x)?,
                 };
-                let r = (term - logp).exp();
+                let r = mass.responsibility(term, *log_w);
                 if r > 0.0 {
                     value += r * d.event_score(x)?;
                 }
@@ -166,9 +243,9 @@ impl<D: ParameterScore> ParameterScore for FiniteMixture<D> {
         if self.weights.contains(&0.0) {
             return Err(E::Observation.into());
         }
-        let mut terms = [0.; 32];
-        let logp = self.log_prob_terms(event, &mut terms)?;
-        if !logp.is_finite() {
+        let mut terms = [f64::NEG_INFINITY; 32];
+        let mass = self.log_prob_terms(event, &mut terms)?;
+        if !mass.log().is_finite() {
             return Err(E::Numerical.into());
         }
         output.fill(0.0);
@@ -178,10 +255,10 @@ impl<D: ParameterScore> ParameterScore for FiniteMixture<D> {
             if *weight > 0.0 {
                 let term = match terms.get(i) {
                     Some(term) => *term,
-                    None => self.log_weights[i] + component.log_prob(event)?,
+                    None => component.log_prob(event)?,
                 };
-                let responsibility = (term - logp).exp();
-                output[i] = responsibility / weight;
+                let responsibility = mass.responsibility(term, self.log_weights[i]);
+                output[i] = (((term - mass.center) - mass.peak) - mass.sum.ln()).exp();
                 if responsibility > 0.0 {
                     component.parameter_score(event, &mut output[offset..offset + n])?;
                     for g in &mut output[offset..offset + n] {

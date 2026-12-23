@@ -14,7 +14,7 @@ where
     builder.custom(parameters, move |p, g| {
         model.logp_grad(p, g).map_err(|source| {
             if model.is_numerical_error(&source) {
-                E::Numerical
+                E::NumericalFactor(Box::new(source))
             } else {
                 error(source)
             }

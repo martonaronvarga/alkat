@@ -199,6 +199,15 @@ pub trait ScalarEventScore: Distribution<Event = f64> {
     fn event_score(&self, event: f64) -> Result<f64, Self::Error>;
 }
 
+/// Ambient gradient of one continuous vector or fully stored matrix event.
+/// The associated chart supplies any tangent or symmetric-coordinate pullback.
+pub trait EventGradient: Distribution<Event = [f64]> {
+    /// Write one derivative per stored entry, in event order.
+    /// # Errors
+    /// Rejects invalid events, incompatible output shapes and unrepresentable scores.
+    fn event_gradient(&self, event: &[f64], output: &mut [f64]) -> Result<(), Self::Error>;
+}
+
 /// Optional generative capability. Sampling is separate from target evaluation.
 pub trait Sample: Distribution {
     type Draw: Borrow<Self::Event>;

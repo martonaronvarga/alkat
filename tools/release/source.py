@@ -55,6 +55,10 @@ def allowed_source_path(relative: PurePosixPath) -> bool:
         return str(relative) in FILES
     if parts[0] == "docs":
         return len(parts) == 2 and parts[1] in DOCS
+    if parts[:2] == ("adapters", "alkat-mpi"):
+        return ((len(parts) == 3 and parts[2] in {"Cargo.toml", "Cargo.lock", "README.md"})
+                or (len(parts) >= 4 and parts[2] in {"src", "tests", "examples"}
+                    and relative.suffix == ".rs"))
     if parts[0] == "tools":
         if str(relative) == "tools/bench-features.sh":
             return True
@@ -62,6 +66,9 @@ def allowed_source_path(relative: PurePosixPath) -> bool:
             # Ship sources and instructions, never locally generated binaries or timing data.
             return len(parts) == 3 and relative.suffix in {".fut", ".md", ".py", ".sh"}
         if parts[1] in VERIFICATION_TOOLS:
+            if str(relative) in {"tools/native-benchmark/campaign.md",
+                                 "tools/native-benchmark/scripts/campaign.sbatch"}:
+                return True
             if str(relative) in {"tools/native-benchmark/gaussian-pairs.csv",
                                  "tools/native-benchmark/covariance-fits.json",
                                  "tools/native-benchmark/logit-replay.json",

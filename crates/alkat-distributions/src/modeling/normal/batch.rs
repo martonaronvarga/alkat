@@ -1,7 +1,7 @@
 //! One-axis Normal map/reduce, retaining row semantics and native scalar errors.
 use super::*;
 use crate::scalar::{normal_local_scores, normal_standardized_value};
-use alkat_core::model::assembly::{NativeRules, OperationDescriptor, SourceBody, SourceRule};
+use alkat_core::model::assembly::{NativeRules, OperationDescriptor};
 use alkat_math::numeric::CompensatedSum;
 
 /// Independent scalar Normal terms with explicit scalar/vector broadcasting.
@@ -361,16 +361,7 @@ impl NormalBatch {
 impl OperationDescriptor for NormalBatch {
     type Workspace = NormalBatchWorkspace;
     fn rules(&self) -> NativeRules<Self> {
-        let mut rules = NativeRules::new(self.signature(), Self::workspace, Self::evaluate);
-        rules.batch_workspace = Self::batch_workspace;
-        rules.batch = self.batch_rule();
-        let body = self.source_rule().map(SourceBody::Generated);
-        rules.source = body.map(|body| SourceRule {
-            body,
-            gradient: self.source_gradient_rule(),
-            workspace: 0,
-        });
-        rules
+        batch_rules!(self)
     }
 }
 

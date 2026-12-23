@@ -568,3 +568,45 @@ fn integrated_drift_scores_agree_with_the_density_and_vanishing_time_width() {
         }
     }
 }
+
+#[test]
+fn marginalizing_symmetric_boundaries_preserves_tail_scores() {
+    for deadline in [1., 1e8, 1e16] {
+        let run = |boundary| {
+            let data =
+                WienerTrials::new(vec![WienerTrial::RightCensored { deadline, boundary }]).unwrap();
+            let mut g = [0.; 4];
+            WienerModel::new(Wiener4, data)
+                .logp_grad(&[1., 0.2, 0.5, 0.], &mut g)
+                .unwrap();
+            g
+        };
+        let single = run(Some(Boundary::Upper));
+        assert_eq!(run(None), [single[0], single[1], 0., 0.]);
+    }
+}
+
+#[test]
+fn exact_and_mixed_proposal_failures_agree() {
+    fn check<M: ConstrainedModel>(m: M, numerical: bool) {
+        let e = m.logp_grad(&[1., 0.2, 0.5, 0.], &mut [0.; 4]).unwrap_err();
+        assert_eq!(m.is_numerical_error(&e), numerical);
+    }
+    let row = obs(0.1, Boundary::Upper);
+    check(WienerModel::new(Wiener4, vec![row]), true);
+    check(
+        WienerModel::new(Wiener4, WienerObservations::from(vec![row])).with_workspace(),
+        true,
+    );
+    check(
+        WienerModel::new(
+            Wiener4,
+            WienerTrials::new(vec![WienerTrial::Exact(row)]).unwrap(),
+        ),
+        true,
+    );
+    check(
+        WienerModel::new(Wiener4, vec![obs(f64::NAN, Boundary::Upper)]),
+        false,
+    );
+}

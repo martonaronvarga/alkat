@@ -250,6 +250,32 @@ scalar observation. It is separate from `ParameterScore`, which differentiates
 the law's parameters. Sampling returns an owned value that borrows the same event
 type accepted by `log_prob`. Each law retains its own evaluation error type.
 
+Use `distribution::EventGradient` for a continuous vector or fully stored
+matrix event. The derivative has one entry per ambient coordinate. Apply
+the chart pullback to obtain free-coordinate derivatives on a simplex or
+symmetric matrix.
+
+A `math::matrix::SquareMatrixRef` can establish symmetry, then positive
+definiteness with scratch, then an exact unit diagonal. A correlation
+matrix thus satisfies the positive definite requirement. Its density has
+a different reference measure and chart. A positive lower triangular
+factor has its own check and can be refined by a row norm check. Forming
+the dense matrix requires fresh admission because rounding can lose
+positive definiteness. If the interval Cholesky calculation cannot resolve
+a pivot, Alkat bounds the residual of the computed factor and the error of
+an approximate inverse. It accepts the matrix only with a proof of positive
+definiteness on the stored entries. An inconclusive result gives a precision
+failure. Neither check perturbs the diagonal.
+
+For concentrated Beta laws, the shape and mean–precision interfaces use
+the same log density centered at the mean. This preserves the small
+log-density and precision terms near the mode. `BetaProportion` reports a
+derivative with respect to precision. Multiply by precision to obtain the
+log-precision derivative. Normal scores can divide before squaring when
+the square overflows. Student-t evaluation can retry the whitening solve
+with a common power-of-two scale across coordinates. A finite log density
+still does not guarantee representable derivatives.
+
 For a parameter-bound Wiener law, construct `Wiener4Law`, `Wiener5Law` or
 `Wiener7Law` with parameters and `WienerOptions`. These implement `Distribution`,
 `ParameterScore` and `Sample`. An event contains reaction time and response

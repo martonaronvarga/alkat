@@ -66,6 +66,28 @@ impl<const N: usize> Jet<N> {
     pub fn cos(self) -> Self {
         self.map(self.v.cos(), -self.v.sin())
     }
+    pub fn beta_logp(self, a: Self, b: Self) -> Self {
+        let t = super::radial::beta_terms(a.v, b.v, self.v, None);
+        Self {
+            v: t.logp,
+            d: std::array::from_fn(|i| self.d[i] * t.event + a.d[i] * t.alpha + b.d[i] * t.beta),
+        }
+    }
+    pub fn beta_normalizer(self, b: Self) -> Self {
+        let v = super::beta_normalizer(self.v, b.v);
+        let (da, db) = if N == 0 {
+            (0., 0.)
+        } else {
+            (
+                super::psi_difference(self.v, b.v),
+                super::psi_difference(b.v, self.v),
+            )
+        };
+        Self {
+            v,
+            d: std::array::from_fn(|i| self.d[i] * da + b.d[i] * db),
+        }
+    }
     pub fn lgamma(self) -> Self {
         self.map(ln_gamma(self.v), digamma(self.v))
     }

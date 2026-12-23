@@ -38,16 +38,23 @@ impl MultivariateNormal {
         if mean.iter().chain(&lower).any(|x| !x.is_finite()) {
             return Err(E::Parameter("mean or Cholesky"));
         }
-        let mut log_det = 0.0;
-        for i in 0..d {
-            positive(lower[i * d + i], "Cholesky diagonal")?;
-            log_det += lower[i * d + i].ln();
-            for j in i + 1..d {
-                if lower[i * d + j] != 0.0 {
-                    return Err(E::Parameter("upper Cholesky"));
-                }
-            }
-        }
+        let factor =
+            alkat_math::matrix::SquareMatrixRef::<alkat_math::matrix::RowMajor>::new(d, &lower)
+                .map_err(|_| E::Shape)?
+                .positive_lower()
+                .map_err(|e| {
+                    let alkat_math::matrix::DefinitenessError::Outside { index } = e else {
+                        return E::Shape;
+                    };
+                    if index / d == index % d {
+                        E::Parameter("Cholesky diagonal")
+                    } else {
+                        E::Parameter("upper Cholesky")
+                    }
+                })?;
+        let log_det = (0..d)
+            .map(|i| factor.as_slice()[i * d + i].ln())
+            .sum::<f64>();
         if !log_det.is_finite() {
             return Err(E::Numerical);
         }
@@ -73,8 +80,25 @@ impl MultivariateNormal {
         if x.iter().any(|x| !x.is_finite()) {
             return Err(E::Observation);
         }
-        cholesky_whiten(x, &self.mean, &self.lower, z);
+        if d == 1 {
+            z[0] = crate::scalar::standardized(pulp::Scalar, x[0], self.mean[0], self.lower[0]);
+        } else {
+            cholesky_whiten(x, &self.mean, &self.lower, z);
+            if z.iter().any(|v| !v.is_finite()) {
+                self.whiten_scaled(x, z, 0.5);
+                for v in z {
+                    *v *= 2.;
+                }
+            }
+        }
         Ok(())
+    }
+    fn whiten_scaled(&self, x: &[f64], z: &mut [f64], factor: f64) {
+        for ((value, &event), &mu) in z.iter_mut().zip(x).zip(&self.mean) {
+            *value = factor * event - factor * mu;
+        }
+        let d = self.mean.len();
+        forward_solve::<false>(z, 1, |i, j| self.lower[i * d + j]);
     }
     fn transpose_solve(&self, z: &[f64], out: &mut [f64]) {
         cholesky_transpose_solve(&self.lower, z, out);
@@ -98,28 +122,68 @@ impl MultivariateNormal {
     }
 }
 
+// Row-major right hand sides, solved in place. The coefficient accessor
+// also supports a transposed or strided QR block without copying it.
+// Scalar Cholesky laws retain their unfused operation order, while block
+// reductions use FMA for each residual update.
 #[inline]
-pub(crate) fn cholesky_whiten(x: &[f64], mean: &[f64], lower: &[f64], z: &mut [f64]) {
-    let d = mean.len();
-    for i in 0..d {
-        let mut v = x[i] - mean[i];
-        for (j, z) in z.iter().enumerate().take(i) {
-            v -= lower[i * d + j] * z;
-        }
-        z[i] = v / lower[i * d + i];
+fn subtract_row<const FUSED: bool>(row: &mut [f64], coefficient: f64, solved: &[f64]) {
+    for (x, &v) in row.iter_mut().zip(solved) {
+        *x = if FUSED {
+            (-coefficient).mul_add(v, *x)
+        } else {
+            *x - coefficient * v
+        };
     }
 }
 
 #[inline]
-pub(crate) fn cholesky_transpose_solve(lower: &[f64], z: &[f64], out: &mut [f64]) {
-    let d = z.len();
-    for i in (0..d).rev() {
-        let mut v = z[i];
-        for (j, x) in out.iter().enumerate().skip(i + 1) {
-            v -= lower[j * d + i] * x;
+pub(crate) fn forward_solve<const FUSED: bool>(
+    rhs: &mut [f64],
+    width: usize,
+    lower: impl Fn(usize, usize) -> f64,
+) {
+    for i in 0..rhs.len() / width {
+        let (before, row) = rhs.split_at_mut(i * width);
+        let row = &mut row[..width];
+        for (j, solved) in before.chunks_exact(width).enumerate() {
+            subtract_row::<FUSED>(row, lower(i, j), solved);
         }
-        out[i] = v / lower[i * d + i];
+        let diagonal = lower(i, i);
+        for x in row {
+            *x /= diagonal;
+        }
     }
+}
+
+#[inline]
+pub(crate) fn transpose_solve<const FUSED: bool>(lower: &[f64], rhs: &mut [f64], width: usize) {
+    let n = rhs.len() / width;
+    for i in (0..n).rev() {
+        let (row, after) = rhs[i * width..].split_at_mut(width);
+        for (j, solved) in after.chunks_exact(width).enumerate() {
+            subtract_row::<FUSED>(row, lower[(i + j + 1) * n + i], solved);
+        }
+        for x in row {
+            *x /= lower[i * n + i];
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn cholesky_whiten(x: &[f64], mean: &[f64], lower: &[f64], z: &mut [f64]) {
+    let d = mean.len();
+    for ((value, &event), &mu) in z.iter_mut().zip(x).zip(mean) {
+        *value = event - mu;
+    }
+    forward_solve::<false>(&mut z[..d], 1, |i, j| lower[i * d + j]);
+}
+
+#[inline]
+pub(crate) fn cholesky_transpose_solve(lower: &[f64], z: &[f64], out: &mut [f64]) {
+    let rhs = &mut out[..z.len()];
+    rhs.copy_from_slice(z);
+    transpose_solve::<false>(lower, rhs, 1);
 }
 
 #[inline]
@@ -150,7 +214,7 @@ impl Distribution for MultivariateNormal {
         checked(
             -0.5 * self.mean.len() as f64 * (2.0 * PI).ln()
                 - self.log_det
-                - 0.5 * z.iter().map(|x| x * x).sum::<f64>(),
+                - z.iter().map(|x| (0.5 * x) * x).sum::<f64>(),
         )
     }
 }
@@ -532,19 +596,12 @@ impl LkjCholesky {
         if l.iter().any(|x| x.is_nan()) {
             return Err(E::Observation);
         }
-        for i in 0..d {
-            if l[i * d + i] <= 0.0 || !l[i * d + i].is_finite() {
-                return Ok(false);
-            }
-            let norm = l[i * d..i * d + i + 1].iter().map(|x| x * x).sum::<f64>();
-            if !norm.is_finite()
-                || (norm - 1.0).abs() > 1e-12
-                || l[i * d + i + 1..(i + 1) * d].iter().any(|x| *x != 0.0)
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        use alkat_math::matrix::{RowMajor, SquareMatrixRef};
+        Ok(SquareMatrixRef::<RowMajor>::new(d, l)
+            .map_err(|_| E::Shape)?
+            .positive_lower()
+            .and_then(|factor| factor.correlation_cholesky())
+            .is_ok())
     }
     /// Ambient full-matrix derivative; a row-norm transform supplies its pullback.
     /// # Errors
@@ -641,3 +698,21 @@ impl Sample for LkjCholesky {
         }
     }
 }
+
+macro_rules! ambient_scores {
+    ($($law:ty),+) => {$(
+        impl alkat_core::distribution::EventGradient for $law {
+            fn event_gradient(&self,x:&[f64],out:&mut[f64])->Result<(),Self::Error> {
+                <$law>::event_gradient(self,x,out)
+            }
+        }
+    )+};
+}
+ambient_scores!(
+    MultivariateNormal,
+    MultivariateStudentT,
+    Dirichlet,
+    LkjCholesky,
+    Wishart,
+    InverseWishart
+);

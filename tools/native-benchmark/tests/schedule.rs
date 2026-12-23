@@ -997,3 +997,36 @@ fn statistical_check_exercises_registered_models_and_masked_directions() {
     }
     assert_eq!(derivatives[0] + derivatives[1], derivatives[2]);
 }
+
+#[test]
+fn gaussian_blocks_cover_both_families_without_emitting_training_labels() {
+    use serde_json::json;
+    use std::{io::Write, process::Stdio};
+    let case = Case::new("gaussian-blocks");
+    for family in ["slopes", "anova"] {
+        let request = json!({"family":family,"groups":8,"repeats":2,"irregular":true,"seed":123});
+        let mut child = case
+            .command(&["corpus-check", "gaussian-blocks"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+        let row = ok(child.wait_with_output().unwrap());
+        assert_eq!(row["request"], request);
+        assert_eq!(row["timed"], false);
+        assert!(row.get("trials").is_none());
+        let routes = row["routes"].as_array().unwrap();
+        assert_eq!(routes.len(), if family == "anova" { 8 } else { 4 });
+        assert_eq!(routes[0]["checks"], routes[1]["checks"]);
+        assert_eq!(routes[2]["checks"], routes[3]["checks"]);
+        assert!(routes[1]["kernel"].as_str().is_some());
+        if family == "anova" {
+            assert!(routes[4]["features"][7].as_u64().unwrap() < 8);
+            assert_eq!(routes[7]["name"], "dense");
+            assert_eq!(routes[7]["features"][5], 4 + 7 + 2 * 8);
+            assert_eq!(routes[7]["features"][6], 0);
+        }
+    }
+}

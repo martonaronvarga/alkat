@@ -51,6 +51,80 @@ impl ExecutionCost {
     }
 }
 
+/// Query counts and admission limits for comparable, already qualified implementations.
+/// Costs describe complete calls with the same arithmetic and requested outputs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExecutionPolicy {
+    /// Evaluations per context.
+    pub evaluations: usize,
+    /// Number of private contexts.
+    pub contexts: usize,
+    /// Reports per context.
+    pub reports: usize,
+    /// Required fractional improvement over the reference in [0,1).
+    pub minimum_gain: f64,
+    /// Maximum numeric scratch per context in bytes.
+    pub workspace_limit: Option<usize>,
+    /// Maximum cold input rows per proposed implementation.
+    pub preparation_limit: Option<usize>,
+}
+
+use super::assembly::SamplingRejection;
+
+impl ExecutionPolicy {
+    /// One context, no reports, strict improvement and no resource caps.
+    pub fn new(evaluations: usize) -> Self {
+        Self {
+            evaluations,
+            contexts: 1,
+            reports: 0,
+            minimum_gain: 0.,
+            workspace_limit: None,
+            preparation_limit: None,
+        }
+    }
+
+    /// Check the numeric scratch and cold row limits before allocating scratch.
+    /// # Errors
+    /// Returns the first exceeded limit.
+    pub fn check(self, bytes: usize, rows: usize) -> Result<(), SamplingRejection> {
+        if self.workspace_limit.is_some_and(|limit| bytes > limit) {
+            Err(SamplingRejection::WorkspaceLimit)
+        } else if self.preparation_limit.is_some_and(|limit| rows > limit) {
+            Err(SamplingRejection::PreparationLimit)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Price the complete requested query in nanoseconds.
+    pub fn total(self, cost: ExecutionCost) -> Option<f64> {
+        cost.total(self.evaluations, self.contexts, self.reports)
+    }
+
+    /// Check a candidate estimate against a matched reference.
+    /// # Errors
+    /// Unknown estimates and insufficient improvements keep the reference.
+    pub fn compare(
+        self,
+        total: Option<f64>,
+        reference: Option<f64>,
+    ) -> Result<(), SamplingRejection> {
+        match total.zip(reference) {
+            Some((cost, base))
+                if cost.is_finite() && cost >= 0. && base.is_finite() && base >= 0. =>
+            {
+                if improves(cost, base, self.minimum_gain) {
+                    Ok(())
+                } else {
+                    Err(SamplingRejection::Cost)
+                }
+            }
+            _ => Err(SamplingRejection::UnknownCost),
+        }
+    }
+}
+
 /// A strict margin against the reference, separate from tie-breaking
 /// between alternatives. Unknown comparisons cannot displace the reference.
 pub(super) fn improves(cost: f64, reference: f64, minimum_gain: f64) -> bool {

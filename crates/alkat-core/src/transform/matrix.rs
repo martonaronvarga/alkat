@@ -131,7 +131,10 @@ impl Transform {
         super::output_finite(x)?;
         // A finite LLᵀ can round to a singular matrix. Do not advertise that
         // rounded result as positive definite. This check is deliberately O(n³).
-        cholesky(x, &mut rest[..n * n], n)?;
+        cholesky(x, &mut rest[..n * n], n).map_err(|e| match e {
+            TransformError::Domain { index } => TransformError::PrecisionLoss { index },
+            other => other,
+        })?;
         Ok(jac)
     }
 
@@ -273,19 +276,15 @@ impl Transform {
 }
 
 fn cholesky(x: &[f64], l: &mut [f64], n: usize) -> Result<(), TransformError> {
-    l.fill(0.0);
-    for i in 0..n {
-        for j in 0..=i {
-            let residual = x[i * n + j] - (0..j).map(|k| l[i * n + k] * l[j * n + k]).sum::<f64>();
-            l[i * n + j] = if i == j {
-                if residual <= 0.0 || !residual.is_finite() {
-                    return Err(TransformError::Domain { index: i * n + i });
-                }
-                residual.sqrt()
-            } else {
-                residual / l[j * n + j]
-            };
-        }
-    }
-    super::output_finite(l)
+    use alkat_math::matrix::{DefinitenessError, RowMajor, SquareMatrixRef};
+    SquareMatrixRef::<RowMajor>::new(n, x)
+        .map_err(|_| TransformError::InvalidDimension)?
+        .symmetric()
+        .and_then(|matrix| matrix.positive_definite(l))
+        .map(|_| ())
+        .map_err(|e| match e {
+            DefinitenessError::Outside { index } => TransformError::Domain { index },
+            DefinitenessError::Precision { index } => TransformError::PrecisionLoss { index },
+            DefinitenessError::Shape => TransformError::InvalidDimension,
+        })
 }

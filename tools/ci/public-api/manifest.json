@@ -23,13 +23,13 @@
     },
     "alkat-core": {
       "file": "alkat-core.txt",
-      "items": 2221,
-      "sha256": "4a35756469181882a555783ff938e29f69364581083bda6e4afe60a85168299e"
+      "items": 2266,
+      "sha256": "f3d390c7ab360710f7fbef4d63e7c934e70bc7dba84b556f85f85c7dfbab0836"
     },
     "alkat-distributions": {
       "file": "alkat-distributions.txt",
-      "items": 5300,
-      "sha256": "99d4db1c6f8a5668b383fc9175531e5df118315195acd8025cb0e4fc561bcb4b"
+      "items": 5529,
+      "sha256": "ea65166224a9ab89a40ad00c051c7b4c0e678e9ab97b26f1e0b2fe9186794135"
     },
     "alkat-ffi": {
       "file": "alkat-ffi.txt",
@@ -38,8 +38,8 @@
     },
     "alkat-math": {
       "file": "alkat-math.txt",
-      "items": 888,
-      "sha256": "096259bc8e038b4114ac9556283af7118fe46fcb53f7026db8706a80d93da305"
+      "items": 965,
+      "sha256": "aa0786dc6d2af248cea88d7d6b566d57b028e1d863dc8648e0bb2d4f68b7c0e7"
     },
     "alkat-mcmc": {
       "file": "alkat-mcmc.txt",
@@ -48,8 +48,8 @@
     },
     "alkat-runtime": {
       "file": "alkat-runtime.txt",
-      "items": 1010,
-      "sha256": "bad48870c447ef7465dcd957336ff9622eedc2f00bf98423c6965ff8e7f4c1f5"
+      "items": 1019,
+      "sha256": "a12c3d3547cd80aa3394effeedaeb735fa806e9e51947107c3a66cd176d1bfca"
     },
     "alkat-smc": {
       "file": "alkat-smc.txt",
@@ -172,13 +172,13 @@
     },
     "alkat-runtime+analysis": {
       "file": "alkat-runtime+analysis.txt",
-      "items": 1140,
-      "sha256": "a6414d9d2bc2a05df5c77b821015090ff64efaabc588721145b049b292ab00fd"
+      "items": 1185,
+      "sha256": "a6de23c16fba9a0294ffeecd64d4de78698742a2c2aed3a1575f5c6974c8d1cf"
     },
     "alkat-runtime+faer": {
       "file": "alkat-runtime+faer.txt",
-      "items": 1044,
-      "sha256": "9a2ad93ffa2fb93e402cb5f3ed72fc39a138d1c9e618c00724c713e86a47cfd4"
+      "items": 1053,
+      "sha256": "8c6255fe323398ef9cc9e414b029f86abe2ab3c0911b17965d3131f907d2b70b"
     },
     "alkat+distributions": {
       "file": "alkat+distributions.txt",
@@ -202,13 +202,13 @@
     },
     "alkat-distributions+faer": {
       "file": "alkat-distributions+faer.txt",
-      "items": 5375,
-      "sha256": "88aab9d0c8c0f9c80a5ec832a9b69f57019d7111eac8af86938c0c8e6a860040"
+      "items": 5604,
+      "sha256": "c12b1ac22e6a44cb3a29656652515eddf8dbb10a31c6521bf2dafd46d2bfd524"
     },
     "alkat-math+faer": {
       "file": "alkat-math+faer.txt",
-      "items": 995,
-      "sha256": "348212ef8d0031e8efbe9503bd383ce172728ecf68684674a9265a3e30ad0a51"
+      "items": 1072,
+      "sha256": "7f9a1ceb663258b26d5c6c89a1182989047bc6cbe24cc9d959fccf0f9d0b55ad"
     },
     "alkat-mcmc+faer": {
       "file": "alkat-mcmc+faer.txt",

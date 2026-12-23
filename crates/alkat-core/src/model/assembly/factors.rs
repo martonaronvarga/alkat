@@ -1,5 +1,6 @@
 //! Statistical factor declarations and explicit, consuming graph selections.
 use super::{AssemblyError, Executable, ModelBuilder, Op, Value};
+use std::collections::HashSet;
 
 /// Declared statistical meaning. This is a caller contract, not a proof that a
 /// custom callback is normalized or that a posterior is proper.
@@ -78,21 +79,23 @@ impl ModelBuilder {
         Ok(())
     }
 }
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) enum Selection {
     All,
     Likelihood,
-    LikelihoodFactor(usize),
+    LikelihoodFactors(Vec<bool>),
     Prior,
+    Global,
     Posterior,
 }
 impl Selection {
-    fn includes(self, index: usize, role: FactorRole) -> bool {
+    fn includes(&self, index: usize, role: FactorRole) -> bool {
         match self {
             Self::All | Self::Posterior => true,
             Self::Likelihood => role == FactorRole::Likelihood,
-            Self::LikelihoodFactor(selected) => index == selected && role == FactorRole::Likelihood,
+            Self::LikelihoodFactors(selected) => selected[index] && role == FactorRole::Likelihood,
             Self::Prior => role == FactorRole::Prior,
+            Self::Global => matches!(role, FactorRole::Prior | FactorRole::Potential),
         }
     }
 }
@@ -146,13 +149,29 @@ impl Executable {
         self.select(Selection::Likelihood)
     }
 
-    pub(super) fn select_likelihood_factor(self, name: &str) -> Result<Self, AssemblyError> {
-        let index = self
+    /// Selects complete named likelihood terms in declaration order. Shared
+    /// graph inputs are retained and each selected registration counts once,
+    /// even when multiple names refer to the same expression.
+    /// # Errors
+    /// Rejects empty selections, repeated, unknown or non-likelihood names,
+    /// and graphs with unclassified terms.
+    pub fn select_likelihood_factors(self, names: &[&str]) -> Result<Self, AssemblyError> {
+        let mut pending: HashSet<_> = names.iter().copied().collect();
+        if pending.len() != names.len() {
+            return Err(AssemblyError::Name);
+        }
+        let selected = self
             .factor_metadata
             .iter()
-            .position(|factor| factor.role == FactorRole::Likelihood && factor.name() == Some(name))
-            .ok_or(AssemblyError::Name)?;
-        self.select(Selection::LikelihoodFactor(index))
+            .map(|factor| {
+                factor.role == FactorRole::Likelihood
+                    && factor.name().is_some_and(|name| pending.remove(name))
+            })
+            .collect();
+        if !pending.is_empty() {
+            return Err(AssemblyError::Name);
+        }
+        self.select(Selection::LikelihoodFactors(selected))
     }
 
     /// Keeps only explicitly declared prior factors, without guessing the meaning
@@ -167,6 +186,15 @@ impl Executable {
     /// Rejects unclassified terms or a selection with no prior factors.
     pub fn select_prior(self) -> Result<Self, AssemblyError> {
         self.select(Selection::Prior)
+    }
+
+    /// Selects the complement of the declared likelihood for an additive
+    /// objective. Includes priors and arbitrary potentials in declaration
+    /// order, without assigning a posterior interpretation to the latter.
+    /// # Errors
+    /// Rejects unclassified terms and an empty complement.
+    pub fn select_global_factors(self) -> Result<Self, AssemblyError> {
+        self.select(Selection::Global)
     }
 
     /// Keeps the declared likelihood and prior factors. Arbitrary potentials and

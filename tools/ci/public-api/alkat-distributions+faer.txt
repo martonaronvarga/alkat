@@ -225,6 +225,161 @@ pub fn alkat_distributions::mixture::FiniteMixture<D>::event_score(&self, x: f64
 impl<D: core::fmt::Debug> core::fmt::Debug for alkat_distributions::mixture::FiniteMixture<D>
 pub fn alkat_distributions::mixture::FiniteMixture<D>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub mod alkat_distributions::modeling
+pub mod alkat_distributions::modeling::anova
+#[non_exhaustive] pub enum alkat_distributions::modeling::anova::AnovaError
+pub alkat_distributions::modeling::anova::AnovaError::Data
+pub alkat_distributions::modeling::anova::AnovaError::Gaussian(alkat_distributions::modeling::GroupedGaussianError)
+pub alkat_distributions::modeling::anova::AnovaError::Integration
+pub alkat_distributions::modeling::anova::AnovaError::Model
+pub alkat_distributions::modeling::anova::AnovaError::ModelLimit
+pub alkat_distributions::modeling::anova::AnovaError::Scale
+impl core::clone::Clone for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::clone(&self) -> alkat_distributions::modeling::anova::AnovaError
+impl core::cmp::Eq for alkat_distributions::modeling::anova::AnovaError
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::eq(&self, other: &alkat_distributions::modeling::anova::AnovaError) -> bool
+impl core::convert::From<alkat_distributions::modeling::GroupedGaussianError> for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::from(source: alkat_distributions::modeling::GroupedGaussianError) -> Self
+impl core::error::Error for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Debug for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::anova::AnovaError
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::AnovaError
+pub enum alkat_distributions::modeling::anova::Elimination
+pub alkat_distributions::modeling::anova::Elimination::Automatic
+pub alkat_distributions::modeling::anova::Elimination::Dense
+pub alkat_distributions::modeling::anova::Elimination::Grouped(usize)
+impl core::clone::Clone for alkat_distributions::modeling::anova::Elimination
+pub fn alkat_distributions::modeling::anova::Elimination::clone(&self) -> alkat_distributions::modeling::anova::Elimination
+impl core::cmp::Eq for alkat_distributions::modeling::anova::Elimination
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::Elimination
+pub fn alkat_distributions::modeling::anova::Elimination::eq(&self, other: &alkat_distributions::modeling::anova::Elimination) -> bool
+impl core::default::Default for alkat_distributions::modeling::anova::Elimination
+pub fn alkat_distributions::modeling::anova::Elimination::default() -> alkat_distributions::modeling::anova::Elimination
+impl core::fmt::Debug for alkat_distributions::modeling::anova::Elimination
+pub fn alkat_distributions::modeling::anova::Elimination::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::anova::Elimination
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Elimination
+pub enum alkat_distributions::modeling::anova::Factor<'a>
+pub alkat_distributions::modeling::anova::Factor::Fixed(&'a [usize])
+pub alkat_distributions::modeling::anova::Factor::Random(&'a [usize])
+impl<'a> core::clone::Clone for alkat_distributions::modeling::anova::Factor<'a>
+pub fn alkat_distributions::modeling::anova::Factor<'a>::clone(&self) -> alkat_distributions::modeling::anova::Factor<'a>
+impl<'a> core::fmt::Debug for alkat_distributions::modeling::anova::Factor<'a>
+pub fn alkat_distributions::modeling::anova::Factor<'a>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for alkat_distributions::modeling::anova::Factor<'a>
+pub struct alkat_distributions::modeling::anova::Anova
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::compare(&self, numerator: &[usize], denominator: &[usize], settings: alkat_distributions::modeling::anova::Integration) -> core::result::Result<alkat_distributions::modeling::anova::Comparison, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::compare_all(&self, max_models: usize, settings: alkat_distributions::modeling::anova::Integration) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::compare_all_with_execution(&self, max_models: usize, settings: alkat_distributions::modeling::anova::Integration, execution: alkat_core::model::Execution<'_>) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::compare_with_execution(&self, numerator: &[usize], denominator: &[usize], settings: alkat_distributions::modeling::anova::Integration, execution: alkat_core::model::Execution<'_>) -> core::result::Result<alkat_distributions::modeling::anova::Comparison, alkat_distributions::modeling::anova::AnovaError>
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::compare_all_shared(&self, max_models: usize, settings: alkat_distributions::modeling::anova::Integration) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::compare_all_shared_with_execution(&self, max_models: usize, settings: alkat_distributions::modeling::anova::Integration, execution: alkat_core::model::Execution<'_>) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::executable(&self, terms: &[usize]) -> core::result::Result<alkat_core::model::assembly::Executable, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::anova::Anova::factor(&self, b: &mut alkat_core::model::assembly::ModelBuilder, terms: &[usize], g: &[alkat_core::model::assembly::Value]) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::log_bf_at(&self, terms: &[usize], g: &[f64]) -> core::result::Result<f64, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::new(y: &[f64], factors: &[alkat_distributions::modeling::anova::Factor<'_>], terms: &[alkat_distributions::modeling::anova::Term<'_>]) -> core::result::Result<Self, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::with_schedule(y: &[f64], factors: &[alkat_distributions::modeling::anova::Factor<'_>], terms: &[alkat_distributions::modeling::anova::Term<'_>], schedule: alkat_distributions::modeling::anova::Schedule) -> core::result::Result<Self, alkat_distributions::modeling::anova::AnovaError>
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::log_bf_batch(&self, terms: &[usize], points: &[f64], execution: alkat_core::model::Execution<'_>) -> core::result::Result<alloc::vec::Vec<f64>, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::Anova::log_bf_models_at(&self, models: &[&[usize]], g: &[f64]) -> core::result::Result<alloc::vec::Vec<f64>, alkat_distributions::modeling::anova::AnovaError>
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::plan(&self) -> alkat_distributions::modeling::anova::Plan
+impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::with_costs(y: &[f64], factors: &[alkat_distributions::modeling::anova::Factor<'_>], terms: &[alkat_distributions::modeling::anova::Term<'_>], quotes: &[(alkat_distributions::modeling::anova::Schedule, alkat_core::model::cost::ExecutionCost)], policy: alkat_core::model::cost::ExecutionPolicy) -> core::result::Result<(Self, alloc::vec::Vec<alkat_distributions::modeling::anova::ScheduleDecision>), (alkat_distributions::modeling::anova::AnovaError, alloc::vec::Vec<alkat_distributions::modeling::anova::ScheduleDecision>)>
+impl core::clone::Clone for alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::clone(&self) -> alkat_distributions::modeling::anova::Anova
+#[non_exhaustive] pub struct alkat_distributions::modeling::anova::Comparison
+pub alkat_distributions::modeling::anova::Comparison::denominator: alkat_distributions::modeling::anova::Evidence
+pub alkat_distributions::modeling::anova::Comparison::log_bf: f64
+pub alkat_distributions::modeling::anova::Comparison::mcse: f64
+pub alkat_distributions::modeling::anova::Comparison::numerator: alkat_distributions::modeling::anova::Evidence
+impl core::clone::Clone for alkat_distributions::modeling::anova::Comparison
+pub fn alkat_distributions::modeling::anova::Comparison::clone(&self) -> alkat_distributions::modeling::anova::Comparison
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::Comparison
+pub fn alkat_distributions::modeling::anova::Comparison::eq(&self, other: &alkat_distributions::modeling::anova::Comparison) -> bool
+impl core::fmt::Debug for alkat_distributions::modeling::anova::Comparison
+pub fn alkat_distributions::modeling::anova::Comparison::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Comparison
+#[non_exhaustive] pub struct alkat_distributions::modeling::anova::Evidence
+pub alkat_distributions::modeling::anova::Evidence::effective_draws: f64
+pub alkat_distributions::modeling::anova::Evidence::log_bf: f64
+pub alkat_distributions::modeling::anova::Evidence::max_weight: f64
+pub alkat_distributions::modeling::anova::Evidence::mcse: f64
+pub alkat_distributions::modeling::anova::Evidence::terms: alloc::vec::Vec<usize>
+impl core::clone::Clone for alkat_distributions::modeling::anova::Evidence
+pub fn alkat_distributions::modeling::anova::Evidence::clone(&self) -> alkat_distributions::modeling::anova::Evidence
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::Evidence
+pub fn alkat_distributions::modeling::anova::Evidence::eq(&self, other: &alkat_distributions::modeling::anova::Evidence) -> bool
+impl core::fmt::Debug for alkat_distributions::modeling::anova::Evidence
+pub fn alkat_distributions::modeling::anova::Evidence::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Evidence
+pub struct alkat_distributions::modeling::anova::Integration
+pub alkat_distributions::modeling::anova::Integration::draws: usize
+pub alkat_distributions::modeling::anova::Integration::seed: u64
+impl core::clone::Clone for alkat_distributions::modeling::anova::Integration
+pub fn alkat_distributions::modeling::anova::Integration::clone(&self) -> alkat_distributions::modeling::anova::Integration
+impl core::fmt::Debug for alkat_distributions::modeling::anova::Integration
+pub fn alkat_distributions::modeling::anova::Integration::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::anova::Integration
+#[non_exhaustive] pub struct alkat_distributions::modeling::anova::Plan
+pub alkat_distributions::modeling::anova::Plan::global_columns: usize
+pub alkat_distributions::modeling::anova::Plan::group: core::option::Option<usize>
+pub alkat_distributions::modeling::anova::Plan::groups: usize
+pub alkat_distributions::modeling::anova::Plan::local_columns: usize
+pub alkat_distributions::modeling::anova::Plan::patterns: usize
+pub alkat_distributions::modeling::anova::Plan::schedule: alkat_distributions::modeling::anova::Schedule
+impl core::clone::Clone for alkat_distributions::modeling::anova::Plan
+pub fn alkat_distributions::modeling::anova::Plan::clone(&self) -> alkat_distributions::modeling::anova::Plan
+impl core::cmp::Eq for alkat_distributions::modeling::anova::Plan
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::Plan
+pub fn alkat_distributions::modeling::anova::Plan::eq(&self, other: &alkat_distributions::modeling::anova::Plan) -> bool
+impl core::fmt::Debug for alkat_distributions::modeling::anova::Plan
+pub fn alkat_distributions::modeling::anova::Plan::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::anova::Plan
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Plan
+pub struct alkat_distributions::modeling::anova::Schedule
+pub alkat_distributions::modeling::anova::Schedule::elimination: alkat_distributions::modeling::anova::Elimination
+pub alkat_distributions::modeling::anova::Schedule::pool: bool
+pub alkat_distributions::modeling::anova::Schedule::square_root: bool
+impl alkat_distributions::modeling::anova::Schedule
+pub fn alkat_distributions::modeling::anova::Schedule::cheapest(quotes: &[(Self, alkat_core::model::cost::ExecutionCost)], calls: usize, contexts: usize) -> core::option::Option<(Self, f64)>
+impl core::clone::Clone for alkat_distributions::modeling::anova::Schedule
+pub fn alkat_distributions::modeling::anova::Schedule::clone(&self) -> alkat_distributions::modeling::anova::Schedule
+impl core::cmp::Eq for alkat_distributions::modeling::anova::Schedule
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::Schedule
+pub fn alkat_distributions::modeling::anova::Schedule::eq(&self, other: &alkat_distributions::modeling::anova::Schedule) -> bool
+impl core::default::Default for alkat_distributions::modeling::anova::Schedule
+pub fn alkat_distributions::modeling::anova::Schedule::default() -> Self
+impl core::fmt::Debug for alkat_distributions::modeling::anova::Schedule
+pub fn alkat_distributions::modeling::anova::Schedule::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::anova::Schedule
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Schedule
+#[non_exhaustive] pub struct alkat_distributions::modeling::anova::ScheduleDecision
+pub alkat_distributions::modeling::anova::ScheduleDecision::estimated_ns: core::option::Option<f64>
+pub alkat_distributions::modeling::anova::ScheduleDecision::rejection: core::option::Option<alkat_core::model::assembly::likelihood::planning::SamplingRejection>
+pub alkat_distributions::modeling::anova::ScheduleDecision::schedule: alkat_distributions::modeling::anova::Schedule
+pub alkat_distributions::modeling::anova::ScheduleDecision::workspace_bytes: core::option::Option<usize>
+impl core::clone::Clone for alkat_distributions::modeling::anova::ScheduleDecision
+pub fn alkat_distributions::modeling::anova::ScheduleDecision::clone(&self) -> alkat_distributions::modeling::anova::ScheduleDecision
+impl core::fmt::Debug for alkat_distributions::modeling::anova::ScheduleDecision
+pub fn alkat_distributions::modeling::anova::ScheduleDecision::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct alkat_distributions::modeling::anova::Term<'a>
+impl<'a> alkat_distributions::modeling::anova::Term<'a>
+pub fn alkat_distributions::modeling::anova::Term<'a>::new(factors: &'a [usize]) -> Self
+pub fn alkat_distributions::modeling::anova::Term<'a>::with_scale(self, r: f64) -> Self
+impl<'a> core::clone::Clone for alkat_distributions::modeling::anova::Term<'a>
+pub fn alkat_distributions::modeling::anova::Term<'a>::clone(&self) -> alkat_distributions::modeling::anova::Term<'a>
+impl<'a> core::fmt::Debug for alkat_distributions::modeling::anova::Term<'a>
+pub fn alkat_distributions::modeling::anova::Term<'a>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for alkat_distributions::modeling::anova::Term<'a>
 pub mod alkat_distributions::modeling::gaussian_lpa
 pub enum alkat_distributions::modeling::gaussian_lpa::LpaCovariance
 pub alkat_distributions::modeling::gaussian_lpa::LpaCovariance::EqualDiagonal
@@ -656,6 +811,8 @@ impl core::cmp::PartialEq for alkat_distributions::modeling::regression::Predict
 pub fn alkat_distributions::modeling::regression::PredictionGroup::eq(&self, other: &alkat_distributions::modeling::regression::PredictionGroup) -> bool
 impl core::fmt::Debug for alkat_distributions::modeling::regression::PredictionGroup
 pub fn alkat_distributions::modeling::regression::PredictionGroup::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for alkat_distributions::modeling::regression::PredictionGroup
+pub fn alkat_distributions::modeling::regression::PredictionGroup::hash<__H: core::hash::Hasher>(&self, state: &mut __H)
 impl core::marker::Copy for alkat_distributions::modeling::regression::PredictionGroup
 impl core::marker::StructuralPartialEq for alkat_distributions::modeling::regression::PredictionGroup
 #[non_exhaustive] pub enum alkat_distributions::modeling::regression::RegressionArithmetic
@@ -765,6 +922,7 @@ pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::a
 pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::coefficients(&self) -> core::ops::range::Range<usize>
 pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::design(&self) -> &[f64]
 pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::effect_scale(&self) -> alkat_distributions::modeling::regression::MarginalScale
+pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::effect_scales(&self) -> &[alkat_distributions::modeling::regression::MarginalScale]
 pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::executable_identity(&self) -> u64
 pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::groups(&self) -> &[usize]
 pub fn alkat_distributions::modeling::regression::GroupedNormalReconstruction::observations(&self) -> &[f64]
@@ -891,6 +1049,25 @@ pub fn alkat_distributions::modeling::regression::eliminate_grouped_normal(execu
 pub fn alkat_distributions::modeling::regression::normal_regression(builder: &mut alkat_core::model::assembly::ModelBuilder, beta: &[alkat_core::model::assembly::Value], sigma: &alkat_core::model::assembly::Parameter<alkat_core::model::assembly::Positive>, data: alkat_distributions::modeling::regression::RegressionData<f64>) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::regression::plan_grouped_normal_elimination(executable: &alkat_core::model::assembly::Executable, request: alkat_distributions::modeling::regression::GroupedNormalEliminationRequest<'_>) -> core::result::Result<(alkat_core::model::assembly::NativeModel, alkat_distributions::modeling::regression::GroupedNormalReconstruction), alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::regression::poisson_log_regression(builder: &mut alkat_core::model::assembly::ModelBuilder, beta: &[alkat_core::model::assembly::Value], data: alkat_distributions::modeling::regression::RegressionData<u64>) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+#[non_exhaustive] pub enum alkat_distributions::modeling::GroupedGaussianError
+pub alkat_distributions::modeling::GroupedGaussianError::Capacity
+pub alkat_distributions::modeling::GroupedGaussianError::Domain
+pub alkat_distributions::modeling::GroupedGaussianError::Numerical
+pub alkat_distributions::modeling::GroupedGaussianError::Shape
+impl core::clone::Clone for alkat_distributions::modeling::GroupedGaussianError
+pub fn alkat_distributions::modeling::GroupedGaussianError::clone(&self) -> alkat_distributions::modeling::GroupedGaussianError
+impl core::cmp::Eq for alkat_distributions::modeling::GroupedGaussianError
+impl core::cmp::PartialEq for alkat_distributions::modeling::GroupedGaussianError
+pub fn alkat_distributions::modeling::GroupedGaussianError::eq(&self, other: &alkat_distributions::modeling::GroupedGaussianError) -> bool
+impl core::convert::From<alkat_distributions::modeling::GroupedGaussianError> for alkat_distributions::modeling::anova::AnovaError
+pub fn alkat_distributions::modeling::anova::AnovaError::from(source: alkat_distributions::modeling::GroupedGaussianError) -> Self
+impl core::error::Error for alkat_distributions::modeling::GroupedGaussianError
+impl core::fmt::Debug for alkat_distributions::modeling::GroupedGaussianError
+pub fn alkat_distributions::modeling::GroupedGaussianError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alkat_distributions::modeling::GroupedGaussianError
+pub fn alkat_distributions::modeling::GroupedGaussianError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_distributions::modeling::GroupedGaussianError
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::GroupedGaussianError
 pub struct alkat_distributions::modeling::CholeskyNormalBatch
 impl alkat_distributions::modeling::CholeskyNormalBatch
 pub fn alkat_distributions::modeling::CholeskyNormalBatch::observed(dimension: usize, observations: alloc::vec::Vec<f64>) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
@@ -926,6 +1103,18 @@ pub fn alkat_distributions::modeling::GaussianEffect::clone(&self) -> alkat_dist
 impl core::fmt::Debug for alkat_distributions::modeling::GaussianEffect
 pub fn alkat_distributions::modeling::GaussianEffect::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_distributions::modeling::GaussianEffect
+pub struct alkat_distributions::modeling::GaussianSlopes
+impl alkat_distributions::modeling::GaussianSlopes
+pub fn alkat_distributions::modeling::GaussianSlopes::factor(&self, builder: &mut alkat_core::model::assembly::ModelBuilder, beta: &[alkat_core::model::assembly::Value], sigma: alkat_core::model::assembly::Value, lower: &[alkat_core::model::assembly::Value]) -> core::result::Result<alkat_core::model::assembly::Value, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::GaussianSlopes::log_likelihood(&self, beta: &[f64], sigma: f64, lower: &[f64]) -> core::result::Result<f64, alkat_distributions::modeling::GroupedGaussianError>
+pub fn alkat_distributions::modeling::GaussianSlopes::new(y: &[f64], groups: &[usize], fixed: &[f64], random: &[f64]) -> core::result::Result<Self, alkat_distributions::modeling::GroupedGaussianError>
+pub fn alkat_distributions::modeling::GaussianSlopes::with_square_root(self) -> Self
+impl alkat_core::model::assembly::primitives::OperationDescriptor for alkat_distributions::modeling::GaussianSlopes
+pub type alkat_distributions::modeling::GaussianSlopes::Workspace = alkat_distributions::modeling::GaussianSlopesWorkspace
+pub fn alkat_distributions::modeling::GaussianSlopes::rules(&self) -> alkat_core::model::assembly::primitives::NativeRules<Self>
+impl core::clone::Clone for alkat_distributions::modeling::GaussianSlopes
+pub fn alkat_distributions::modeling::GaussianSlopes::clone(&self) -> alkat_distributions::modeling::GaussianSlopes
+pub struct alkat_distributions::modeling::GaussianSlopesWorkspace
 pub struct alkat_distributions::modeling::NormalBatch
 impl alkat_distributions::modeling::NormalBatch
 pub fn alkat_distributions::modeling::NormalBatch::batch_workspace(&self) -> alkat_distributions::modeling::NormalBatchWorkspace
@@ -1030,6 +1219,8 @@ pub fn alkat_distributions::multivariate::Dirichlet::event_shape(&self) -> alkat
 pub fn alkat_distributions::multivariate::Dirichlet::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::Dirichlet::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::Dirichlet::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::Dirichlet
+pub fn alkat_distributions::multivariate::Dirichlet::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::Dirichlet
 pub fn alkat_distributions::multivariate::Dirichlet::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::Dirichlet::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -1077,6 +1268,8 @@ pub fn alkat_distributions::multivariate::InverseWishart::event_shape(&self) -> 
 pub fn alkat_distributions::multivariate::InverseWishart::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::InverseWishart::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::InverseWishart::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::InverseWishart
+pub fn alkat_distributions::multivariate::InverseWishart::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::InverseWishart
 pub fn alkat_distributions::multivariate::InverseWishart::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::InverseWishart::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -1125,6 +1318,8 @@ pub fn alkat_distributions::multivariate::LkjCholesky::event_shape(&self) -> alk
 pub fn alkat_distributions::multivariate::LkjCholesky::log_prob(&self, l: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::LkjCholesky::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::LkjCholesky::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::LkjCholesky
+pub fn alkat_distributions::multivariate::LkjCholesky::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::LkjCholesky
 pub fn alkat_distributions::multivariate::LkjCholesky::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::LkjCholesky::parameter_score(&self, l: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -1174,6 +1369,8 @@ pub fn alkat_distributions::multivariate::MultivariateNormal::event_shape(&self)
 pub fn alkat_distributions::multivariate::MultivariateNormal::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::MultivariateNormal::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::MultivariateNormal::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::MultivariateNormal
+pub fn alkat_distributions::multivariate::MultivariateNormal::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::MultivariateNormal
 pub fn alkat_distributions::multivariate::MultivariateNormal::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::MultivariateNormal::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -1193,6 +1390,8 @@ pub fn alkat_distributions::multivariate::MultivariateStudentT::event_shape(&sel
 pub fn alkat_distributions::multivariate::MultivariateStudentT::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::MultivariateStudentT::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::MultivariateStudentT::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::MultivariateStudentT
+pub fn alkat_distributions::multivariate::MultivariateStudentT::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::MultivariateStudentT
 pub fn alkat_distributions::multivariate::MultivariateStudentT::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::MultivariateStudentT::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -1212,6 +1411,8 @@ pub fn alkat_distributions::multivariate::Wishart::event_shape(&self) -> alkat_c
 pub fn alkat_distributions::multivariate::Wishart::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::Wishart::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::Wishart::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::Wishart
+pub fn alkat_distributions::multivariate::Wishart::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::Wishart
 pub fn alkat_distributions::multivariate::Wishart::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::Wishart::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -1588,6 +1789,8 @@ pub fn alkat_distributions::multivariate::Dirichlet::event_shape(&self) -> alkat
 pub fn alkat_distributions::multivariate::Dirichlet::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::Dirichlet::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::Dirichlet::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::Dirichlet
+pub fn alkat_distributions::multivariate::Dirichlet::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::Dirichlet
 pub fn alkat_distributions::multivariate::Dirichlet::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::Dirichlet::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -2029,6 +2232,8 @@ pub fn alkat_distributions::multivariate::InverseWishart::event_shape(&self) -> 
 pub fn alkat_distributions::multivariate::InverseWishart::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::InverseWishart::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::InverseWishart::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::InverseWishart
+pub fn alkat_distributions::multivariate::InverseWishart::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::InverseWishart
 pub fn alkat_distributions::multivariate::InverseWishart::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::InverseWishart::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -2131,6 +2336,8 @@ pub fn alkat_distributions::multivariate::LkjCholesky::event_shape(&self) -> alk
 pub fn alkat_distributions::multivariate::LkjCholesky::log_prob(&self, l: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::LkjCholesky::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::LkjCholesky::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::LkjCholesky
+pub fn alkat_distributions::multivariate::LkjCholesky::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::LkjCholesky
 pub fn alkat_distributions::multivariate::LkjCholesky::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::LkjCholesky::parameter_score(&self, l: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -2262,6 +2469,8 @@ pub fn alkat_distributions::multivariate::MultivariateNormal::event_shape(&self)
 pub fn alkat_distributions::multivariate::MultivariateNormal::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::MultivariateNormal::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::MultivariateNormal::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::MultivariateNormal
+pub fn alkat_distributions::multivariate::MultivariateNormal::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::MultivariateNormal
 pub fn alkat_distributions::multivariate::MultivariateNormal::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::MultivariateNormal::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -2281,6 +2490,8 @@ pub fn alkat_distributions::multivariate::MultivariateStudentT::event_shape(&sel
 pub fn alkat_distributions::multivariate::MultivariateStudentT::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::MultivariateStudentT::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::MultivariateStudentT::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::MultivariateStudentT
+pub fn alkat_distributions::multivariate::MultivariateStudentT::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::MultivariateStudentT
 pub fn alkat_distributions::multivariate::MultivariateStudentT::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::MultivariateStudentT::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -3113,10 +3324,12 @@ pub struct alkat_distributions::prelude::WienerBatchModel<F>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>
 pub type alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>
 pub type alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl<F: core::fmt::Debug> core::fmt::Debug for alkat_distributions::prelude::WienerBatchModel<F>
 pub fn alkat_distributions::prelude::WienerBatchModel<F>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -3154,6 +3367,7 @@ pub fn alkat_distributions::prelude::WienerModel<F, D>::new(family: F, data: D) 
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
@@ -3163,10 +3377,12 @@ pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::W
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
@@ -3176,10 +3392,12 @@ pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::W
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
@@ -3189,6 +3407,7 @@ pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::W
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl<F: core::fmt::Debug, D: core::fmt::Debug> core::fmt::Debug for alkat_distributions::prelude::WienerModel<F, D>
 pub fn alkat_distributions::prelude::WienerModel<F, D>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -3255,6 +3474,8 @@ pub fn alkat_distributions::multivariate::Wishart::event_shape(&self) -> alkat_c
 pub fn alkat_distributions::multivariate::Wishart::log_prob(&self, x: &[f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::multivariate::Wishart::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::multivariate::Wishart::support(&self) -> alkat_core::distribution::Support
+impl alkat_core::distribution::EventGradient for alkat_distributions::multivariate::Wishart
+pub fn alkat_distributions::multivariate::Wishart::event_gradient(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), Self::Error>
 impl alkat_core::distribution::ParameterScore for alkat_distributions::multivariate::Wishart
 pub fn alkat_distributions::multivariate::Wishart::parameter_count(&self) -> usize
 pub fn alkat_distributions::multivariate::Wishart::parameter_score(&self, x: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
@@ -5182,10 +5403,12 @@ pub struct alkat_distributions::wiener::WienerBatchModel<F>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>
 pub type alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener4>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>
 pub type alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerBatchModel<alkat_distributions::prelude::Wiener5>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl<F: core::fmt::Debug> core::fmt::Debug for alkat_distributions::prelude::WienerBatchModel<F>
 pub fn alkat_distributions::prelude::WienerBatchModel<F>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -5240,6 +5463,7 @@ pub fn alkat_distributions::prelude::WienerModel<F, D>::new(family: F, data: D) 
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
@@ -5249,10 +5473,12 @@ pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::W
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener4, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
@@ -5262,10 +5488,12 @@ pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::W
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener5, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::prelude::WienerObservations>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alkat_distributions::wiener::WienerTrials>::Error = alkat_distributions::wiener::WienerTrialModelError
@@ -5275,6 +5503,7 @@ pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::W
 impl alkat_core::model::ConstrainedModel for alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>
 pub type alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::Error = alkat_distributions::wiener::WienerModelError
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::dimension(&self) -> usize
+pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::is_numerical_error(&self, error: &Self::Error) -> bool
 pub fn alkat_distributions::prelude::WienerModel<alkat_distributions::prelude::Wiener7, alloc::vec::Vec<alkat_distributions::prelude::WienerObservation>>::logp_grad(&self, q: &[f64], g: &mut [f64]) -> core::result::Result<f64, Self::Error>
 impl<F: core::fmt::Debug, D: core::fmt::Debug> core::fmt::Debug for alkat_distributions::prelude::WienerModel<F, D>
 pub fn alkat_distributions::prelude::WienerModel<F, D>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result

@@ -48,7 +48,7 @@ pub use likelihood::{
 pub(in crate::model) use likelihood::{ErasedLikelihoodSource, RowPattern};
 pub use pointwise::{PointwiseError, PointwiseLikelihood, PredictiveUnit};
 pub use primitives::{
-    ArgumentShape, BatchEvaluator, BatchRule, GraphNode, NativeEvaluator, NativeRules,
+    ArgumentShape, BatchEvaluator, BatchRule, GraphNode, NativeEvaluator, NativeReuse, NativeRules,
     OperationDescriptor, OperationKind, PreparedEvaluator, PrimitiveArgument, PrimitiveMetadata,
     PrimitiveSignature, ProbabilitySemantics, ScalarPreparation, SourceBody, SourceCapabilities,
     SourceGradient, SourceRule, SourceState,
@@ -226,6 +226,9 @@ pub enum AssemblyError {
     StaleEvaluation,
     #[error("non-finite model expression or derivative")]
     Numerical,
+    /// An explicitly classified numerical proposal failure, retaining the original cause.
+    #[error("numerical model factor failure: {0}")]
+    NumericalFactor(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("opaque model factor failed: {0}")]
     Factor(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// A custom node has no Rust primal available for ahead-of-time compilation.
@@ -1225,7 +1228,7 @@ impl ConstrainedModel for NativeModel {
 impl NativeModel {
     fn numerical(error: &AssemblyError) -> bool {
         match error {
-            AssemblyError::Numerical => true,
+            AssemblyError::Numerical | AssemblyError::NumericalFactor(_) => true,
             AssemblyError::Factor(source) => matches!(
                 source.downcast_ref::<crate::distribution::DistributionError>(),
                 Some(crate::distribution::DistributionError::Numerical)

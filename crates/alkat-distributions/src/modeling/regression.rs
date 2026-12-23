@@ -9,8 +9,8 @@
 #![deny(missing_docs)]
 use super::{E, error};
 use crate::scalar::{Bernoulli, Normal};
+use alkat_core::model::assembly::NativeRules;
 use alkat_core::model::assembly::{ModelBuilder, Parameter, Positive, Value};
-use alkat_core::model::assembly::{NativeRules, SourceBody, SourceRule};
 use alkat_core::{
     distribution::{Distribution, EventShape, ReferenceMeasure, Support},
     model::assembly::{
@@ -421,16 +421,7 @@ impl NormalRegression {
 impl OperationDescriptor for NormalRegression {
     type Workspace = NormalRegressionWorkspace;
     fn rules(&self) -> NativeRules<Self> {
-        let mut rules = NativeRules::new(self.signature(), Self::workspace, Self::evaluate);
-        rules.batch_workspace = Self::batch_workspace;
-        rules.batch = self.batch_rule();
-        let body = self.source_rule().map(SourceBody::Generated);
-        rules.source = body.map(|body| SourceRule {
-            body,
-            gradient: self.source_gradient_rule(),
-            workspace: 0,
-        });
-        rules
+        batch_rules!(self)
     }
 }
 // Reuse native preparation/dispatch, not an alternative generated probability

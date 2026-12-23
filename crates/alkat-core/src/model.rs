@@ -6,7 +6,7 @@ use alkat_math::buffer::OwnedBuffer;
 
 pub mod assembly;
 mod cost;
-pub use cost::ExecutionCost;
+pub use cost::{ExecutionCost, ExecutionPolicy};
 pub mod prediction;
 mod primitive;
 pub mod tensor;
@@ -18,6 +18,16 @@ use crate::{
 };
 use std::{cell::RefCell, error::Error};
 use thiserror::Error;
+
+/// Execution policy for independent chains and numerical batches.
+/// No global thread configuration is read or changed.
+#[derive(Clone, Copy)]
+pub enum Execution<'a> {
+    /// Evaluate sequentially on the calling thread.
+    Sequential,
+    /// Use the caller's bounded CPU pool.
+    Parallel(&'a rayon::ThreadPool),
+}
 
 /// The same fused protocol as a target, but derivatives are in **constrained**
 /// coordinates. For symmetric matrices, supply gradients of the full row-major
@@ -597,13 +607,7 @@ impl<A: ConstrainedModel, B: ConstrainedModel> ConstrainedModel for SumModel<A, 
         self.dimension
     }
     fn logp_grad(&self, q: &[f64], g: &mut [f64]) -> Result<f64, Self::Error> {
-        if q.len() != self.dimension
-            || g.len() != self.dimension
-            || self.first.dimension() != self.dimension
-            || self.second.dimension() != self.dimension
-        {
-            return Err(SumModelError::Dimension);
-        }
+        self.check_dimensions(q, g)?;
         let mut scratch = self
             .scratch
             .try_borrow_mut()
@@ -611,6 +615,32 @@ impl<A: ConstrainedModel, B: ConstrainedModel> ConstrainedModel for SumModel<A, 
         let a = target::evaluate(&ModelView(&self.first), q, g).map_err(SumModelError::First)?;
         let b = target::evaluate(&ModelView(&self.second), q, &mut scratch)
             .map_err(SumModelError::Second)?;
+        Self::combine(a, b, g, &scratch)
+    }
+}
+
+impl<A: ConstrainedModel, B: ConstrainedModel> SumModel<A, B> {
+    fn check_dimensions(
+        &self,
+        q: &[f64],
+        g: &[f64],
+    ) -> Result<(), SumModelError<A::Error, B::Error>> {
+        if q.len() != self.dimension
+            || g.len() != self.dimension
+            || self.first.dimension() != self.dimension
+            || self.second.dimension() != self.dimension
+        {
+            return Err(SumModelError::Dimension);
+        }
+        Ok(())
+    }
+
+    fn combine(
+        a: f64,
+        b: f64,
+        g: &mut [f64],
+        scratch: &[f64],
+    ) -> Result<f64, SumModelError<A::Error, B::Error>> {
         for (g, b) in g.iter_mut().zip(scratch.iter()) {
             *g += b;
         }
@@ -618,5 +648,84 @@ impl<A: ConstrainedModel, B: ConstrainedModel> ConstrainedModel for SumModel<A, 
             return Err(SumModelError::NonFinite);
         }
         Ok(a + b)
+    }
+
+    /// Schedule two independent, side-effect-free additive regions on the
+    /// same constrained coordinates. Each owns its scratch. Both may execute
+    /// on failure, with left-to-right error priority and addition order.
+    /// Apply the parameter chart only once, outside the sum.
+    pub fn with_execution(
+        self,
+        execution: Execution<'_>,
+    ) -> impl ConstrainedModel<Error = SumModelError<A::Error, B::Error>> + use<'_, A, B>
+    where
+        A: Send,
+        B: Send,
+        A::Error: Send,
+        B::Error: Send,
+    {
+        ScheduledSum {
+            dimension: self.dimension,
+            inner: RefCell::new(self),
+            execution,
+        }
+    }
+}
+
+struct ScheduledSum<'a, A, B> {
+    dimension: usize,
+    inner: RefCell<SumModel<A, B>>,
+    execution: Execution<'a>,
+}
+
+impl<A: ConstrainedModel + Send, B: ConstrainedModel + Send> ConstrainedModel
+    for ScheduledSum<'_, A, B>
+where
+    A::Error: Send,
+    B::Error: Send,
+{
+    type Error = SumModelError<A::Error, B::Error>;
+    fn dimension(&self) -> usize {
+        self.dimension
+    }
+    fn is_numerical_error(&self, error: &Self::Error) -> bool {
+        self.inner
+            .try_borrow()
+            .is_ok_and(|model| model.is_numerical_error(error))
+    }
+    fn logp_grad(&self, q: &[f64], g: &mut [f64]) -> Result<f64, Self::Error> {
+        let mut model = self
+            .inner
+            .try_borrow_mut()
+            .map_err(|_| SumModelError::WorkspaceBusy)?;
+        let Execution::Parallel(pool) = self.execution else {
+            return model.logp_grad(q, g);
+        };
+        model.check_dimensions(q, g)?;
+        let SumModel {
+            first,
+            second,
+            scratch,
+            ..
+        } = &mut *model;
+        let scratch = scratch.get_mut();
+        let left = &mut *g;
+        let right = &mut **scratch;
+        let (a, b) = pool.join(
+            move || {
+                let model = first;
+                target::evaluate(&ModelView(model), q, left)
+            },
+            move || {
+                let model = second;
+                target::evaluate(&ModelView(model), q, right)
+            },
+        );
+        SumModel::<A, B>::combine(
+            a.map_err(SumModelError::First)?,
+            b.map_err(SumModelError::Second)?,
+            g,
+            scratch,
+        )
     }
 }

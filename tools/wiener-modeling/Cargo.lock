@@ -28,6 +28,7 @@ version = "0.1.1"
 dependencies = [
  "alkat-math",
  "rand",
+ "rayon",
  "sha2",
  "thiserror",
 ]
@@ -43,6 +44,7 @@ dependencies = [
  "once_cell",
  "pulp",
  "rand",
+ "rayon",
  "spec_math",
  "statrs",
  "tempfile",

@@ -368,7 +368,12 @@ impl ManifoldBayesTuner {
                 self.covariance[column * count + row] = value;
             }
         }
-        cholesky(&self.covariance, &mut self.lower, count)?;
+        self.lower.copy_from_slice(&self.covariance);
+        alkat_math::matrix::cholesky_dot_in_place::<alkat_math::matrix::RowMajor>(
+            count,
+            &mut self.lower,
+        )
+        .map_err(|_| ManifoldTuningError::Numerical)?;
         solve_lower(&self.lower, &self.rhs, &mut self.solve, count)?;
         solve_upper_from_lower(&self.lower, &self.solve, &mut self.alpha, count)?;
         Ok(())
@@ -394,31 +399,6 @@ impl ManifoldBayesTuner {
 pub fn wang_diminishing_probability(iteration: usize, delay: usize) -> f64 {
     let effective = iteration.saturating_sub(delay).saturating_add(1);
     (effective as f64).sqrt().recip()
-}
-
-fn cholesky(
-    matrix: &[f64],
-    lower: &mut [f64],
-    dimension: usize,
-) -> Result<(), ManifoldTuningError> {
-    lower.fill(0.0);
-    for row in 0..dimension {
-        for column in 0..=row {
-            let correction = (0..column)
-                .map(|index| lower[row * dimension + index] * lower[column * dimension + index])
-                .sum::<f64>();
-            let value = matrix[row * dimension + column] - correction;
-            if row == column {
-                if !value.is_finite() || value <= 0.0 {
-                    return Err(ManifoldTuningError::Numerical);
-                }
-                lower[row * dimension + column] = value.sqrt();
-            } else {
-                lower[row * dimension + column] = value / lower[column * dimension + column];
-            }
-        }
-    }
-    Ok(())
 }
 
 fn solve_lower(

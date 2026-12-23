@@ -1,7 +1,7 @@
 //! Bounded placement search for the opt-in terminal map/reduction route.
 //! The caller supplies offline estimates for this binding and query.
 use super::*;
-use crate::model::{ExecutionCost, cost::improves};
+use crate::model::{ExecutionCost, ExecutionPolicy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QualificationQuery {
@@ -65,7 +65,15 @@ impl BoundProgram {
     ) -> Option<(TensorWorkspace, Selection)> {
         let p = &self.plan;
         let inputs = vec![true; p.inputs.len()];
-        let allowed = |bytes| demand.workspace_limit.is_none_or(|limit| bytes <= limit);
+        let policy = ExecutionPolicy {
+            evaluations: demand.evaluations,
+            contexts: demand.contexts,
+            reports: demand.reports,
+            minimum_gain: demand.minimum_gain,
+            workspace_limit: demand.workspace_limit,
+            preparation_limit: None,
+        };
+        let allowed = |bytes| policy.check(bytes, 0).is_ok();
         let mut plan = Selection {
             selected: "materialized",
             trials: Vec::new(),
@@ -116,9 +124,7 @@ impl BoundProgram {
             };
             let within_budget = allowed(work.workspace_bytes);
             let estimated_ns = if within_budget && (0.0..1.0).contains(&demand.minimum_gain) {
-                estimate(&work).and_then(|cost| {
-                    cost.total(demand.evaluations, demand.contexts, demand.reports)
-                })
+                estimate(&work).and_then(|cost| policy.total(cost))
             } else {
                 None
             };
@@ -128,7 +134,7 @@ impl BoundProgram {
             } else if let Some(total) = estimated_ns {
                 total < best_cost
                     && match reference_cost {
-                        Some(baseline) => improves(total, baseline, demand.minimum_gain),
+                        Some(baseline) => policy.compare(Some(total), Some(baseline)).is_ok(),
                         // A missing reference estimate cannot justify a change.
                         None => !plan.trials[0].within_budget,
                     }

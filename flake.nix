@@ -186,6 +186,12 @@
           };
           nightly = self.devShells.${system}.default;
           stable = mkRustShell stableToolchain {};
+          # MPI is a separate adapter. Keep headers, bindgen and the launcher local to it.
+          mpi = mkRustShell stableToolchain {
+            nativeBuildInputs = [pkgs.rustPlatform.bindgenHook pkgs.mpich.dev pkgs.mpich.bin];
+            buildInputs = [pkgs.mpich];
+            LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [pkgs.mpich];
+          };
           # Optional external analysis checks; native Alkat does not require these.
           analysis = mkRustShell stableToolchain {
             packages = [

@@ -1,5 +1,8 @@
 //! Conditional outputs for the identity-bound Gaussian reconstruction descriptor.
-use super::{Direction, E, GroupedNormalReconstruction, MarginalScale, Normal, error, residual};
+use super::{
+    Direction, E, GroupedNormalReconstruction, Kernel, MarginalScale, Normal, error, residual,
+};
+use crate::modeling::gaussian_slopes::insert;
 use alkat_core::{
     distribution::Sample,
     model::{
@@ -15,7 +18,7 @@ use rand::Rng;
 use std::collections::HashMap;
 
 /// The group represented by a future observation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PredictionGroup {
     /// An authored group, indexed relative to the eliminated effect block.
     Existing(usize),
@@ -30,10 +33,14 @@ pub struct GroupedNormalRecovery<'a> {
     point: Vec<f64>,
     chart: Vec<f64>,
     means: Vec<f64>,
-    scales: Vec<f64>,
+    // Each group stores a lower root T with covariance T' T.
+    roots: Vec<f64>,
+    prior: Vec<f64>,
+    qr: Vec<f64>,
+    row: Vec<f64>,
     staged: Vec<f64>,
-    existing: Vec<Option<f64>>,
-    new: HashMap<usize, f64>,
+    assigned: HashMap<PredictionGroup, usize>,
+    draws: Vec<f64>,
     predictions: Vec<f64>,
 }
 
@@ -46,17 +53,22 @@ impl GroupedNormalReconstruction {
             return Err(E::ContextMismatch);
         }
         let layout = model.layout();
-        let groups = self.effects.len();
+        let effects = self.effects.len();
+        let k = self.effect_scales.len();
+        let entries = effects.checked_mul(k).ok_or(E::Shape)?;
         Ok(GroupedNormalRecovery {
             reconstruction: self,
             layout,
             point: vec![0.; layout.constrained_dimension()],
             chart: vec![0.; layout.scratch_dimension()],
-            means: vec![0.; groups],
-            scales: vec![0.; groups],
-            staged: vec![0.; groups],
-            existing: vec![None; groups],
-            new: HashMap::new(),
+            means: vec![0.; effects],
+            roots: vec![0.; entries],
+            prior: vec![0.; k],
+            qr: vec![0.; (k + 1) * (k + 1)],
+            row: vec![0.; k + 1],
+            staged: vec![0.; effects],
+            assigned: HashMap::new(),
+            draws: Vec::new(),
             predictions: Vec::new(),
         })
     }
@@ -72,9 +84,16 @@ impl GroupedNormalReconstruction {
         )?)
     }
 
+    fn effect_names(&self, group: usize) -> impl Iterator<Item = String> + '_ {
+        let k = self.effect_scales.len();
+        self.authored_coordinates[self.effects.start + k * group..][..k]
+            .iter()
+            .map(|coordinate| coordinate.name.clone())
+    }
+
     /// Reports the joint marginal likelihood of each occupied group.
     /// Observation IDs are supplied in authored row order. Units are returned
-    /// in effect order and indicate exactly which random intercept was integrated.
+    /// in group order and list every coefficient integrated for that group.
     /// # Errors
     /// Rejects another executable, invalid observation IDs or report construction failure.
     pub fn pointwise_likelihood(
@@ -95,26 +114,32 @@ impl GroupedNormalReconstruction {
             .filter(|(slot, _)| {
                 self.coefficients.contains(slot)
                     || self.residual_scale == MarginalScale::Parameter(*slot)
-                    || self.effect_scale == MarginalScale::Parameter(*slot)
+                    || self
+                        .effect_scales
+                        .contains(&MarginalScale::Parameter(*slot))
             })
             .map(|(_, coordinate)| coordinate.name.clone())
             .collect::<Vec<_>>();
-        let mut members = vec![Vec::new(); self.effects.len()];
+        let mut members = vec![Vec::new(); self.effects.len() / self.effect_scales.len()];
         for (&group, observation) in self.groups.iter().zip(observations) {
             members[group].push(observation.clone());
         }
-        let mut units = Vec::with_capacity(self.kernel.observed_groups.len());
-        let mut rows = Vec::with_capacity(units.capacity());
-        for (row, &group) in self.kernel.observed_groups.iter().enumerate() {
-            let name = self.authored_coordinates[self.effects.start + group]
-                .name
-                .clone();
+        let mut units = Vec::new();
+        let mut rows = Vec::new();
+        // Both kernels emit occupied groups in ascending group order.
+        for (group, observations) in members
+            .into_iter()
+            .enumerate()
+            .filter(|(_, m)| !m.is_empty())
+        {
+            let integrated_out: Vec<_> = self.effect_names(group).collect();
+            let row = units.len();
             units.push(PredictiveUnit {
-                name: name.clone(),
+                name: integrated_out[0].clone(),
                 factors: vec![self.factor.clone()],
-                observations: std::mem::take(&mut members[group]),
+                observations,
                 conditioned_on: conditioned_on.clone(),
-                integrated_out: vec![name],
+                integrated_out,
             });
             rows.push(vec![BatchUnit {
                 factor: self.factor.clone(),
@@ -163,11 +188,7 @@ impl GroupedNormalReconstruction {
         for (row, (observation, &group)) in observations.iter().zip(self.groups.iter()).enumerate()
         {
             let mut conditioned_on = common.clone();
-            conditioned_on.push(
-                self.authored_coordinates[self.effects.start + group]
-                    .name
-                    .clone(),
-            );
+            conditioned_on.extend(self.effect_names(group));
             units.push(PredictiveUnit {
                 name: observation.clone(),
                 factors: vec![self.factor.clone()],
@@ -189,7 +210,7 @@ impl GroupedNormalReconstruction {
 }
 
 impl GroupedNormalRecovery<'_> {
-    fn prepare(&mut self, q: &[f64]) -> Result<(f64, f64), E> {
+    fn prepare(&mut self, q: &[f64]) -> Result<f64, E> {
         self.layout
             .constrain_values(q, &mut self.point, &mut self.chart)?;
         let descriptor = self.reconstruction;
@@ -199,10 +220,59 @@ impl GroupedNormalRecovery<'_> {
             MarginalScale::Parameter(slot) => self.point[slot],
         };
         let sigma = scale(descriptor.residual_scale);
-        let tau = scale(descriptor.effect_scale);
+        for (out, &sd) in self.prior.iter_mut().zip(&descriptor.effect_scales) {
+            *out = scale(sd);
+        }
         self.means.fill(0.);
-        self.scales.fill(tau);
-        let kernel = &descriptor.kernel;
+        let k = self.prior.len();
+        let kernel = match &descriptor.kernel {
+            Kernel::Slopes(slopes) => {
+                // Inactive groups retain their independent prior.
+                self.roots.fill(0.);
+                for root in self.roots.chunks_exact_mut(k * k) {
+                    for (j, &sd) in self.prior.iter().enumerate() {
+                        root[j * k + j] = sd;
+                    }
+                }
+                // QR of [I 0; Z D/sigma r/sigma] yields [R b; 0 c].
+                // Standardized effects have law R^-1 (b + N(0,I)).
+                // Solve R' T = D once for means, variances and joint draws.
+                let w = k + 1;
+                for (group, head) in slopes.group_heads() {
+                    self.qr.fill(0.);
+                    for j in 0..k {
+                        self.qr[j * w + j] = 1.;
+                    }
+                    for row in head.chunks_exact(k + beta.len() + 1) {
+                        for ((out, &z), &sd) in self.row.iter_mut().zip(row).zip(&self.prior) {
+                            *out = z * sd / sigma;
+                        }
+                        self.row[k] = residual(&row[k..], beta) / sigma;
+                        insert(&mut self.qr, &mut self.row);
+                    }
+                    let root = &mut self.roots[group * k * k..][..k * k];
+                    crate::multivariate::forward_solve::<true>(root, k, |i, j| self.qr[j * w + i]);
+                    for i in 0..k {
+                        let mut sum = CompensatedSum::default();
+                        for j in i..k {
+                            sum.add_product(root[j * k + i], self.qr[j * w + k]);
+                        }
+                        let mean = sum.total();
+                        if !(mean.is_finite()
+                            && root[i * k + i] > 0.
+                            && root[i * k + i].is_finite())
+                        {
+                            return Err(E::Numerical);
+                        }
+                        self.means[group * k + i] = mean;
+                    }
+                }
+                return Ok(sigma);
+            }
+            Kernel::Intercept(kernel) => kernel,
+        };
+        let tau = self.prior[0];
+        self.roots.fill(tau);
         let width = beta.len() + 1;
         // Mean directions occupy the suffix in ascending group order.
         let first_mean = kernel.directions.len() - kernel.observed_groups.len();
@@ -226,9 +296,9 @@ impl GroupedNormalRecovery<'_> {
                 return Err(E::Numerical);
             }
             self.means[group] = mean;
-            self.scales[group] = sd;
+            self.roots[group] = sd;
         }
-        Ok((sigma, tau))
+        Ok(sigma)
     }
 
     /// Returns conditional means and the diagonal of the effect covariance.
@@ -246,8 +316,10 @@ impl GroupedNormalRecovery<'_> {
             return Err(E::Shape);
         }
         self.prepare(q)?;
-        for (variance, &sd) in self.staged.iter_mut().zip(&self.scales) {
-            *variance = sd * sd;
+        let k = self.prior.len();
+        for (i, variance) in self.staged.iter_mut().enumerate() {
+            let root = &self.roots[i / k * k * k..][..k * k];
+            *variance = root.chunks_exact(k).map(|row| row[i % k].powi(2)).sum();
             if !variance.is_finite() || *variance == 0. {
                 return Err(E::Numerical);
             }
@@ -271,8 +343,14 @@ impl GroupedNormalRecovery<'_> {
             return Err(E::Shape);
         }
         self.prepare(q)?;
-        for ((effect, &mean), &scale) in self.staged.iter_mut().zip(&self.means).zip(&self.scales) {
-            *effect = sample(mean, scale, rng)?;
+        let k = self.prior.len();
+        for ((out, means), root) in self
+            .staged
+            .chunks_exact_mut(k)
+            .zip(self.means.chunks_exact(k))
+            .zip(self.roots.chunks_exact(k * k))
+        {
+            draw_group(means, root, rng, out)?;
         }
         effects.copy_from_slice(&self.staged);
         Ok(())
@@ -281,6 +359,8 @@ impl GroupedNormalRecovery<'_> {
     /// Draws future observations from row-major covariates and explicit group IDs.
     /// Each existing group uses its conditional effect law. Each new group uses
     /// the population effect law. Each row has independent observation noise.
+    /// For random intercepts supply only fixed columns. For gathered random
+    /// designs append the random columns (including any ones) to each row.
     /// # Errors
     /// Invalid shapes, group IDs, charts and numerical failures preserve the output.
     /// RNG consumption on failure is retained.
@@ -292,11 +372,18 @@ impl GroupedNormalRecovery<'_> {
         rng: &mut R,
         output: &mut [f64],
     ) -> Result<(), E> {
-        let columns = self.reconstruction.coefficients.len();
+        let k = self.prior.len();
+        let fixed = self.reconstruction.coefficients.len();
+        let columns = fixed
+            + if matches!(self.reconstruction.kernel, Kernel::Slopes(_)) {
+                k
+            } else {
+                0
+            };
         if groups.len() != output.len()
             || groups.len().checked_mul(columns) != Some(design.len())
             || groups.iter().any(
-                |group| matches!(*group, PredictionGroup::Existing(i) if i >= self.means.len()),
+                |group| matches!(*group, PredictionGroup::Existing(i) if i >= self.means.len() / k),
             )
         {
             return Err(E::Shape);
@@ -304,16 +391,14 @@ impl GroupedNormalRecovery<'_> {
         if design.iter().any(|value| !value.is_finite()) {
             return Err(E::Numerical);
         }
-        let (sigma, tau) = self.prepare(q)?;
-        self.existing.fill(None);
-        self.new.clear();
-        self.new
-            .try_reserve(
-                groups
-                    .iter()
-                    .filter(|g| matches!(g, PredictionGroup::New(_)))
-                    .count(),
-            )
+        let sigma = self.prepare(q)?;
+        self.assigned.clear();
+        self.assigned
+            .try_reserve(groups.len())
+            .map_err(|_| E::Shape)?;
+        self.draws.clear();
+        self.draws
+            .try_reserve(groups.len().checked_mul(k).ok_or(E::Shape)?)
             .map_err(|_| E::Shape)?;
         self.predictions
             .try_reserve(groups.len().saturating_sub(self.predictions.len()))
@@ -326,24 +411,37 @@ impl GroupedNormalRecovery<'_> {
             .zip(design.chunks_exact(columns))
             .zip(groups)
         {
-            let effect = match group {
-                PredictionGroup::Existing(i) => match self.existing[i] {
-                    Some(value) => value,
-                    None => {
-                        let value = sample(self.means[i], self.scales[i], rng)?;
-                        self.existing[i] = Some(value);
-                        value
+            let start = match self.assigned.entry(group) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let start = self.draws.len();
+                    match group {
+                        PredictionGroup::Existing(i) => {
+                            self.draws.resize(start + k, 0.);
+                            draw_group(
+                                &self.means[i * k..][..k],
+                                &self.roots[i * k * k..][..k * k],
+                                rng,
+                                &mut self.draws[start..],
+                            )?;
+                        }
+                        PredictionGroup::New(_) => {
+                            for &sd in &self.prior {
+                                self.draws.push(sample(0., sd, rng)?);
+                            }
+                        }
                     }
-                },
-                PredictionGroup::New(id) => match self.new.entry(id) {
-                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        *entry.insert(sample(0., tau, rng)?)
-                    }
-                },
+                    *entry.insert(start)
+                }
             };
             let mut location = CompensatedSum::default();
-            location.add(effect);
+            if columns == fixed {
+                location.add(self.draws[start]);
+            } else {
+                for (&z, &u) in row[fixed..].iter().zip(&self.draws[start..]) {
+                    location.add_product(z, u);
+                }
+            }
             for (&x, &coefficient) in row.iter().zip(beta) {
                 location.add_product(x, coefficient);
             }
@@ -352,6 +450,35 @@ impl GroupedNormalRecovery<'_> {
         output.copy_from_slice(&self.predictions);
         Ok(())
     }
+}
+
+fn draw_group<R: Rng + ?Sized>(
+    means: &[f64],
+    root: &[f64],
+    rng: &mut R,
+    out: &mut [f64],
+) -> Result<(), E> {
+    let k = means.len();
+    if k == 1 {
+        out[0] = sample(means[0], root[0], rng)?;
+        return Ok(());
+    }
+    for z in out.iter_mut() {
+        *z = sample(0., 1., rng)?;
+    }
+    // T' is upper triangular, so earlier draws can be replaced in place.
+    for i in 0..k {
+        let mut x = CompensatedSum::default();
+        x.add(means[i]);
+        for j in i..k {
+            x.add_product(root[j * k + i], out[j]);
+        }
+        out[i] = x.total();
+        if !out[i].is_finite() {
+            return Err(E::Numerical);
+        }
+    }
+    Ok(())
 }
 
 fn sample<R: Rng + ?Sized>(mean: f64, scale: f64, rng: &mut R) -> Result<f64, E> {

@@ -39,6 +39,7 @@ struct OrderedExecution {
 type GroupedCut = (Box<[bool]>, Box<[Vec<(usize, usize)>]>);
 
 enum SamplingExecution {
+    Native(usize, Arc<super::CallbackFactory>),
     Pattern(Box<SamplingTarget>),
     Isolated(Box<BoundedLikelihoodEvaluation>),
     Ordered(OrderedExecution),
@@ -55,6 +56,8 @@ pub enum LikelihoodRoute {
     Unrecognized,
     /// Recognized structure had no implementation for this request.
     Declined,
+    /// Exact workspace specialization of the retained native primitive.
+    Native,
     /// A law-owned pattern spanning one or more likelihood terms.
     Pattern,
     /// An isolated likelihood replaces the entire constrained density.
@@ -103,6 +106,10 @@ pub struct AffinePlan {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct LikelihoodPlan {
+    /// Whether this evaluator adds the density Jacobian of the coordinate chart.
+    pub includes_jacobian: bool,
+    /// All selected factor roles in declaration order, including opaque terms.
+    pub roles: Vec<super::FactorRole>,
     /// Identity of the selected executable, including its factor selection.
     pub executable_identity: u64,
     /// Original retained likelihood handles in declaration order.
@@ -137,8 +144,8 @@ pub struct LikelihoodPlan {
 }
 
 impl LikelihoodPlan {
-    /// Evaluations served by the prepared implementation after checking
-    /// the chart pullback and the full numerical budget.
+    /// Evaluations admitted by the bounded replacement, or successful
+    /// native primitive calls for an exact workspace specialization.
     pub fn accepted(&self) -> usize {
         self.counts.accepted.load(Ordering::Relaxed)
     }
@@ -364,6 +371,13 @@ pub enum AffineOffset {
     Grouped {
         effects: Range<usize>,
         indices: Arc<[usize]>,
+    },
+    /// One group-major parameter pack with checked per-column gathers.
+    /// The optional fixed multiplier is absent for a column of ones.
+    GroupedSlopes {
+        effects: Range<usize>,
+        first: Arc<[usize]>,
+        columns: Vec<Option<Arc<[f64]>>>,
     },
 }
 
@@ -598,7 +612,10 @@ impl Executable {
         candidate: &AffineCandidate,
         write: impl FnMut(usize, usize, usize),
     ) -> Option<Vec<bool>> {
-        if !matches!(candidate.predictor.offset, AffineOffset::Grouped { .. }) {
+        if !matches!(
+            candidate.predictor.offset,
+            AffineOffset::Grouped { .. } | AffineOffset::GroupedSlopes { .. }
+        ) {
             return None;
         }
         self.visit_ordered_score_writes(candidate, write)
@@ -610,7 +627,9 @@ impl Executable {
         mut write: impl FnMut(usize, usize, usize),
     ) -> Option<Vec<bool>> {
         let effects = match &candidate.predictor.offset {
-            AffineOffset::Grouped { effects, .. } => effects.clone(),
+            AffineOffset::Grouped { effects, .. } | AffineOffset::GroupedSlopes { effects, .. } => {
+                effects.clone()
+            }
             AffineOffset::None
             | AffineOffset::Rows(_)
             | AffineOffset::Scalar(LikelihoodScalar::Fixed(_)) => 0..0,
@@ -833,8 +852,12 @@ impl Executable {
         crate::model::TransformedTarget<super::NativeModel>,
         crate::model::ModelError<AssemblyError>,
     > {
-        self.plan_reuse(SamplingRequest::new(expected_evaluations, budget), None)
-            .map(|(target, _)| target)
+        self.plan_reuse(
+            SamplingRequest::new(expected_evaluations, budget),
+            None,
+            false,
+        )
+        .map(|(target, _)| target)
     }
 
     /// Selects the same implementation as [`Self::into_target_with_reuse`]
@@ -863,8 +886,36 @@ impl Executable {
         self,
         request: SamplingRequest<'_>,
     ) -> Result<(SamplingTarget, LikelihoodPlan), crate::model::ModelError<AssemblyError>> {
+        self.planned_target(request, false)
+    }
+
+    /// Optimize the selected factor sum without a chart Jacobian. Only exact
+    /// native workspace specializations are eligible. If supplying costs, use
+    /// measurements of the same objective and factor selection.
+    ///
+    /// # Errors
+    /// Rejects invalid dimensions or budget entries.
+    pub fn into_objective_with_plan(
+        self,
+        request: SamplingRequest<'_>,
+    ) -> Result<
+        (
+            crate::model::ComposedObjective<super::NativeModel>,
+            LikelihoodPlan,
+        ),
+        crate::model::ModelError<AssemblyError>,
+    > {
+        let (coordinates, report) = self.planned_target(request, true)?;
+        Ok((crate::model::ComposedObjective { coordinates }, report))
+    }
+
+    fn planned_target(
+        self,
+        request: SamplingRequest<'_>,
+        native_only: bool,
+    ) -> Result<(SamplingTarget, LikelihoodPlan), crate::model::ModelError<AssemblyError>> {
         let inspection = planning::Inspection::new(&self, request);
-        let (mut target, route) = self.plan_reuse(request, Some(&inspection))?;
+        let (mut target, route) = self.plan_reuse(request, Some(&inspection), native_only)?;
         let mut decisions = inspection.decisions.into_inner();
         if route == LikelihoodRoute::Declined {
             // A legal local kernel can still fail the cut, the other member
@@ -918,9 +969,15 @@ impl Executable {
             matches!(c, Candidate::Pattern(p) if p.roots.iter().all(|v| model.retained_factors().contains(&v.node)))
         }).count();
         let plan = LikelihoodPlan {
+            includes_jacobian: !native_only,
+            roles: model
+                .selected_factors()
+                .map(super::FactorMetadata::role)
+                .collect(),
             route: if route == LikelihoodRoute::Declined
                 && affine.is_empty()
                 && pattern_candidates == 0
+                && !decisions.iter().any(|d| d.strategy.is_some())
             {
                 LikelihoodRoute::Unrecognized
             } else {
@@ -944,7 +1001,7 @@ impl Executable {
             likelihoods,
             affine,
             pattern_candidates,
-            counts: Arc::default(),
+            counts: inspection.counts,
         };
         if let Some(kernel) = &mut target.workspace.get_mut().isolated {
             kernel.counts = Some(Arc::clone(&plan.counts));
@@ -956,6 +1013,7 @@ impl Executable {
         self,
         options: SamplingRequest<'_>,
         inspection: Option<&planning::Inspection<'_>>,
+        native_only: bool,
     ) -> Result<(SamplingTarget, LikelihoodRoute), crate::model::ModelError<AssemblyError>> {
         use crate::{model::ModelError, target::EvaluationError};
         let SamplingRequest {
@@ -996,14 +1054,31 @@ impl Executable {
         };
         let prepared = match inspection {
             Some(inspection) => inspection.resolve(|trial| {
-                self.sampling_execution(LikelihoodSamplingRequest {
-                    inspection: Some(trial),
-                    ..request
-                })
+                self.sampling_execution(
+                    LikelihoodSamplingRequest {
+                        inspection: Some(trial),
+                        ..request
+                    },
+                    native_only,
+                )
             }),
-            None => self.sampling_execution(request),
+            None => self.sampling_execution(request, native_only),
         };
         Ok(match prepared {
+            Some(SamplingExecution::Native(slot, factory)) => {
+                let mut model = self.into_native_model();
+                let mut evaluate = factory();
+                if let Some(inspection) = inspection {
+                    let counts = Arc::clone(&inspection.counts);
+                    evaluate = Box::new(move |x, g, prepared| {
+                        let value = evaluate(x, g, prepared)?;
+                        counts.record(true);
+                        Ok(value)
+                    });
+                }
+                model.workspace.get_mut().work.callbacks[slot] = evaluate;
+                (model.into_target()?, LikelihoodRoute::Native)
+            }
             Some(SamplingExecution::Pattern(target)) => (*target, LikelihoodRoute::Pattern),
             Some(SamplingExecution::Isolated(kernel)) => {
                 let mut target = self.into_target()?;
@@ -1026,8 +1101,44 @@ impl Executable {
 
     fn sampling_execution(
         &self,
-        request: LikelihoodSamplingRequest<'_>,
+        mut request: LikelihoodSamplingRequest<'_>,
+        native_only: bool,
     ) -> Option<SamplingExecution> {
+        // This replaces only a private scratch initializer. All chart,
+        // reverse, alias, prior and error checks remain on the authored tape.
+        if request.likelihood_factors == 1
+            && let Some((node, _)) = self
+                .selected_factor_entries()
+                .find(|(_, m)| m.role() == FactorRole::Likelihood)
+            && let Op::Factor { callback, .. } = self.nodes[node]
+            && let Ok(i) = self.primitives.binary_search_by_key(&node, |(id, _)| *id)
+            && let Some(reuse) = &self.primitives[i].1.reuse
+        {
+            request.root = Some(Value {
+                node,
+                owner: self.owner,
+            });
+            return request.try_rule(
+                SamplingRule {
+                    kernel: reuse.kernel,
+                    strategy: SamplingStrategy::Summary,
+                    route: LikelihoodRoute::Native,
+                    rows: reuse.rows,
+                    scratch_bytes: reuse.extra_bytes,
+                },
+                || Ok(()),
+                || {
+                    Ok(SamplingExecution::Native(
+                        callback,
+                        Arc::clone(&reuse.workspace),
+                    ))
+                },
+            );
+        }
+        if native_only {
+            request.reject(SamplingRejection::NoRule);
+            return None;
+        }
         if let Some(target) = self.likelihoods.as_deref().and_then(|candidates| {
             candidates.iter().find_map(|candidate| {
                 let Candidate::Pattern(candidate) = candidate else {

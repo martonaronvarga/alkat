@@ -1,6 +1,8 @@
 //! Vector and covariance laws, using full row-major matrix storage.
 use super::{Dirichlet, LkjCholesky, Multinomial, MultivariateNormal};
-use crate::scalar::{checked, gamma_draw, positive, score, standard_normal};
+use crate::scalar::{
+    StudentRadial, checked, gamma_draw, positive, score, standard_normal, student_normalizer,
+};
 use alkat_core::distribution::{
     Distribution, DistributionError as E, EventShape, ParameterScore, Sample, Support,
 };
@@ -24,11 +26,7 @@ impl MultivariateStudentT {
     pub fn new(df: f64, mean: Vec<f64>, lower: Vec<f64>) -> Result<Self, E> {
         positive(df, "df")?;
         let normal = MultivariateNormal::new(mean, lower)?;
-        let d = normal.mean.len() as f64;
-        let normalizer = ln_gamma((df + d) * 0.5)
-            - ln_gamma(df * 0.5)
-            - 0.5 * d * (df.ln() + PI.ln())
-            - normal.log_det;
+        let normalizer = student_normalizer(df, normal.mean.len()) - normal.log_det;
         if !normalizer.is_finite() {
             return Err(E::Numerical);
         }
@@ -37,6 +35,12 @@ impl MultivariateStudentT {
             normal,
             normalizer,
         })
+    }
+    fn radial(&self, x: &[f64], z: &mut [f64]) -> Result<StudentRadial, E> {
+        self.normal.whiten(x, z)?;
+        Ok(StudentRadial::new(self.df, z, |z, factor| {
+            self.normal.whiten_scaled(x, z, factor)
+        }))
     }
     /// Event gradient in ambient vector coordinates.
     /// # Errors
@@ -52,12 +56,13 @@ impl MultivariateStudentT {
             .try_borrow_mut()
             .map_err(|_| E::Numerical)?;
         let (z, v) = w.split_at_mut(d);
-        self.normal.whiten(x, z)?;
+        let radial = self.radial(x, z)?;
+        for x in z.iter_mut() {
+            *x = -radial.scaled_score(*x);
+        }
         self.normal.transpose_solve(z, v);
-        let q = z.iter().map(|z| z * z).sum::<f64>();
-        let weight = (self.df + d as f64) / (self.df + q);
-        for o in v.iter_mut() {
-            *o *= -weight;
+        for value in v.iter_mut() {
+            *value *= radial.shrink;
         }
         score(out, v)
     }
@@ -87,9 +92,7 @@ impl Distribution for MultivariateStudentT {
             .try_borrow_mut()
             .map_err(|_| E::Numerical)?;
         let z = &mut w[..d];
-        self.normal.whiten(x, z)?;
-        let norm = z.iter().fold(self.df.sqrt(), |n, z| n.hypot(*z));
-        checked(self.normalizer - (self.df + d as f64) * (norm.ln() - 0.5 * self.df.ln()))
+        checked(self.normalizer - self.radial(x, z)?.penalty())
     }
 }
 impl ParameterScore for MultivariateStudentT {
@@ -107,32 +110,31 @@ impl ParameterScore for MultivariateStudentT {
             .try_borrow_mut()
             .map_err(|_| E::Numerical)?;
         let (z, v) = w.split_at_mut(d);
-        self.normal.whiten(x, z)?;
-        self.normal.transpose_solve(z, v);
-        let q = z.iter().map(|z| z * z).sum::<f64>();
-        if !q.is_finite() {
-            return Err(E::Numerical);
+        let radial = self.radial(x, z)?;
+        for (dst, &x) in v.iter_mut().zip(z.iter()) {
+            *dst = radial.scaled_score(x);
         }
-        let df = self.df;
-        let weight = (df + d as f64) / (df + q);
-        out[0] = 0.5
-            * (digamma((df + d as f64) * 0.5)
-                - digamma(df * 0.5)
-                - d as f64 / df
-                - (q / df).ln_1p()
-                + weight * q / df);
-        for i in 0..d {
-            out[1 + i] = weight * v[i];
+        super::transpose_solve::<false>(&self.normal.lower, v, 1);
+        out[0] = radial.df_score();
+        for (dst, &value) in out[1..=d].iter_mut().zip(v.iter()) {
+            *dst = value * radial.shrink;
         }
         let mut slot = 1 + d;
         for (i, vi) in v.iter().enumerate() {
             for (j, zj) in z.iter().enumerate().take(i + 1) {
-                out[slot] = weight * vi * zj
-                    - if i == j {
-                        self.normal.lower[i * d + i].recip()
-                    } else {
-                        0.0
-                    };
+                out[slot] = if d == 1 {
+                    radial.width_score(*zj, self.normal.lower[0])
+                } else {
+                    super::cholesky_local_score(
+                        *vi,
+                        *zj,
+                        if i == j {
+                            self.normal.lower[i * d + i].recip()
+                        } else {
+                            0.0
+                        },
+                    )
+                };
                 slot += 1;
             }
         }
@@ -252,43 +254,38 @@ impl Sample for DirichletMultinomial {
 }
 
 // Matrix helpers deliberately avoid repairing asymmetric or indefinite events.
-fn cholesky(x: &[f64], d: usize) -> Result<Option<Vec<f64>>, E> {
+fn cholesky<const CORRELATION: bool>(x: &[f64], d: usize) -> Result<Option<Vec<f64>>, E> {
     if x.len() != d * d {
         return Err(E::Shape);
     }
     if x.iter().any(|v| v.is_nan()) {
         return Err(E::Observation);
     }
-    if x.iter().any(|v| !v.is_finite()) {
-        return Ok(None);
-    }
-    for i in 0..d {
-        for j in 0..i {
-            if x[i * d + j] != x[j * d + i] {
-                return Ok(None);
+    use alkat_math::matrix::{DefinitenessError, RowMajor, SquareMatrixRef};
+    let mut l = vec![0.; x.len()];
+    let a = SquareMatrixRef::<RowMajor>::new(d, x).map_err(|_| E::Shape)?;
+    match a
+        .symmetric()
+        .and_then(|matrix| matrix.positive_definite(&mut l))
+        .and_then(|spd| {
+            if CORRELATION {
+                spd.correlation()?;
             }
-        }
-    }
-    let mut l = x.to_vec();
-    match alkat_math::matrix::cholesky_in_place::<alkat_math::matrix::RowMajor>(d, &mut l) {
-        Ok(()) => {}
-        Err(alkat_math::matrix::MatrixError::NotPositiveDefinite { .. }) => return Ok(None),
-        Err(alkat_math::matrix::MatrixError::Shape) => return Err(E::Shape),
-        Err(alkat_math::matrix::MatrixError::NonFinite { .. }) => return Err(E::Numerical),
+            Ok(())
+        }) {
+        Ok(_) => {}
+        Err(DefinitenessError::Outside { .. }) => return Ok(None),
+        Err(DefinitenessError::Precision { .. }) => return Err(E::Numerical),
+        Err(DefinitenessError::Shape) => return Err(E::Shape),
     }
     Ok(Some(l))
 }
 fn lower_inverse(l: &[f64], d: usize) -> Result<Vec<f64>, E> {
     let mut a = vec![0.0; d * d];
     for j in 0..d {
-        for i in j..d {
-            let mut x = if i == j { 1.0 } else { 0.0 };
-            for k in j..i {
-                x -= l[i * d + k] * a[k * d + j];
-            }
-            a[i * d + j] = x / l[i * d + i];
-        }
+        a[j * d + j] = 1.;
     }
+    super::forward_solve::<false>(&mut a, d, |i, j| l[i * d + j]);
     if a.iter().all(|v| v.is_finite()) {
         Ok(a)
     } else {
@@ -376,7 +373,7 @@ impl MatrixLaw {
         })
     }
     fn logp(&self, x: &[f64]) -> Result<f64, E> {
-        let Some(l) = cholesky(x, self.d)? else {
+        let Some(l) = cholesky::<false>(x, self.d)? else {
             return Ok(f64::NEG_INFINITY);
         };
         let (a, b) = if self.inverted {
@@ -398,7 +395,7 @@ impl MatrixLaw {
         if out.len() != 1 + d * (d + 1) / 2 {
             return Err(E::Shape);
         }
-        let l = cholesky(x, d)?.ok_or(E::Observation)?;
+        let l = cholesky::<false>(x, d)?.ok_or(E::Observation)?;
         let sign = if self.inverted { -1.0 } else { 1.0 };
         out[0] = 0.5
             * (sign * (logdet(&l, d) - self.logdet)
@@ -439,7 +436,7 @@ impl MatrixLaw {
         if out.len() != d * d {
             return Err(E::Shape);
         }
-        let l = cholesky(x, d)?.ok_or(E::Observation)?;
+        let l = cholesky::<false>(x, d)?.ok_or(E::Observation)?;
         let inv = inverse(&l, d)?;
         let g = if self.inverted {
             let a = product(&product(&inv, &self.scale, d), &inv, d);
@@ -470,7 +467,7 @@ impl MatrixLaw {
             product(&self.lower, &a, d)
         };
         let x = covariance(&l, d);
-        if cholesky(&x, d)?.is_some() {
+        if cholesky::<false>(&x, d)?.is_some() {
             Ok(x)
         } else {
             Err(E::Numerical)
@@ -577,7 +574,7 @@ impl Lkj {
         if (0..d).any(|i| x[i * d + i] != 1.0) {
             return Ok(None);
         }
-        cholesky(x, d)
+        cholesky::<true>(x, d)
     }
 }
 impl Distribution for Lkj {

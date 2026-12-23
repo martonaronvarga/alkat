@@ -597,7 +597,8 @@ where
                         AffineOffset::Scalar(LikelihoodScalar::Parameter {
                             slot: offset, ..
                         }) => offset == slot,
-                        AffineOffset::Grouped { effects, .. } => effects.contains(slot),
+                        AffineOffset::Grouped { effects, .. }
+                        | AffineOffset::GroupedSlopes { effects, .. } => effects.contains(slot),
                         _ => false,
                     })
             {

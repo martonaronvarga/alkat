@@ -34,14 +34,7 @@ pub struct Chain<C, S> {
     pub sink: S,
 }
 
-/// Execution policy; Rayon global configuration is never changed.
-#[derive(Clone, Copy)]
-pub enum Execution<'a> {
-    /// Chains advance sequentially within each reporting chunk.
-    Sequential,
-    /// Independent chains use the caller's bounded CPU pool.
-    Parallel(&'a rayon::ThreadPool),
-}
+pub use alkat_core::model::Execution;
 
 /// Fixed-budget plan. Discarded transitions do not adapt sampler settings.
 #[derive(Debug, Clone)]

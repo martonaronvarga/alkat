@@ -1,5 +1,6 @@
 //! Named sampling tables and point-estimation reports with explicit provenance.
 #![deny(missing_docs)]
+pub mod campaign;
 mod data;
 mod fit;
 mod schema;

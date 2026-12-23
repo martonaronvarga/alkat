@@ -340,23 +340,16 @@ fn factor_and_invert<TE: Error + 'static, ME: Error + 'static>(
     costs: &mut RmhmcCosts,
 ) -> Result<(), RmhmcError<TE, ME>> {
     let d = state.dimension;
-    state.lower.fill(0.0);
-    for row in 0..d {
-        for column in 0..=row {
-            let correction = (0..column)
-                .map(|k| state.lower[row * d + k] * state.lower[column * d + k])
-                .sum::<f64>();
-            let value = state.matrix[row * d + column] - correction;
-            if row == column {
-                if !value.is_finite() || value <= 0.0 {
-                    return Err(RmhmcError::NotPositiveDefinite { pivot: row });
-                }
-                state.lower[row * d + column] = value.sqrt();
-            } else {
-                state.lower[row * d + column] = value / state.lower[column * d + column];
-            }
-        }
-    }
+    use alkat_math::matrix::{MatrixError, RowMajor, cholesky_dot_in_place};
+    state.lower.copy_from_slice(&state.matrix);
+    cholesky_dot_in_place::<RowMajor>(d, &mut state.lower).map_err(|error| {
+        let pivot = match error {
+            MatrixError::NotPositiveDefinite { index } => index,
+            MatrixError::NonFinite { row, .. } => row,
+            MatrixError::Shape => unreachable!("owned square metric"),
+        };
+        RmhmcError::NotPositiveDefinite { pivot }
+    })?;
     state.log_det = 2.0 * (0..d).map(|i| state.lower[i * d + i].ln()).sum::<f64>();
     costs.factorizations += 1;
 

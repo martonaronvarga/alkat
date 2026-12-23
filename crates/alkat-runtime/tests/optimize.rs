@@ -679,3 +679,47 @@ fn reused_trial_gradients_do_not_hide_incomplete_backend_writes() {
         }
     }
 }
+
+#[test]
+fn assembled_fit_derives_kind_from_the_selected_factors() -> Result<(), Box<dyn std::error::Error>>
+{
+    use alkat_core::model::assembly::{ModelBuilder, SamplingRequest};
+    let mut b = ModelBuilder::new();
+    let x = b.real("x")?.expr();
+    let k = b.constant(-0.5)?;
+    let xx = b.multiply(x, x)?;
+    let f = b.multiply(k, xx)?;
+    b.likelihood("data", f)?;
+    b.prior("prior", f)?;
+    let compiled = b.finish()?;
+    let bound = compiled.bind();
+    let req = SamplingRequest::new(10, &[[0.; 2]; 2]);
+    for (model, kind, value) in [
+        (
+            bound.compile()?.select_likelihood()?,
+            ObjectiveKind::Likelihood,
+            -2.,
+        ),
+        (
+            bound.compile()?.select_posterior()?,
+            ObjectiveKind::Posterior,
+            -4.,
+        ),
+        (bound.compile()?.select_prior()?, ObjectiveKind::Other, -2.),
+        (bound.compile()?, ObjectiveKind::Posterior, -4.),
+    ] {
+        let (fit, plan) =
+            maximize_assembled(model, req, &[2.], identity(), LbfgsOptions::new(10, 1)?)?;
+        assert_eq!(fit.objective.kind, kind);
+        assert_eq!(fit.candidate.unwrap().value, value);
+        assert!(!plan.includes_jacobian);
+    }
+    assert!(
+        bound
+            .compile()?
+            .into_target_with_plan(req)?
+            .1
+            .includes_jacobian
+    );
+    Ok(())
+}

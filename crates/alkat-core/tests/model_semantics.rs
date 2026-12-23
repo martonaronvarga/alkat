@@ -253,6 +253,73 @@ fn malformed_signatures_reject_names_and_shape_overflow_before_lowering() {
         columns: 2,
     };
     cases.push(s);
+    use alkat_core::distribution::{EventShape, ReferenceMeasure, Support};
+    // A Wiener response carries one time coordinate and one discrete boundary.
+    let mut mixed = valid.clone();
+    mixed.probability = Some(alkat_core::model::assembly::ProbabilitySemantics {
+        event: EventShape::Mixed {
+            continuous: 1,
+            discrete: 1,
+        },
+        support: Support::LowerBounded,
+        measure: ReferenceMeasure::LebesgueCounting { dimension: 1 },
+        batch: vec![],
+    });
+    let mut checked = ModelBuilder::new();
+    let time = checked.real("time").unwrap().expr();
+    let _ = checked
+        .primitive(&[time], Bad { signature: mixed })
+        .unwrap();
+    for (event, support, measure) in [
+        (
+            EventShape::Mixed {
+                continuous: 1,
+                discrete: 1,
+            },
+            Support::LowerBounded,
+            ReferenceMeasure::LebesgueCounting { dimension: 2 },
+        ),
+        (
+            EventShape::Scalar,
+            Support::Real,
+            ReferenceMeasure::Counting,
+        ),
+        (
+            EventShape::Vector(3),
+            Support::Simplex,
+            ReferenceMeasure::SimplexCoordinates { components: 4 },
+        ),
+        (
+            EventShape::Matrix {
+                rows: 2,
+                columns: 2,
+            },
+            Support::PositiveDefinite,
+            ReferenceMeasure::CorrelationCoordinates { order: 2 },
+        ),
+        (
+            EventShape::Matrix {
+                rows: 2,
+                columns: 3,
+            },
+            Support::CorrelationMatrix,
+            ReferenceMeasure::CorrelationCoordinates { order: 2 },
+        ),
+        (
+            EventShape::Scalar,
+            Support::Real,
+            ReferenceMeasure::Lebesgue { dimension: 2 },
+        ),
+    ] {
+        let mut s = valid.clone();
+        s.probability = Some(alkat_core::model::assembly::ProbabilitySemantics {
+            event,
+            support,
+            measure,
+            batch: vec![],
+        });
+        cases.push(s);
+    }
     let mut s = valid;
     s.probability = Some(alkat_core::model::assembly::ProbabilitySemantics {
         event: alkat_core::distribution::EventShape::Scalar,

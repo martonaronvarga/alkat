@@ -281,6 +281,46 @@ impl core::fmt::Debug for alkat_math::interpolation::UniformGrid
 pub fn alkat_math::interpolation::UniformGrid::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_math::interpolation::UniformGrid
 pub mod alkat_math::matrix
+pub enum alkat_math::matrix::Cholesky
+impl alkat_math::matrix::PositiveLower for alkat_math::matrix::Cholesky
+impl core::clone::Clone for alkat_math::matrix::Cholesky
+pub fn alkat_math::matrix::Cholesky::clone(&self) -> alkat_math::matrix::Cholesky
+impl core::fmt::Debug for alkat_math::matrix::Cholesky
+pub fn alkat_math::matrix::Cholesky::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_math::matrix::Cholesky
+pub enum alkat_math::matrix::Correlation
+impl alkat_math::matrix::PositiveDefinite for alkat_math::matrix::Correlation
+impl alkat_math::matrix::Symmetric for alkat_math::matrix::Correlation
+impl core::clone::Clone for alkat_math::matrix::Correlation
+pub fn alkat_math::matrix::Correlation::clone(&self) -> alkat_math::matrix::Correlation
+impl core::fmt::Debug for alkat_math::matrix::Correlation
+pub fn alkat_math::matrix::Correlation::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_math::matrix::Correlation
+pub enum alkat_math::matrix::CorrelationCholesky
+impl alkat_math::matrix::PositiveLower for alkat_math::matrix::CorrelationCholesky
+impl core::clone::Clone for alkat_math::matrix::CorrelationCholesky
+pub fn alkat_math::matrix::CorrelationCholesky::clone(&self) -> alkat_math::matrix::CorrelationCholesky
+impl core::fmt::Debug for alkat_math::matrix::CorrelationCholesky
+pub fn alkat_math::matrix::CorrelationCholesky::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_math::matrix::CorrelationCholesky
+pub enum alkat_math::matrix::DefinitenessError
+pub alkat_math::matrix::DefinitenessError::Outside
+pub alkat_math::matrix::DefinitenessError::Outside::index: usize
+pub alkat_math::matrix::DefinitenessError::Precision
+pub alkat_math::matrix::DefinitenessError::Precision::index: usize
+pub alkat_math::matrix::DefinitenessError::Shape
+impl core::clone::Clone for alkat_math::matrix::DefinitenessError
+pub fn alkat_math::matrix::DefinitenessError::clone(&self) -> alkat_math::matrix::DefinitenessError
+impl core::cmp::Eq for alkat_math::matrix::DefinitenessError
+impl core::cmp::PartialEq for alkat_math::matrix::DefinitenessError
+pub fn alkat_math::matrix::DefinitenessError::eq(&self, other: &alkat_math::matrix::DefinitenessError) -> bool
+impl core::error::Error for alkat_math::matrix::DefinitenessError
+impl core::fmt::Debug for alkat_math::matrix::DefinitenessError
+pub fn alkat_math::matrix::DefinitenessError::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alkat_math::matrix::DefinitenessError
+pub fn alkat_math::matrix::DefinitenessError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_math::matrix::DefinitenessError
+impl core::marker::StructuralPartialEq for alkat_math::matrix::DefinitenessError
 pub enum alkat_math::matrix::MatrixError
 pub alkat_math::matrix::MatrixError::NonFinite
 pub alkat_math::matrix::MatrixError::NonFinite::column: usize
@@ -300,6 +340,21 @@ impl core::fmt::Display for alkat_math::matrix::MatrixError
 pub fn alkat_math::matrix::MatrixError::fmt(&self, __formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_math::matrix::MatrixError
 impl core::marker::StructuralPartialEq for alkat_math::matrix::MatrixError
+pub enum alkat_math::matrix::Spd
+impl alkat_math::matrix::PositiveDefinite for alkat_math::matrix::Spd
+impl alkat_math::matrix::Symmetric for alkat_math::matrix::Spd
+impl core::clone::Clone for alkat_math::matrix::Spd
+pub fn alkat_math::matrix::Spd::clone(&self) -> alkat_math::matrix::Spd
+impl core::fmt::Debug for alkat_math::matrix::Spd
+pub fn alkat_math::matrix::Spd::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_math::matrix::Spd
+pub enum alkat_math::matrix::SymmetricEntries
+impl alkat_math::matrix::Symmetric for alkat_math::matrix::SymmetricEntries
+impl core::clone::Clone for alkat_math::matrix::SymmetricEntries
+pub fn alkat_math::matrix::SymmetricEntries::clone(&self) -> alkat_math::matrix::SymmetricEntries
+impl core::fmt::Debug for alkat_math::matrix::SymmetricEntries
+pub fn alkat_math::matrix::SymmetricEntries::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_math::matrix::SymmetricEntries
 pub struct alkat_math::matrix::ColumnMajor
 impl alkat_math::matrix::MatrixLayout for alkat_math::matrix::ColumnMajor
 pub fn alkat_math::matrix::ColumnMajor::index(order: usize, row: usize, column: usize) -> usize
@@ -324,23 +379,45 @@ impl core::fmt::Debug for alkat_math::matrix::RowMajor
 pub fn alkat_math::matrix::RowMajor::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_math::matrix::RowMajor
 impl core::marker::StructuralPartialEq for alkat_math::matrix::RowMajor
-pub struct alkat_math::matrix::SquareMatrixRef<'a, L: alkat_math::matrix::MatrixLayout>
+pub struct alkat_math::matrix::SquareMatrixRef<'a, L: alkat_math::matrix::MatrixLayout, C>
+impl<'a, L: alkat_math::matrix::MatrixLayout, C: alkat_math::matrix::PositiveDefinite> alkat_math::matrix::SquareMatrixRef<'a, L, C>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::correlation(&self) -> core::result::Result<alkat_math::matrix::SquareMatrixRef<'a, L, alkat_math::matrix::Correlation>, alkat_math::matrix::DefinitenessError>
+impl<'a, L: alkat_math::matrix::MatrixLayout, C: alkat_math::matrix::PositiveLower> alkat_math::matrix::SquareMatrixRef<'a, L, C>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::correlation_cholesky(&self) -> core::result::Result<alkat_math::matrix::SquareMatrixRef<'a, L, alkat_math::matrix::CorrelationCholesky>, alkat_math::matrix::DefinitenessError>
+impl<'a, L: alkat_math::matrix::MatrixLayout, C: alkat_math::matrix::Symmetric> alkat_math::matrix::SquareMatrixRef<'a, L, C>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::positive_definite(&self, lower: &mut [f64]) -> core::result::Result<alkat_math::matrix::SquareMatrixRef<'a, L, alkat_math::matrix::Spd>, alkat_math::matrix::DefinitenessError>
+impl<'a, L: alkat_math::matrix::MatrixLayout, C> alkat_math::matrix::SquareMatrixRef<'a, L, C>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::as_slice(&self) -> &'a [f64]
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::get(&self, row: usize, column: usize) -> core::option::Option<f64>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::order(&self) -> usize
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::square(&self) -> alkat_math::matrix::SquareMatrixRef<'a, L>
 impl<'a, L: alkat_math::matrix::MatrixLayout> alkat_math::matrix::SquareMatrixRef<'a, L>
-pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::as_slice(&self) -> &'a [f64]
-pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::get(&self, row: usize, column: usize) -> core::option::Option<f64>
 pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::new(order: usize, values: &'a [f64]) -> core::result::Result<Self, alkat_math::matrix::MatrixError>
-pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::order(&self) -> usize
-impl<'a, L: core::clone::Clone + alkat_math::matrix::MatrixLayout> core::clone::Clone for alkat_math::matrix::SquareMatrixRef<'a, L>
-pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::clone(&self) -> alkat_math::matrix::SquareMatrixRef<'a, L>
-impl<'a, L: core::fmt::Debug + alkat_math::matrix::MatrixLayout> core::fmt::Debug for alkat_math::matrix::SquareMatrixRef<'a, L>
-pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<'a, L: core::marker::Copy + alkat_math::matrix::MatrixLayout> core::marker::Copy for alkat_math::matrix::SquareMatrixRef<'a, L>
+impl<'a, L: alkat_math::matrix::MatrixLayout> alkat_math::matrix::SquareMatrixRef<'a, L>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::positive_lower(&self) -> core::result::Result<alkat_math::matrix::SquareMatrixRef<'a, L, alkat_math::matrix::Cholesky>, alkat_math::matrix::DefinitenessError>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L>::symmetric(&self) -> core::result::Result<alkat_math::matrix::SquareMatrixRef<'a, L, alkat_math::matrix::SymmetricEntries>, alkat_math::matrix::DefinitenessError>
+impl<'a, L: core::clone::Clone + alkat_math::matrix::MatrixLayout, C: core::clone::Clone> core::clone::Clone for alkat_math::matrix::SquareMatrixRef<'a, L, C>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::clone(&self) -> alkat_math::matrix::SquareMatrixRef<'a, L, C>
+impl<'a, L: core::fmt::Debug + alkat_math::matrix::MatrixLayout, C: core::fmt::Debug> core::fmt::Debug for alkat_math::matrix::SquareMatrixRef<'a, L, C>
+pub fn alkat_math::matrix::SquareMatrixRef<'a, L, C>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, L: core::marker::Copy + alkat_math::matrix::MatrixLayout, C: core::marker::Copy> core::marker::Copy for alkat_math::matrix::SquareMatrixRef<'a, L, C>
 pub trait alkat_math::matrix::MatrixLayout: alkat_math::matrix::sealed::Sealed
 pub fn alkat_math::matrix::MatrixLayout::index(order: usize, row: usize, column: usize) -> usize
 impl alkat_math::matrix::MatrixLayout for alkat_math::matrix::ColumnMajor
 pub fn alkat_math::matrix::ColumnMajor::index(order: usize, row: usize, column: usize) -> usize
 impl alkat_math::matrix::MatrixLayout for alkat_math::matrix::RowMajor
 pub fn alkat_math::matrix::RowMajor::index(order: usize, row: usize, column: usize) -> usize
+pub trait alkat_math::matrix::PositiveDefinite: alkat_math::matrix::Symmetric
+impl alkat_math::matrix::PositiveDefinite for alkat_math::matrix::Correlation
+impl alkat_math::matrix::PositiveDefinite for alkat_math::matrix::Spd
+pub trait alkat_math::matrix::PositiveLower: alkat_math::matrix::sealed::Sealed
+impl alkat_math::matrix::PositiveLower for alkat_math::matrix::Cholesky
+impl alkat_math::matrix::PositiveLower for alkat_math::matrix::CorrelationCholesky
+pub trait alkat_math::matrix::Symmetric: alkat_math::matrix::sealed::Sealed
+impl alkat_math::matrix::Symmetric for alkat_math::matrix::Correlation
+impl alkat_math::matrix::Symmetric for alkat_math::matrix::Spd
+impl alkat_math::matrix::Symmetric for alkat_math::matrix::SymmetricEntries
+pub fn alkat_math::matrix::cholesky_dot_in_place<L: alkat_math::matrix::MatrixLayout>(order: usize, values: &mut [f64]) -> core::result::Result<(), alkat_math::matrix::MatrixError>
 pub fn alkat_math::matrix::cholesky_in_place<L: alkat_math::matrix::MatrixLayout>(order: usize, values: &mut [f64]) -> core::result::Result<(), alkat_math::matrix::MatrixError>
 pub mod alkat_math::metric
 pub enum alkat_math::metric::BlockMetric

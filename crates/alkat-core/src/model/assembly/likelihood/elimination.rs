@@ -116,7 +116,9 @@ impl Executable {
     ) -> Result<GroupedElimination, E> {
         let roots = self.grouped_elimination_roots()?;
         let candidate = self.likelihood(factor).ok_or(E::Shape)?;
-        let AffineOffset::Grouped { effects, .. } = &candidate.predictor.offset else {
+        let (AffineOffset::Grouped { effects, .. } | AffineOffset::GroupedSlopes { effects, .. }) =
+            &candidate.predictor.offset
+        else {
             return Err(E::Shape);
         };
         if effect_priors.len() != effects.len() {

@@ -234,6 +234,51 @@ pub enum MaximizeError<E: Error + 'static> {
     Evaluation(#[from] Box<OptimizationError<E>>),
 }
 
+use alkat_core::model::{
+    ModelError,
+    assembly::{AssemblyError, Executable, FactorRole, LikelihoodPlan, SamplingRequest},
+};
+
+/// Admission or execution failure for an assembled objective.
+#[derive(Debug, Error)]
+pub enum AssembledOptimizationError {
+    /// Invalid planning request.
+    #[error(transparent)]
+    Planning(#[from] ModelError<AssemblyError>),
+    /// Invalid optimizer configuration or objective evaluation failure.
+    #[error(transparent)]
+    Optimization(#[from] MaximizeError<ModelError<AssemblyError>>),
+}
+
+/// Maximize the selected factor sum without a chart Jacobian. Replace the
+/// supplied kind using the declared factors. A prior alone or any unclassified
+/// or potential term gives [ObjectiveKind::Other]. Measure and provenance stay
+/// caller supplied. The returned plan includes the actual evaluation counters.
+/// # Errors
+/// Returns planning failures or the same optimization errors as [maximize].
+pub fn maximize_assembled(
+    model: Executable,
+    request: SamplingRequest<'_>,
+    initial: &[f64],
+    mut objective: ObjectiveDescription,
+    options: LbfgsOptions,
+) -> Result<(OptimizationResult, LikelihoodPlan), AssembledOptimizationError> {
+    let (target, plan) = model.into_objective_with_plan(request)?;
+    objective.kind = if !plan.roles.contains(&FactorRole::Likelihood)
+        || plan
+            .roles
+            .iter()
+            .any(|r| matches!(r, FactorRole::Potential | FactorRole::Unclassified))
+    {
+        ObjectiveKind::Other
+    } else if plan.roles.contains(&FactorRole::Prior) {
+        ObjectiveKind::Posterior
+    } else {
+        ObjectiveKind::Likelihood
+    };
+    Ok((maximize(&target, initial, objective, options)?, plan))
+}
+
 /// Maximizes the supplied scalar objective by bounded L-BFGS ascent.
 /// # Errors
 /// Returns invalid configuration or a typed evaluation error with retained progress.

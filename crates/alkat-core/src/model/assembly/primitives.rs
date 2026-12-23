@@ -49,6 +49,79 @@ pub struct ProbabilitySemantics {
     /// Reference measure of one event.
     pub measure: ReferenceMeasure,
 }
+impl ProbabilitySemantics {
+    // Metadata can rule out incompatible geometries. Arbitrary callbacks still
+    // own their normalizing constant and pointwise support checks.
+    fn consistent(&self) -> bool {
+        use EventShape as S;
+        use ReferenceMeasure as M;
+        use Support as D;
+        let (s, m, d) = (self.event, self.measure, self.support);
+        let flexible = matches!(d, D::ParameterDependent | D::Union);
+        let scalar = matches!(
+            d,
+            D::Real | D::Positive | D::UnitInterval | D::Interval | D::LowerBounded | D::Circle
+        );
+        let width = match s {
+            S::Scalar => Some(1),
+            S::Vector(n) => Some(n),
+            S::Matrix { rows, columns } => rows.checked_mul(columns),
+            S::Mixed {
+                continuous,
+                discrete,
+            } => continuous.checked_add(discrete),
+        };
+        let Some(width) = width else {
+            return false;
+        };
+        let square = |n| {
+            n > 0
+                && s == S::Matrix {
+                    rows: n,
+                    columns: n,
+                }
+        };
+        if m != M::Counting && m.dimension().is_none() {
+            return false;
+        }
+        match m {
+            M::Counting => {
+                !matches!(s, S::Mixed { .. })
+                    && (flexible
+                        || matches!(d, D::Count | D::Integer | D::Finite { outcomes: 1.. }))
+            }
+            M::Lebesgue { dimension } => {
+                width == dimension
+                    && !matches!(s, S::Mixed { .. })
+                    && (flexible
+                        || match d {
+                            D::RealVector | D::UnitBall => matches!(s, S::Vector(_)),
+                            _ if scalar => s == S::Scalar,
+                            _ => false,
+                        })
+            }
+            M::LebesgueCounting { dimension } => {
+                matches!(s,S::Mixed{continuous,discrete} if continuous==dimension && discrete>0)
+                    && (flexible || (dimension == 1 && scalar))
+            }
+            M::SimplexCoordinates { components } => {
+                s == S::Vector(components) && (flexible || d == D::Simplex)
+            }
+            M::SphereSurface { ambient_dimension } => {
+                s == S::Vector(ambient_dimension) && (flexible || d == D::UnitSphere)
+            }
+            M::CorrelationCoordinates { order } => {
+                square(order) && (flexible || d == D::CorrelationMatrix)
+            }
+            M::CorrelationCholeskyCoordinates { order } => {
+                square(order) && (flexible || d == D::CorrelationCholesky)
+            }
+            M::SymmetricMatrixCoordinates { order } => {
+                square(order) && (flexible || d == D::PositiveDefinite)
+            }
+        }
+    }
+}
 /// Mathematical signature, retained independently of executable callbacks.
 /// A signature is a declaration by the primitive author, not an independent
 /// verification of arbitrary user implementations.
@@ -82,6 +155,9 @@ impl PrimitiveSignature {
             return Err(AssemblyError::Shape);
         }
         if let Some(probability) = &self.probability {
+            if !probability.consistent() {
+                return Err(AssemblyError::Shape);
+            }
             probability.batch.iter().try_fold(1_usize, |n, &axis| {
                 n.checked_mul(axis).ok_or(AssemblyError::Shape)
             })?;
@@ -100,6 +176,24 @@ pub trait OperationDescriptor: Send + Sync + Sized + 'static {
     /// allocating execution workspaces. Source generation remains lazy.
     fn rules(&self) -> NativeRules<Self>;
 }
+
+/// A private workspace specialization for the same native evaluation rule.
+/// It must preserve every input check, value, score and evaluation order,
+/// including after a failed call. Scratch is allocated only after admission.
+#[derive(Clone)]
+pub struct NativeReuse<W> {
+    /// Diagnostic implementation name.
+    pub kernel: &'static str,
+    /// Number of observations covered by the preparation.
+    pub rows: usize,
+    /// Additional numeric workspace per context in bytes.
+    pub extra_bytes: usize,
+    /// Alternative workspace initializer. Only immutable data may be shared.
+    pub workspace: W,
+}
+
+type WorkspaceFactory<D> = fn(&D) -> <D as OperationDescriptor>::Workspace;
+
 /// Fused native scalar value/local-score rule. Every score must be overwritten;
 /// admission and staged publication remain the executor's responsibility.
 pub type NativeEvaluator<D> = fn(
@@ -116,13 +210,15 @@ pub struct NativeRules<D: OperationDescriptor> {
     /// Argument layout and declared probability semantics.
     pub signature: PrimitiveSignature,
     /// Allocates native scratch after structural validation.
-    pub workspace: fn(&D) -> D::Workspace,
+    pub workspace: WorkspaceFactory<D>,
     /// Allocates reporting scratch only when a reporting rule is present.
-    pub batch_workspace: fn(&D) -> D::Workspace,
+    pub batch_workspace: WorkspaceFactory<D>,
     /// Fused value and local scores in graph-call input order.
     pub evaluate: NativeEvaluator<D>,
     /// Optional pure scalar preparation; never an admission waiver.
     pub preparation: Option<ScalarPreparation<D>>,
+    /// Optional exact workspace specialization. Scalar preparation takes precedence.
+    pub reuse: Option<NativeReuse<WorkspaceFactory<D>>>,
     /// Explicit conditional row reporting.
     pub batch: Option<BatchRule<D>>,
     /// Trusted source lowering, independently optional from native evaluation.
@@ -133,7 +229,7 @@ impl<D: OperationDescriptor> NativeRules<D> {
     /// unless explicitly specialized. No source or replay capability is inferred.
     pub fn new(
         signature: PrimitiveSignature,
-        workspace: fn(&D) -> D::Workspace,
+        workspace: WorkspaceFactory<D>,
         evaluate: NativeEvaluator<D>,
     ) -> Self {
         Self {
@@ -142,6 +238,7 @@ impl<D: OperationDescriptor> NativeRules<D> {
             batch_workspace: workspace,
             evaluate,
             preparation: None,
+            reuse: None,
             batch: None,
             source: None,
         }
@@ -243,6 +340,7 @@ impl<P: OperationDescriptor> BatchRule<P> {
 /// Cold metadata with recoverable typed descriptor and immutable captured data.
 #[derive(Clone)]
 pub struct PrimitiveMetadata {
+    pub(super) reuse: Option<NativeReuse<Arc<super::CallbackFactory>>>,
     pub(super) signature: PrimitiveSignature,
     pub(super) descriptor: Arc<dyn Any + Send + Sync>,
     pub(super) source_workspace: usize,
@@ -292,6 +390,7 @@ impl Registration {
             batch_workspace,
             evaluate,
             preparation,
+            reuse,
             batch,
             source,
         } = rules;
@@ -332,21 +431,30 @@ impl Registration {
             return Err(AssemblyError::Shape);
         }
         let descriptor = Arc::new(primitive);
-        let executable = Arc::clone(&descriptor);
         let prepared = preparation.map(|rule| rule.evaluate);
+        let factory = |init: WorkspaceFactory<P>| -> Arc<super::CallbackFactory> {
+            let model = Arc::clone(&descriptor);
+            Arc::new(move || {
+                let mut scratch = init(&model);
+                let model = Arc::clone(&model);
+                Box::new(
+                    move |x: &[f64], g: &mut [f64], value| match (prepared, value) {
+                        (Some(rule), Some(value)) => rule(&model, x, g, &mut scratch, value),
+                        _ => evaluate(&model, x, g, &mut scratch),
+                    },
+                ) as Box<super::Callback>
+            })
+        };
+        let callback = factory(workspace);
+        let reuse = reuse.filter(|_| prepared.is_none()).map(|r| NativeReuse {
+            kernel: r.kernel,
+            rows: r.rows,
+            extra_bytes: r.extra_bytes,
+            workspace: factory(r.workspace),
+        });
         let source_gradient = source_gradient.map(|rule| {
             let descriptor = Arc::clone(&descriptor);
             Arc::new(move || rule(&descriptor)) as Arc<super::SourceGradientCallback>
-        });
-        let callback: Arc<super::CallbackFactory> = Arc::new(move || {
-            let mut scratch = workspace(&executable);
-            let executable = Arc::clone(&executable);
-            Box::new(
-                move |x: &[f64], g: &mut [f64], value| match (prepared, value) {
-                    (Some(rule), Some(value)) => rule(&executable, x, g, &mut scratch, value),
-                    _ => evaluate(&executable, x, g, &mut scratch),
-                },
-            ) as Box<super::Callback>
         });
         let batch = batch.map(|rule| {
             let descriptor = Arc::clone(&descriptor);
@@ -366,6 +474,7 @@ impl Registration {
         });
         Ok(Self {
             metadata: PrimitiveMetadata {
+                reuse,
                 signature,
                 descriptor,
                 source_workspace,

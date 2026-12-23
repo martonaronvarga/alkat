@@ -244,9 +244,10 @@ fn boundary_sum<const N: usize>(
     }
     let (a, ga) = eval(Boundary::Upper)?;
     let (b, gb) = eval(Boundary::Lower)?;
-    let log = super::cdf::log_add(a, b);
-    let wa = (a - log).exp();
-    let wb = (b - log).exp();
+    let mut terms = [0.; 2];
+    let (center, peak, sum) = crate::mixture::scaled_mixture_sum(&[a, b], &[0.; 2], 2, &mut terms);
+    let log = center + (peak + sum.ln());
+    let [wa, wb] = terms.map(|x| x / sum);
     Ok((log, std::array::from_fn(|i| wa * ga[i] + wb * gb[i])))
 }
 

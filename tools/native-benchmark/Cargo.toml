@@ -31,6 +31,10 @@ branch-hints = ["alkat/branch-hints"]
 tracing = ["alkat/tracing"]
 analysis = ["alkat/analysis"]
 
+[[bin]]
+name = "campaign"
+required-features = ["analysis"]
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

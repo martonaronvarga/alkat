@@ -632,6 +632,17 @@ profiles and their existing independent accuracy gates. We do not remove
 compensation, substitute normal equations, weaken precision checks, clip inputs,
 or assume a new paper's result applies to Alkat's f64 implementation.
 
+## Current mixture normalization
+
+Mixture scores retain the unweighted density center, relative weighted
+peak and scaled sum. Restoring an enormous absolute log density before
+normalization can erase every log weight. Ambient weight scores use the
+density ratio directly, including when a responsibility underflows.
+The first 32 unweighted densities stay on the stack. The current tests
+check component splitting, tiny weights and agreement across that boundary.
+The following historical timings and bitwise comparisons describe the
+earlier arithmetic.
+
 ## Follow-up: reuse mixture terms in derivative requests
 
 The first mixture optimization removed duplicate density work inside log_prob.

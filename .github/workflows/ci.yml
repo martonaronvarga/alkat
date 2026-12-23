@@ -43,6 +43,24 @@ jobs:
           ALKAT_FEATURES: ${{ matrix.features }}
           ALKAT_SCOPE: ${{ matrix.scope }}
         run: python3 tools/ci/run.py --log "$RUNNER_TEMP/native.log" -- nix develop ".#$ALKAT_SHELL" --command bash tools/ci/check.sh "$ALKAT_FEATURES" "$ALKAT_SCOPE"
+  mpi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: cachix/install-nix-action@b85815f71a6de0ddee80b8a80a98d43f4bcc66c7 # v31
+      - name: Persistent workers, collective failures and restart on MPICH
+        run: |
+          python3 tools/ci/run.py --log "$RUNNER_TEMP/mpi.log" -- nix develop .#mpi --command bash -ec '
+            cd adapters/alkat-mpi
+            cargo fmt --check
+            cargo clippy --locked --all-targets -- -D warnings
+            cargo test --locked --all-targets
+            cargo test --locked --doc
+          '
   analysis:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

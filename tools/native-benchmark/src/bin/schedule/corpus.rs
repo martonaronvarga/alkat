@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 mod dependencies;
 #[path = "development.rs"]
 mod development;
+#[path = "gaussian.rs"]
+mod gaussian;
 #[path = "graphs.rs"]
 mod graphs;
 #[cfg(alkat_l42_joint)]
@@ -443,6 +445,9 @@ pub(super) fn run(action: &str, args: &[String], machine: &Machine) -> Result<()
     } else {
         None
     };
+    if args == ["gaussian-blocks"] {
+        return gaussian::run(machine, action, cpu);
+    }
     if args == ["statistical"] {
         return statistical::run(machine, action, cpu);
     }

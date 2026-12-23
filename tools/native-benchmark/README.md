@@ -1,5 +1,9 @@
 # Native Alkat / CmdStan benchmark
 
+For the independent random-effects ANOVA experiment, see
+[Measuring a campaign across Atlasz nodes](campaign.md). It exercises
+the public Alkat campaign API with a fixed set of model comparisons.
+
 Production models use ModelBuilder, native normal priors and the native fused
 normal/Bernoulli-logit regression factors. The target observer only counts and
 times calls; it forwards values, gradients, typed errors and numerical-error
@@ -2985,3 +2989,49 @@ python3 -B tools/native-benchmark/scripts/schedule_logit.py pilot /tmp/logit-par
 python3 -B tools/native-benchmark/scripts/schedule_logit.py measure /tmp/logit-partial-measure --partial
 python3 -B tools/native-benchmark/scripts/schedule_logit.py verify /tmp/logit-partial-measure
 ```
+
+## Gaussian coefficient and ANOVA schedules
+
+The `gaussian-blocks` corpus uses the public first-order objective planner
+for both correlated random slopes and conditional ANOVA evidence. The
+[generator](scripts/schedule_gaussian.py) fixes 64 training and 48 validation
+bindings with disjoint group counts and seeds. Each binding has ten free
+coordinate vectors. The [runner](src/bin/schedule/gaussian.rs) varies
+native workspace reuse, local QR and, for ANOVA, repeated-design pooling
+and a small dense alternative. For G groups the dense design uses four
+fixed columns, G−1 group contrasts and 2G random slope indicators. The
+flat grand mean absorbs the remaining constant direction. The workload
+evaluates the value and all
+six chart scores. It does not time the Monte Carlo integral.
+
+Run the correctness pass from the repository root with a release build.
+
+```sh
+out="$(mktemp -d)"
+export CARGO_TARGET_DIR="$out/target"
+cargo build --locked --release --manifest-path tools/native-benchmark/Cargo.toml --bin schedule
+exe="$CARGO_TARGET_DIR/release/schedule"
+script=tools/native-benchmark/scripts/schedule_gaussian.py
+python3 -B "$script" > "$out/requests"
+"$exe" corpus-check gaussian-blocks < "$out/requests" > "$out/checks"
+python3 -B "$script" --checks "$out/checks"
+```
+
+For offline development training, use the same binary on the same host
+for both passes. Run the measurement inside an admitted one-CPU allocation.
+Set `PAGE_BYTES` and `L2_BYTES` to the measured machine geometry. Use the
+scheduler training environment with NumPy and PyTorch.
+
+```sh
+"$exe" corpus-measure gaussian-blocks < "$out/requests" > "$out/timings"
+python3 -B "$script" --checks "$out/checks" --timings "$out/timings" \
+    --geometry "$PAGE_BYTES" "$L2_BYTES" > "$out/validation.json"
+```
+
+The loader rejects changed bindings, kernels, score banks, missing
+alternatives, pilot timings and incomplete paired blocks. The tree and
+residual network estimators learn a separate Gaussian feature schema.
+The validation report includes forecast costs and the measured costs of
+the selected, direct and best observed recipes at each reuse horizon.
+These development results cannot authorize a production schedule or
+change inference defaults.

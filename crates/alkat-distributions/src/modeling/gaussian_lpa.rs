@@ -945,30 +945,4 @@ fn normalize<const SCORES: bool>(
     (center + (max + log_sum), responsibilities, weight_scores)
 }
 
-#[inline]
-fn scaled_mixture_sum(
-    densities: &[f64; MAX_PROFILES],
-    log_weights: &[f64; MAX_PROFILES],
-    profiles: usize,
-    terms: &mut [f64; MAX_PROFILES],
-) -> (f64, f64, f64) {
-    // Center before adding log weights, which could otherwise round away
-    // when the component densities have very large negative magnitudes.
-    let center = densities[..profiles]
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    for i in 0..profiles {
-        terms[i] = (densities[i] - center) + log_weights[i];
-    }
-    let max = terms[..profiles]
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    let mut sum = 0.;
-    for term in &mut terms[..profiles] {
-        *term = (*term - max).exp();
-        sum += *term;
-    }
-    (center, max, sum)
-}
+use crate::mixture::scaled_mixture_sum;

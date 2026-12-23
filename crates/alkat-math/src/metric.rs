@@ -785,19 +785,21 @@ impl CholeskyFactor {
                 actual: lower_col_major.len(),
             });
         }
-        for column in 0..dim {
-            for row in 0..dim {
-                let value = lower_col_major[row + column * dim];
-                if row == column && (!value.is_finite() || value <= 0.0) {
-                    return Err(MetricError::InvalidDiagonal { index: row });
-                }
-                if !value.is_finite() {
-                    return Err(MetricError::NonFiniteFactor { row, column });
-                }
-                if row < column && value != 0.0 {
-                    return Err(MetricError::NonZeroUpperTriangle { row, column });
-                }
-            }
+        use crate::matrix::{ColumnMajor, DefinitenessError, SquareMatrixRef};
+        let matrix =
+            SquareMatrixRef::<ColumnMajor>::new(dim, &lower_col_major).expect("checked square");
+        if let Err(error) = matrix.positive_lower() {
+            let DefinitenessError::Outside { index } = error else {
+                unreachable!("entrywise triangle check")
+            };
+            let (row, column) = (index % dim, index / dim);
+            return Err(if row == column {
+                MetricError::InvalidDiagonal { index: row }
+            } else if !lower_col_major[index].is_finite() {
+                MetricError::NonFiniteFactor { row, column }
+            } else {
+                MetricError::NonZeroUpperTriangle { row, column }
+            });
         }
         Ok(Self {
             dim,
