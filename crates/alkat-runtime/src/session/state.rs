@@ -31,7 +31,7 @@ impl Provenance {
             implementation: concat!(
                 "alkat-runtime/",
                 env!("CARGO_PKG_VERSION"),
-                ";session/2;chacha12/0.10;rand/0.10;numerics/5"
+                ";session/2;chacha12/0.10;rand/0.10;numerics/6"
             )
             .into(),
             dimension,

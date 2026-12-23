@@ -41,13 +41,18 @@ fn dense_matches_independent_matrix_algebra_and_shared_energy_velocity() {
     );
 }
 
-#[test]
-fn extreme_diagonal_scales_do_not_require_a_representable_mass_inverse() {
+fn extreme_inverse_metrics() -> ([f64; 2], InverseDiagonalMetric, InverseDenseMetric) {
     let g = [1e-310, 1e300];
     let diagonal = InverseDiagonalMetric::new(buffer(&g)).unwrap();
     let dense = InverseDenseMetric::new(
         CholeskyFactor::new_lower(2, buffer(&[g[0].sqrt(), 0., 0., g[1].sqrt()])).unwrap(),
     );
+    (g, diagonal, dense)
+}
+
+#[test]
+fn extreme_diagonal_scales_do_not_require_a_representable_mass_inverse() {
+    let (g, diagonal, dense) = extreme_inverse_metrics();
     for metric in [&diagonal as &dyn EuclideanMetric, &dense] {
         let mut p = [0.; 2];
         metric.sample_momentum(&[1., -2.], &mut p).unwrap();
@@ -60,6 +65,19 @@ fn extreme_diagonal_scales_do_not_require_a_representable_mass_inverse() {
         for i in 0..2 {
             close(v[i], g[i] * p[i]);
         }
+        // Miri can perturb each logarithm by four ulps before cancellation.
+        // Use the size of the terms and an independent, representable product.
+        let scale = g[0].ln().abs() + g[1].ln().abs();
+        let error = metric.log_det() + (g[0] * g[1]).ln();
+        assert!(error.abs() <= 4.0 * f64::EPSILON * scale, "{error}");
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "strict log determinant runs with deterministic floats")]
+fn extreme_inverse_log_determinants_match_reference() {
+    let (g, diagonal, dense) = extreme_inverse_metrics();
+    for metric in [&diagonal as &dyn EuclideanMetric, &dense] {
         close(metric.log_det(), -(g[0].ln() + g[1].ln()));
     }
 }
@@ -244,10 +262,10 @@ fn vectorized_energy_matches_factored_oracle_and_avoids_unhalved_overflow() {
     // This is an analytically known sum; ordered accumulation loses all 63
     // small squared terms after the leading 2^54 term.
     let mut p = vec![1.0; 64];
-    p[0] = 2.0_f64.powi(27);
+    p[0] = f64::from(1 << 27);
     let energy = IdentityMetric::new(64)
         .kinetic_energy_with_velocity(&p, &mut vec![0.0; 64])
         .unwrap();
     let exact_rounded = 9_007_199_254_741_024.0;
-    assert!((energy - exact_rounded).abs() <= 4.0);
+    assert!((energy - exact_rounded).abs() <= 4.0, "{energy}");
 }

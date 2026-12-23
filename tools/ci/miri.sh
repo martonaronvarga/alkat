@@ -15,6 +15,7 @@ if selected storage; then
 cargo miri test "${args[@]}" -p alkat-ffi --lib
 cargo miri test "${args[@]}" -p alkat-math --lib --test metrics --test inverse_metrics --test interpolation --test low_rank
 MIRIFLAGS="$MIRIFLAGS -Zmiri-deterministic-floats" cargo miri test "${args[@]}" -p alkat-math --lib numeric::finite_tests::logistic_primitives_preserve_small_log_probabilities -- --exact --ignored
+MIRIFLAGS="$MIRIFLAGS -Zmiri-deterministic-floats" cargo miri test "${args[@]}" -p alkat-math --test inverse_metrics extreme_inverse_log_determinants_match_reference -- --exact --ignored
 fi
 if selected targets; then
 cargo miri test "${args[@]}" -p alkat-core --test target --test transforms --test density --test capability --test transport

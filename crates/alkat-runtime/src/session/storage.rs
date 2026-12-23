@@ -782,7 +782,7 @@ mod tests {
         cp.provenance.implementation = cp
             .provenance
             .implementation
-            .replace(";numerics/5", ";numerics/4");
+            .replace(";numerics/6", ";numerics/5");
         assert!(
             !cp.valid(),
             "a prior numerical implementation cannot silently resume"
@@ -803,7 +803,7 @@ mod tests {
         cp.provenance.implementation = cp
             .provenance
             .implementation
-            .replace(";numerics/5", ";numerics/4");
+            .replace(";numerics/6", ";numerics/5");
         let mut bytes = b"ALEADW01".to_vec();
         let mut payload = Vec::new();
         put_provenance(&mut payload, &cp.provenance);

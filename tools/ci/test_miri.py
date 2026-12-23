@@ -35,29 +35,33 @@ class MiriSelectionTests(unittest.TestCase):
 
     def test_exact_regressions_are_run_separately_from_perturbed_contracts(self):
         exact = {
-            "storage":"numeric::finite_tests::logistic_primitives_preserve_small_log_probabilities",
-            "targets":"rejects_precision_collapse_with_deterministic_transcendentals",
+            "storage": [
+                ("numeric::finite_tests::logistic_primitives_preserve_small_log_probabilities",
+                 "alkat-math/src/numeric.rs", ["--lib"]),
+                ("extreme_inverse_log_determinants_match_reference",
+                 "alkat-math/tests/inverse_metrics.rs", ["--test", "inverse_metrics"]),
+            ],
+            "targets": [
+                ("rejects_precision_collapse_with_deterministic_transcendentals",
+                 "alkat-core/tests/transforms.rs", ["--test", "transforms"]),
+            ],
         }
-        sources = {
-            "storage":ROOT / "crates/alkat-math/src/numeric.rs",
-            "targets":ROOT / "crates/alkat-core/tests/transforms.rs",
-        }
-        for scope, name in exact.items():
+        for scope, cases in exact.items():
             with self.subTest(scope=scope):
                 result, calls = self.commands(scope)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                selected = [call for call in calls if name in call["args"]]
-                self.assertEqual(len(selected), 1)
-                self.assertIn("-Zmiri-deterministic-floats", selected[0]["flags"])
-                self.assertIn("--exact", selected[0]["args"])
-                self.assertIn("--ignored", selected[0]["args"])
-                self.assertIn("fn " + name.split("::")[-1] + "(", sources[scope].read_text())
-                perturbed = [call for call in calls if call not in selected]
-                self.assertTrue(perturbed)
-                for call in perturbed:
-                    self.assertNotIn("-Zmiri-deterministic-floats", call["flags"])
+                for call in calls:
                     self.assertIn("-Zmiri-strict-provenance", call["flags"])
                     self.assertIn("-Zmiri-symbolic-alignment-check", call["flags"])
+                deterministic = [c for c in calls if "-Zmiri-deterministic-floats" in c["flags"]]
+                self.assertEqual(len(deterministic), len(cases))
+                for name, source, target in cases:
+                    suffix = [*target, name, "--", "--exact", "--ignored"]
+                    self.assertIn(suffix, [c["args"][-len(suffix):] for c in deterministic])
+                    self.assertIn("fn " + name.split("::")[-1] + "(", (ROOT / "crates" / source).read_text())
+                    self.assertTrue(any(
+                        c not in deterministic and target[-1] in c["args"] for c in calls
+                    ))
 
     def test_all_ignored_selections_keep_explicit_deterministic_floats(self):
         result, calls = self.commands("all")

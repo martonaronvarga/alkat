@@ -393,10 +393,11 @@ Checkpoints store the frozen sampler state, point, geometry, and RNG position.
 They do not resume a half-finished warmup. Use the same model identity, data,
 implementation, target semantics, compiler options, dependencies, and numerical
 backend. Recovery re-evaluates the saved point and rejects a cache mismatch.
-The current numerical implementation is `numerics/5`. Changes to matrix
-admission and distribution scores prevent replay of older checkpoints.
-Older draw streams remain readable. Replay across builds or CPUs has no
-bitwise guarantee.
+The current numerical implementation is `numerics/6`. The scalar fallback for
+identity and inverse-diagonal metrics now accumulates kinetic energy in a
+different order at 16 or more dimensions. Rounding can affect sampler decisions,
+so sessions reject checkpoints from earlier numerical revisions. Older draw
+streams remain readable. Replay across builds or CPUs has no bitwise guarantee.
 
 Durable files and checkpoints use create-new paths. Continuing a run writes a new
 segment rather than appending blindly to an existing file. A truncated tail does

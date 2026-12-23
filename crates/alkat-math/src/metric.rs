@@ -1046,6 +1046,20 @@ impl<const IDENTITY: bool> pulp::WithSimd for DiagonalEnergy<'_, IDENTITY> {
     type Output = f64;
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> f64 {
+        // Four scalar sums lose too many small terms alongside a large one.
+        // Use the same 16 independent sums as the four-lane f64 kernel, even
+        // when the CPU has no supported vector instructions.
+        if S::IS_SCALAR {
+            self.reduce(pulp::Scalar256b)
+        } else {
+            self.reduce(simd)
+        }
+    }
+}
+
+impl<const IDENTITY: bool> DiagonalEnergy<'_, IDENTITY> {
+    #[inline(always)]
+    fn reduce<S: pulp::Simd>(self, simd: S) -> f64 {
         let (p, pt) = S::as_simd_f64s(self.p);
         let (out, ot) = S::as_mut_simd_f64s(self.out);
         let (g, gt) = S::as_simd_f64s(if IDENTITY { self.p } else { self.inverse });
@@ -1173,10 +1187,31 @@ impl EuclideanMetric for InverseDenseMetric {
     }
 }
 
-#[cfg(all(test, feature = "simd"))]
+#[cfg(test)]
 mod simd_tests {
     use super::*;
 
+    #[test]
+    fn scalar_diagonal_energy_retains_small_terms() {
+        // Force the fallback even on SIMD hosts. With G = 4I the kinetic
+        // terms are 2^53 and 63 copies of 1/2, independently of dispatch.
+        let mut p = [0.5; 64];
+        p[0] = f64::from(1 << 26);
+        let mut out = [0.; 64];
+        let energy = pulp::WithSimd::with_simd(
+            DiagonalEnergy::<false> {
+                p: &p,
+                out: &mut out,
+                inverse: &[4.; 64],
+                sqrt: &[2.; 64],
+            },
+            pulp::Scalar,
+        );
+        assert_eq!(out, p.map(|x| 4. * x));
+        assert!((energy - 9_007_199_254_741_024.).abs() <= 4., "{energy}");
+    }
+
+    #[cfg(feature = "simd")]
     #[test]
     fn simd_matches_scalar_for_tails_and_unaligned_subslices() {
         for n in [0, 1, 2, 7, 8, 9, 31, 32, 33, 65] {
