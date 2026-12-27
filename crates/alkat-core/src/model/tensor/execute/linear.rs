@@ -94,13 +94,14 @@ impl<'a> Reverse<'a> {
             active,
             starts,
         } = self;
-        let reads = plan
+        let (left, right) = plan
             .facts
             .lowered
             .call(node)
             .expect("checked transpose")
             .native_primals(primals)
-            .inputs;
+            .inputs
+            .pair();
         let base = |i| adjoint_start::<PLANNED>(plan, starts, i);
         let (adjoints, seeds): (&mut [f64], &[f64]) = if let Some(seed) = copied_seed {
             (adjoints, &seed[range])
@@ -109,8 +110,8 @@ impl<'a> Reverse<'a> {
             (before, &after[range])
         };
         kernels::Pullback {
-            a: reads.get(0).expect("checked left residual"),
-            r: reads.get(1).expect("checked right residual"),
+            a: left,
+            r: right,
             seeds,
             adjoints,
             starts: (base(a.node), base(b.node)),
@@ -142,12 +143,13 @@ impl Rule<'_> {
                     .call(node)
                     .expect("checked unary transpose")
                     .native_primals(work.primals);
-                let input = residuals.inputs.get(0).expect("checked unary input");
-                let output = residuals.output.expect("checked unary output");
+                let primal = kind
+                    .slope_read(residuals.inputs.get(0), residuals.output)
+                    .map(|v| &v.expect("checked unary residual")[range.clone()]);
                 kernels::unary_reverse_range(
                     kind,
-                    &input[range.clone()],
-                    &output[range.clone()],
+                    primal,
+                    range.len(),
                     work.adjoints,
                     (base(a.node) + range.start, base(node) + range.start),
                     write,
@@ -526,15 +528,20 @@ impl Step<'_> {
         let primal = |v: Value| &primals[plan.nodes[v.node].primal_range()];
         match self.rule {
             Rule::Unary(kind, input) => {
-                let x = primal(input);
-                let y = &primals[self.primal.clone()];
+                let v = kind
+                    .slope_read(input.node, self.node)
+                    .map(|node| &primals[plan.nodes[node].primal_range()]);
                 let direction = tangent(0).expect("active unary");
                 for (i, out) in output.iter_mut().enumerate() {
-                    *out = scaled(direction[i], || derivative(kind, x[i], y[i]));
+                    *out = scaled(direction[i], || derivative(kind, v.map_or(0., |r| r[i])));
                 }
             }
             Rule::Binary(op) => {
-                let (a, b) = (primal(op.a), primal(op.b));
+                let (a, b) = if op.kind.reads_primals() {
+                    (primal(op.a), primal(op.b))
+                } else {
+                    Default::default()
+                };
                 let (da, db) = (tangent(0), tangent(1));
                 kernels::for_each_index(op, 0, output.len(), |j, l, r| {
                     let left = da.map_or(0., |t| {

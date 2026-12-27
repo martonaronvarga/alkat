@@ -6,8 +6,15 @@ use alkat_math::numeric::CompensatedSum;
 
 #[inline]
 pub(super) fn unary_forward(op: UnaryOp, input: &[f64], out: &mut [f64]) {
-    for (out, &x) in out.iter_mut().zip(input) {
-        *out = execute::unary(op, x);
+    // Keep the sign-only map independent of elementary function dispatch.
+    if op == UnaryOp::Neg {
+        for (out, &x) in out.iter_mut().zip(input) {
+            *out = -x;
+        }
+    } else {
+        for (out, &x) in out.iter_mut().zip(input) {
+            *out = execute::unary(op, x);
+        }
     }
 }
 #[inline]
@@ -260,44 +267,55 @@ pub(super) struct Pullback<'a> {
     pub starts: (usize, usize),
     pub active: (bool, bool),
 }
+// A constant partial has no primal input. The first contribution
+// still adds to positive zero and later zero seeds leave the slot alone.
+#[inline]
+fn constant_reverse<const REPLACE: bool>(seeds: &[f64], scores: &mut [f64], slope: f64) {
+    for (g, &s) in scores.iter_mut().zip(seeds) {
+        if REPLACE {
+            *g = 0. + s * slope;
+        } else if s != 0. {
+            *g += s * slope;
+        }
+    }
+}
+
 // Distinct inclusive live ranges make alias freedom explicit to the compiler.
 // Admission/seed skipping and derivative arithmetic remain shared with the
 // scalar executor; slice extents are checked once rather than per coordinate.
-pub(super) fn unary_reverse(op: UnaryOp, x: &[f64], y: &[f64], seeds: &[f64], scores: &mut [f64]) {
-    unary_reverse_to::<false>(op, x, y, seeds, scores);
-}
-
 fn unary_reverse_to<const REPLACE: bool>(
     op: UnaryOp,
-    x: &[f64],
-    y: &[f64],
+    primal: Option<&[f64]>,
     seeds: &[f64],
     scores: &mut [f64],
 ) {
-    for (((g, &seed), &x), &y) in scores.iter_mut().zip(seeds).zip(x).zip(y) {
+    let Some(values) = primal else {
+        debug_assert_eq!(op, UnaryOp::Neg);
+        return constant_reverse::<REPLACE>(seeds, scores, -1.);
+    };
+    for ((g, &seed), &v) in scores.iter_mut().zip(seeds).zip(values) {
         if REPLACE {
             // The old first write was an addition to positive zero.
             *g = if seed == 0. {
                 0.
             } else {
-                0. + seed * execute::derivative(op, x, y)
+                0. + seed * execute::derivative(op, v)
             };
         } else if seed != 0. {
-            *g += seed * execute::derivative(op, x, y);
+            *g += seed * execute::derivative(op, v);
         }
     }
 }
 
 pub(super) fn unary_reverse_range(
     op: UnaryOp,
-    x: &[f64],
-    y: &[f64],
+    primal: Option<&[f64]>,
+    n: usize,
     adjoints: &mut [f64],
     starts: (usize, usize),
     mode: super::lowering::AdjointWrite,
 ) {
     let (input, output) = starts;
-    let n = x.len();
     let (seeds, scores): (&[f64], &mut [f64]) = if input < output {
         let (before, after) = adjoints.split_at_mut(output);
         (&after[..n], &mut before[input..input + n])
@@ -306,8 +324,10 @@ pub(super) fn unary_reverse_range(
         (&before[output..output + n], &mut after[..n])
     };
     match mode {
-        super::lowering::AdjointWrite::Add => unary_reverse(op, x, y, seeds, scores),
-        super::lowering::AdjointWrite::Replace => unary_reverse_to::<true>(op, x, y, seeds, scores),
+        super::lowering::AdjointWrite::Add => unary_reverse_to::<false>(op, primal, seeds, scores),
+        super::lowering::AdjointWrite::Replace => {
+            unary_reverse_to::<true>(op, primal, seeds, scores)
+        }
     }
 }
 
@@ -326,8 +346,7 @@ pub(super) fn divide_right(left: f64, right: f64) -> f64 {
 #[inline(always)]
 pub(super) fn reverse(b: &Binary, work: Pullback<'_>) {
     match b.kind {
-        BinaryOp::Add => reverse_with(b, work, |_, _| (1., 1.)),
-        BinaryOp::Subtract => reverse_with(b, work, |_, _| (1., -1.)),
+        BinaryOp::Add | BinaryOp::Subtract => reverse_mapped(b, work, 0),
         BinaryOp::Multiply => reverse_with(b, work, |a, r| (r, a)),
         BinaryOp::Divide => reverse_with(b, work, |a, r| (divide_left(r), divide_right(a, r))),
     }
@@ -335,6 +354,9 @@ pub(super) fn reverse(b: &Binary, work: Pullback<'_>) {
 // Same derivative expressions and repeated-operand addition order as reverse.
 // Offsets apply to the semantic index maps, not to scalar/broadcast primals.
 pub(super) fn reverse_range(b: &Binary, work: Pullback<'_>, start: usize) {
+    if !b.kind.reads_primals() {
+        return reverse_mapped(b, work, start);
+    }
     let end = start + work.seeds.len();
     // Reuse the existing specialized vector loops: matching maps and the
     // derivative once per element loses the benefit of tiled execution.
@@ -362,6 +384,11 @@ pub(super) fn reverse_range(b: &Binary, work: Pullback<'_>, start: usize) {
         );
         return;
     }
+    reverse_mapped(b, work, start);
+}
+
+#[inline]
+fn reverse_mapped(b: &Binary, work: Pullback<'_>, start: usize) {
     let Pullback {
         a,
         r,
@@ -370,6 +397,24 @@ pub(super) fn reverse_range(b: &Binary, work: Pullback<'_>, start: usize) {
         starts: (lhs, rhs),
         active: (da, dr),
     } = work;
+    // Distinct identity destinations can stream separately. Aliases
+    // and broadcasts still interleave the two updates in index order.
+    if !b.kind.reads_primals()
+        && lhs != rhs
+        && matches!((&b.left, &b.right), (Map::Identity, Map::Identity))
+    {
+        let mut accumulate = |base: usize, slope: f64| {
+            let at = base + start;
+            constant_reverse::<false>(seeds, &mut adjoints[at..at + seeds.len()], slope);
+        };
+        if da {
+            accumulate(lhs, 1.);
+        }
+        if dr {
+            accumulate(rhs, if b.kind == BinaryOp::Add { 1. } else { -1. });
+        }
+        return;
+    }
     for_each_index(b, start, seeds.len(), |j, l, index| {
         let seed = seeds[j];
         if seed == 0. {

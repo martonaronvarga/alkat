@@ -94,6 +94,28 @@ impl Demands<'_> {
     }
 }
 
+impl UnaryOp {
+    // The derivative reads one exact SSA version, or no primal at all.
+    // Select logical IDs before resolving physical ranges or loading a lane.
+    pub(super) fn slope_read<T>(self, input: T, output: T) -> Option<T> {
+        match self {
+            Self::Neg => None,
+            Self::Exp | Self::Tanh | Self::Sqrt => Some(output),
+            Self::Log | Self::Log1p | Self::Expm1 | Self::Sin | Self::Cos => Some(input),
+        }
+    }
+}
+
+impl BinaryOp {
+    // Includes both first-order slopes and their directional derivatives.
+    pub(super) fn reads_primals(self) -> bool {
+        match self {
+            Self::Add | Self::Subtract => false,
+            Self::Multiply | Self::Divide => true,
+        }
+    }
+}
+
 // Only explicit source reverse reads are specialized here. Native opaque rules
 // retain their complete admitted input/output views; no callback read is guessed.
 pub(super) fn backward_reads(node: &Node, reader: Value, reads: &mut Vec<BackwardRead>) {
@@ -105,11 +127,11 @@ pub(super) fn backward_reads(node: &Node, reader: Value, reads: &mut Vec<Backwar
         })
     };
     match &node.op {
-        Op::Unary(op, v) => match op {
-            UnaryOp::Neg => {}
-            UnaryOp::Exp | UnaryOp::Tanh | UnaryOp::Sqrt => read(reader, None),
-            _ => read(*v, None),
-        },
+        Op::Unary(op, v) => {
+            if let Some(value) = op.slope_read(*v, reader) {
+                read(value, None);
+            }
+        }
         Op::Binary(b) => match b.kind {
             BinaryOp::Add | BinaryOp::Subtract => {}
             BinaryOp::Multiply => {

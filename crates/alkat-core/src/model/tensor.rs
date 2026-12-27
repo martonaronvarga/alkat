@@ -34,6 +34,8 @@ pub(super) use execute::RegionCurvature;
 pub use execute::{QualificationDemand, QualificationQuery, neural};
 pub use execute::{TensorBatch, TensorJvp, TensorPotential, TensorWorkspace};
 pub use fusion::loops::MapSchedule;
+#[cfg(alkat_l42_joint)]
+pub(super) use fusion::row_kernel::{narrow_predict, transpose as transpose_rows};
 pub use recipe::ScheduleIdentity;
 pub use registration::{
     BindingInputs, BlockInputs, BlockJvp, BlockPreparation, BlockRules, BlockTangents, BlockType,

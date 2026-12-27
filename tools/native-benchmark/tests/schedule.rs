@@ -968,15 +968,33 @@ fn statistical_check_exercises_registered_models_and_masked_directions() {
     assert!(!run(&coupled).status.success());
     req["rows"] = json!(513);
     req["fit"] = json!(false);
-    let rejected = ok(run(&req));
-    for route in rejected["result"]["routes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .skip(1)
-    {
-        assert_eq!(route["rejected"], "Shape");
-        assert!(route.get("checks").is_none());
+    // These are explicit strategy requests. The joint build admits
+    // wider registered logit sites, while stock rows still stop at 512.
+    let wide = cfg!(alkat_l42_joint);
+    for (law, n, admitted) in [
+        ("logit", 127, false),
+        ("logit", 512, true),
+        ("logit", 513, wide),
+        ("logit", 4096, wide),
+        ("gaussian", 513, false),
+    ] {
+        let mut probe = req.clone();
+        probe["law"] = json!(law);
+        probe["rows"] = json!(n);
+        let result = ok(run(&probe));
+        let routes = result["result"]["routes"].as_array().unwrap();
+        assert_eq!(routes.len(), if wide && law == "logit" { 4 } else { 2 });
+        for route in &routes[1..] {
+            if admitted {
+                assert!(route.get("rejected").is_none());
+                assert_eq!(route["fallbacks"], 0);
+                assert_eq!(route["accepted"], 3);
+                assert_eq!(route["checks"], routes[0]["checks"]);
+            } else {
+                assert_eq!(route["rejected"], "Shape");
+                assert!(route.get("checks").is_none());
+            }
+        }
     }
     for (field, value) in [
         ("rows", json!(0)),

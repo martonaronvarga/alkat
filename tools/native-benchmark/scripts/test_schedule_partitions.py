@@ -144,6 +144,39 @@ def registration(law):
 
 
 class Registration(unittest.TestCase):
+    def test_wide_logit_probe_checks_joint_scores_but_stays_out_of_paired_split(self):
+        req = dict(family="regression", law="logit", mask="complete", rows=513, fit=False, seed=45)
+        data, binding = st.observations(req)
+        checks = []
+        for q in st.POINTS:
+            lp, gradient, _ = st.reference(req, data, q)
+            checks.append(dict(q=q, lp=lp, gradient=gradient))
+        control = dict(name="authored", kernel=None, accepted=0, fallbacks=0, workspace=0,
+                       checks=checks, report=[])
+        stock = [control, dict(name="rows", rejected="Shape")]
+        joint = [control]
+        for name, kernel, workspace in [("rows", "rows", 192), ("affine", "affine-tiles.v1", 6312),
+                                        ("narrow", "narrow-tiles.v1", 6312)]:
+            joint.append(dict(copy.deepcopy(control), name=name, kernel="bernoulli-logit."+kernel,
+                              workspace=workspace, accepted=3))
+        ctx = dict(binaries={k: k for k in ("stock", "joint", "audit")})
+
+        def verify():
+            records = [dict(request=req, schema=1, timed=False, binary=k, joint=k != "stock",
+                            result=dict(binding=binding, routes=stock if k == "stock" else joint))
+                       for k in ("stock", "joint", "audit")]
+            return p.registered(req, records, ctx)
+
+        self.assertEqual(verify(), "rejected")
+        with self.assertRaisesRegex(ValueError, "missing shape rejection"):
+            st.regression(req, dict(binding=binding, routes=joint[:2]), False)
+        joint[-1]["checks"][0]["lp"] += 1e-12
+        with self.assertRaisesRegex(ValueError, "ordered logit"):
+            verify()
+        joint[-1] = dict(name="narrow", rejected="Shape")
+        with self.assertRaisesRegex(ValueError, "wrong or failed registered route"):
+            verify()
+
     def test_reconstruct_scores_and_named_reports(self):
         for law in ("gaussian", "logit"):
             req, result = registration(law)

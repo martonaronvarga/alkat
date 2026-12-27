@@ -8,11 +8,17 @@ use alkat::{
 use std::io::{self, BufRead};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let seed = std::env::args()
-        .nth(1)
+    let mut args = std::env::args().skip(1);
+    let seed = args
+        .next()
         .map(|s| s.parse::<u64>())
         .transpose()?
         .unwrap_or(20261221);
+    let bank = args.next();
+    if args.next().is_some() {
+        return Err("expected seed and optional independent, shared or balanced bank".into());
+    }
+    let start = std::time::Instant::now();
     let (mut y, mut id, mut shape, mut color) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for line in io::stdin().lock().lines() {
         let line = line?;
@@ -38,15 +44,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Term::new(&[0, 2]),
         Term::new(&[1, 2]),
     ];
+    let settings = Integration {
+        draws: 100_000,
+        seed,
+    };
+    if let Some(bank) = bank {
+        let mut results = Vec::new();
+        for end in [4, 6] {
+            let design = Anova::new(&y, &factors, &terms[..end])?;
+            if bank == "balanced" {
+                for model in design.balanced_log_bfs(5)? {
+                    results.push(serde_json::json!({
+                        "terms": model.terms, "log_bf": model.log_bf,
+                        "order_difference": model.order_difference,
+                    }));
+                }
+                continue;
+            }
+            let settings = Integration {
+                seed: seed.wrapping_add(u64::from(end == 6)),
+                ..settings
+            };
+            let fits = match bank.as_str() {
+                "independent" => design.compare_all(5, settings)?,
+                "shared" => design.compare_all_shared(5, settings)?,
+                _ => return Err("expected independent, shared or balanced".into()),
+            };
+            // Return each marginal once. Shared ratios have paired uncertainty.
+            for model in
+                std::iter::once(&fits[0].denominator).chain(fits.iter().map(|fit| &fit.numerator))
+            {
+                results.push(serde_json::json!({
+                    "terms": model.terms, "log_bf": model.log_bf, "mcse": model.mcse,
+                    "ess": model.effective_draws, "max_weight": model.max_weight,
+                }));
+            }
+        }
+        println!(
+            "{}",
+            serde_json::json!({
+                "bank": bank, "draws": if bank == "balanced" {0} else {settings.draws},
+                "seed": (bank != "balanced").then_some(seed),
+                "seconds": start.elapsed().as_secs_f64(), "models": results,
+            })
+        );
+        return Ok(());
+    }
     let design = Anova::new(&y, &factors, &terms)?;
     for (name, main, full) in [
         ("intercept", &[0, 1, 2][..], &[0, 1, 2, 3][..]),
         ("slopes", &[0, 1, 2, 4, 5][..], &[0, 1, 2, 3, 4, 5][..]),
     ] {
-        let settings = Integration {
-            draws: 100_000,
-            seed,
-        };
         let fit = design.compare(full, main, settings)?;
         // Keep the random structure identical when removing fixed shape.
         let reduced = design.compare(

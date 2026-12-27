@@ -25,7 +25,11 @@ const MODELS: [&[usize]; 4] = [
 ];
 
 pub fn design() -> Result<Anova> {
-    let n = 128 * 8;
+    design_with_groups(128)
+}
+
+pub fn design_with_groups(groups: usize) -> Result<Anova> {
+    let n = groups.checked_mul(8).ok_or("design too large")?;
     let group: Vec<_> = (0..n).map(|i| i / 8).collect();
     let a: Vec<_> = (0..n).map(|i| i % 2).collect();
     let b: Vec<_> = (0..n).map(|i| i / 2 % 2).collect();

@@ -584,16 +584,13 @@ impl Scores {
         let (row, rt) = S::as_simd_f64s(row);
         let scale = simd.splat_f64s(residual);
         for ((sum, correction), x) in sums.iter_mut().zip(corrections).zip(row) {
-            let value = simd.mul_f64s(*x, scale);
-            let next = simd.add_f64s(*sum, value);
-            let large = simd.greater_than_or_equal_f64s(simd.abs_f64s(*sum), simd.abs_f64s(value));
-            let error = simd.select_f64s(
-                large,
-                simd.add_f64s(simd.sub_f64s(*sum, next), value),
-                simd.add_f64s(simd.sub_f64s(value, next), *sum),
-            );
-            *correction = simd.add_f64s(*correction, error);
-            *sum = next;
+            let mut packet = kernels::LaneSum::<S> {
+                sum: *sum,
+                correction: *correction,
+            };
+            packet.add(simd, simd.mul_f64s(*x, scale));
+            *sum = packet.sum;
+            *correction = packet.correction;
         }
         for ((sum, correction), x) in st.iter_mut().zip(ct).zip(rt) {
             let value = x * residual;
@@ -640,29 +637,19 @@ impl Scores {
         for (((((sum, correction), a), b), c), d) in
             sums.iter_mut().zip(corrections).zip(a).zip(b).zip(c).zip(d)
         {
-            let mut head = *sum;
-            let mut low = *correction;
-            let mut add = |x: S::f64s, scale: S::f64s| {
-                let value = simd.mul_f64s(x, scale);
-                let next = simd.add_f64s(head, value);
-                let large =
-                    simd.greater_than_or_equal_f64s(simd.abs_f64s(head), simd.abs_f64s(value));
-                let error = simd.select_f64s(
-                    large,
-                    simd.add_f64s(simd.sub_f64s(head, next), value),
-                    simd.add_f64s(simd.sub_f64s(value, next), head),
-                );
-                low = simd.add_f64s(low, error);
-                head = next;
+            // Stay inside Pulp's target-feature function. On the portable
+            // x86-64 release build an outlined closure turned each vector
+            // operation into a separate call. Keep all four updates ordered.
+            let mut packet = kernels::LaneSum::<S> {
+                sum: *sum,
+                correction: *correction,
             };
-            // Four ordered updates, not a runtime array iterator. In particular
-            // do not accumulate rows in independent lanes and reassociate them.
-            add(*a, scales[0]);
-            add(*b, scales[1]);
-            add(*c, scales[2]);
-            add(*d, scales[3]);
-            *sum = head;
-            *correction = low;
+            packet.add(simd, simd.mul_f64s(*a, scales[0]));
+            packet.add(simd, simd.mul_f64s(*b, scales[1]));
+            packet.add(simd, simd.mul_f64s(*c, scales[2]));
+            packet.add(simd, simd.mul_f64s(*d, scales[3]));
+            *sum = packet.sum;
+            *correction = packet.correction;
         }
         for (((((sum, correction), a), b), c), d) in
             st.iter_mut().zip(ct).zip(at).zip(bt).zip(ctail).zip(dt)
@@ -840,65 +827,6 @@ fn evaluate_normal_rows<
     g[p] = sigma_score.total();
     Ok(value)
 }
-struct LogitEval<'a> {
-    data: &'a RegressionData<bool>,
-    design: &'a kernels::Design,
-    x: &'a [f64],
-    g: &'a mut [f64],
-    scores: &'a mut Scores,
-}
-struct OrderedLogitEval<'a>(LogitEval<'a>);
-
-impl pulp::WithSimd for OrderedLogitEval<'_> {
-    type Output = Result<f64, E>;
-
-    #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
-        self.0.ordered(simd)
-    }
-}
-struct PoissonEval<'a> {
-    data: &'a RegressionData<u64>,
-    design: &'a kernels::Design,
-    normalizers: &'a [f64],
-    x: &'a [f64],
-    g: &'a mut [f64],
-    scores: &'a mut Scores,
-}
-struct OrderedPoissonEval<'a>(PoissonEval<'a>);
-
-impl pulp::WithSimd for OrderedPoissonEval<'_> {
-    type Output = Result<f64, E>;
-
-    #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
-        self.0.ordered(simd)
-    }
-}
-
-impl pulp::WithSimd for PoissonEval<'_> {
-    type Output = Result<f64, E>;
-    #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
-        if self.design.plan.arithmetic() == RegressionArithmetic::Standard {
-            self.batch::<S, true>(simd)
-        } else {
-            self.batch::<S, false>(simd)
-        }
-    }
-}
-impl pulp::WithSimd for LogitEval<'_> {
-    type Output = Result<f64, E>;
-    #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
-        if self.design.plan.arithmetic() == RegressionArithmetic::Standard {
-            self.batch::<S, true>(simd)
-        } else {
-            self.batch::<S, false>(simd)
-        }
-    }
-}
-
 #[cfg(test)]
 mod score_tests {
     use super::*;

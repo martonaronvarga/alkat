@@ -60,17 +60,21 @@ def regression(req, result, joint):
     data, binding = observations(req)
     require(result["binding"] == binding, "retained data changed")
     logit, n, fit = req["law"] == "logit", req["rows"], req["fit"]
+    # The corpus runner caps all inputs at 4096. Its explicit joint
+    # logit strategies support this entire range above the lower bound.
+    require(1 <= n <= 4096, "invalid regression extent")
+    admitted = 128 <= n <= (4096 if joint and logit else 512)
     names = ROUTES if joint and logit else ROUTES[:2]
     kernels = (None, "bernoulli-logit.rows" if logit else "normal.rows",
                "bernoulli-logit.affine-tiles.v1", "bernoulli-logit.narrow-tiles.v1")
     vectors = {}
     rejected = {}
     for j, (name, route) in enumerate(zip(names, result["routes"], strict=True)):
-        if j and not 128 <= n <= 512:
+        if j and not admitted:
             require(route == dict(name=name, rejected="Shape"), "missing shape rejection")
             rejected[name] = "Shape"
             continue
-        require(route["name"] == name and route["kernel"] == kernels[j]
+        require("rejected" not in route and route["name"] == name and route["kernel"] == kernels[j]
                 and route["fallbacks"] == 0, "wrong or failed registered route")
         require(route["accepted"] >= len(POINTS)+int(fit) if j else route["accepted"] == 0,
                 "registration never served score")

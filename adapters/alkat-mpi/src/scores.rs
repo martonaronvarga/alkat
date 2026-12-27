@@ -1,7 +1,9 @@
 //! Synchronous whole-factor score requests on persistent workers.
 pub(super) mod inference;
 
-use super::{Command, Config, Exchange, Exit, MAX_REQUEST_BYTES, Rank, TaskResult, drive};
+use super::{
+    Command, Config, Exchange, Exit, Protocol, Rank, TaskResult, drive, placement::Buffers,
+};
 use alkat::{
     analysis::campaign::{LikelihoodPartition, ScoreWorker},
     optimize::ObjectiveKind,
@@ -53,15 +55,14 @@ impl State {
         plan: LikelihoodPartition,
         objective: ObjectiveKind,
     ) -> TaskResult<Self> {
-        let worker = plan.into_worker(rank.index, rank.size, objective, config.identity)?;
-        let dimension = worker.dimension();
-        if dimension > config.capacity / size_of::<f64>() {
+        let buffers = Buffers::scores(&plan, rank.size)?;
+        if buffers.request > config.capacity {
             return Err("score request exceeds configured capacity".into());
         }
-        let count = worker.packet_bytes();
-        if count > MAX_REQUEST_BYTES / rank.size {
-            return Err("gathered scores exceed transport limit".into());
-        }
+        let worker = plan.into_worker(rank.index, rank.size, objective, config.identity)?;
+        let dimension = worker.dimension();
+        let count = buffers.packet;
+        debug_assert_eq!(count, worker.packet_bytes());
         let root = rank.index == 0;
         Ok(Self {
             worker,
@@ -73,7 +74,7 @@ impl State {
         })
     }
 
-    fn exchange(protocol: u64) -> Exchange<Self> {
+    fn exchange(protocol: Protocol) -> Exchange<Self> {
         Exchange {
             protocol,
             identity: |s| s.worker.identity(),
@@ -126,7 +127,7 @@ impl State {
 /// adds priors and forbids potentials, and [ObjectiveKind::Other] includes
 /// every declared term. The caller owns the parameter chart. Configure at
 /// least eight bytes per constrained coordinate. Both request and total
-/// gathered score buffers are individually bounded by [MAX_REQUEST_BYTES].
+/// gathered score buffers are individually bounded by [crate::MAX_REQUEST_BYTES].
 /// The ownership, callback and launcher requirements of [super::run] apply.
 pub fn run_scores(
     config: Config,
@@ -153,6 +154,6 @@ pub fn run_scores(
             })
         },
         State::work,
-        Some(State::exchange(1)),
+        Some(State::exchange(Protocol::Scores)),
     )
 }

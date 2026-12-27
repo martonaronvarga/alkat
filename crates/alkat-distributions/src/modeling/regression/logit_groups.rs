@@ -6,6 +6,11 @@ use alkat_core::model::assembly::{AffinePredictor, BoundedLikelihoodEvaluation};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(alkat_l42_joint)]
+mod live;
+#[cfg(alkat_l42_joint)]
+pub(in crate::modeling) use live::LiveRows;
+
 #[derive(Clone, Copy)]
 struct Group {
     row: [f64; 2],
@@ -14,7 +19,12 @@ struct Group {
 }
 
 #[cfg(alkat_l42_joint)]
-type RowTerm = (f64, Option<[f64; 2]>);
+#[derive(Clone, Copy, Default)]
+struct RowTerm {
+    value: f64,
+    residual: f64,
+    score: [f64; 2],
+}
 
 #[cfg(alkat_l42_joint)]
 impl Group {
@@ -28,12 +38,60 @@ impl Group {
 
     #[inline]
     fn term(&self, eta: f64, event: bool) -> Option<RowTerm> {
-        let (value, residual) = Bernoulli::logit_log_prob_score(eta, event).ok()?;
+        Some(self.project(Bernoulli::logit_log_prob_score(eta, event).ok()?))
+    }
+
+    #[inline]
+    fn project(&self, (value, residual): (f64, f64)) -> RowTerm {
         // A saturated residual contributes a value but skips the transpose.
-        Some((
+        RowTerm {
             value,
-            (residual != 0.).then(|| self.row.map(|x| x * residual)),
-        ))
+            residual,
+            score: self.row.map(|x| x * residual),
+        }
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[derive(Default)]
+struct OrderedSum {
+    density: CompensatedSum,
+    scores: [f64; 2],
+}
+
+#[cfg(alkat_l42_joint)]
+impl OrderedSum {
+    #[inline]
+    fn add(
+        &mut self,
+        RowTerm {
+            value,
+            residual,
+            score: [a, b],
+        }: RowTerm,
+    ) {
+        self.density.add(value);
+        if residual != 0. {
+            self.scores[0] += a;
+            self.scores[1] += b;
+        }
+    }
+
+    fn finish(
+        self,
+        coefficients: std::ops::Range<usize>,
+        gradient: &mut [f64],
+        errors: &mut [f64],
+    ) -> Option<(f64, f64)> {
+        let value = self.density.total();
+        if !value.is_finite() || !self.scores.iter().all(|s| s.is_finite()) {
+            return None;
+        }
+        let g = gradient.get_mut(coefficients.clone())?;
+        let bounds = errors.get_mut(coefficients)?;
+        g.copy_from_slice(&self.scores);
+        bounds.fill(0.);
+        Some((value, 0.))
     }
 }
 
@@ -64,17 +122,37 @@ impl LogitGroups {
         if data.columns() != 2 || u32::try_from(data.rows()).is_err() {
             return None;
         }
+        Self::collect_offsets(
+            data.design(),
+            data.observations(),
+            limit,
+            data.offsets()
+                .iter()
+                .map(|&offset| (offset.to_bits(), offset)),
+        )
+    }
+
+    // The dependency key is either a fixed offset's bits or a parameter
+    // slot. One binding uses a single kind of offset throughout.
+    fn collect_offsets(
+        design: &[f64],
+        events: &[bool],
+        limit: usize,
+        offsets: impl ExactSizeIterator<Item = (u64, f64)>,
+    ) -> Option<Self> {
+        if design.len() != events.len().checked_mul(2)?
+            || offsets.len() != events.len()
+            || u32::try_from(events.len()).is_err()
+        {
+            return None;
+        }
         let mut keys = HashMap::new();
         let mut groups = Vec::<Group>::new();
-        let mut membership = Vec::with_capacity(data.rows());
-        for ((row, &offset), &event) in data
-            .design()
-            .chunks_exact(2)
-            .zip(data.offsets())
-            .zip(data.observations())
+        let mut membership = Vec::with_capacity(events.len());
+        for ((row, (dependency, offset)), &event) in design.chunks_exact(2).zip(offsets).zip(events)
         {
             let row = [row[0], row[1]];
-            let key = [row[0].to_bits(), row[1].to_bits(), offset.to_bits()];
+            let key = [row[0].to_bits(), row[1].to_bits(), dependency];
             let id = *keys.entry(key).or_insert(groups.len());
             if id == groups.len() {
                 if id == limit {
@@ -154,32 +232,18 @@ impl LogitGroups {
             }
             // Same rounded products, compensated density and ordinary
             // transpose additions as the original tensor operations.
-            let mut density = CompensatedSum::default();
-            let mut scores = [0.; 2];
+            let mut sum = OrderedSum::default();
             for (&id, &event) in groups.membership.iter().zip(events.iter()) {
                 let id = id as usize;
-                let (value, score) = if PARTIAL && id >= cached {
+                sum.add(if PARTIAL && id >= cached {
                     let group = &groups.groups[id];
                     let eta = ordered_affine_predictor(&group.row, beta, group.offset)?;
                     group.term(eta, event)?
                 } else {
                     terms[id][usize::from(event)]
-                };
-                density.add(value);
-                if let Some([a, b]) = score {
-                    scores[0] += a;
-                    scores[1] += b;
-                }
+                });
             }
-            let value = density.total();
-            if !value.is_finite() || !scores.iter().all(|s| s.is_finite()) {
-                return None;
-            }
-            gradient
-                .get_mut(coefficients.clone())?
-                .copy_from_slice(&scores);
-            errors.get_mut(coefficients.clone())?.fill(0.);
-            Some((value, 0.))
+            sum.finish(coefficients.clone(), gradient, errors)
         })
     }
 

@@ -566,6 +566,35 @@ fn poisson_rows_model(counts: Vec<u64>, zero: bool) -> NativeModel {
 }
 
 #[test]
+fn fused_poisson_value_and_score_keep_scalar_error_order_and_bits() {
+    use alkat_core::distribution::{Distribution, DistributionError, ParameterScore};
+    for eta in [-f64::MAX, -800., -0., 0., 0.3, 709., 710., f64::MAX] {
+        let law = PoissonLog::new(eta).unwrap();
+        for y in [0_u64, 1, 5, 1 << 53, (1 << 53) + 1, u64::MAX] {
+            assert!(matches!(
+                law.log_prob_parameter_score(&y, &mut []),
+                Err(DistributionError::Shape)
+            ));
+            let mut separate = [13.];
+            let mut joint = [13.];
+            let reference = law.log_prob(&y).and_then(|value| {
+                law.parameter_score(&y, &mut separate)?;
+                Ok(value)
+            });
+            let fused = law.log_prob_parameter_score(&y, &mut joint);
+            match (reference, fused) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!(a.to_bits(), b.to_bits());
+                    assert_eq!(separate.map(f64::to_bits), joint.map(f64::to_bits));
+                }
+                (Err(DistributionError::Numerical), Err(DistributionError::Numerical)) => {}
+                pair => panic!("Poisson mismatch for eta={eta} and count={y}: {pair:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn poisson_typed_count_boundaries_and_source_gaps_are_not_erased() {
     use alkat_core::{
         distribution::DistributionError,
@@ -4172,9 +4201,28 @@ fn grouped_affine_logit_rebind_keys_complete_predictors_and_retries_cancellation
                     winner.strategy
                 }
             );
+            let (live, live_plan) = compiled
+                .clone()
+                .into_target_with_plan(
+                    SamplingRequest::new(1024, &zero).with_strategy(S::OrderedPortfolioV3),
+                )
+                .unwrap();
+            let installed = live_plan
+                .decisions
+                .iter()
+                .find(|d| d.rejection.is_none())
+                .unwrap();
+            assert_eq!(
+                installed.strategy,
+                Some(if offsets == &unequal {
+                    S::Rows
+                } else {
+                    S::LiveRowsV1
+                })
+            );
             for point in [q, [-2., 1e-8], [0.25, -0.75], q] {
                 let expected = baseline.logp_grad(&point, &mut reference).unwrap();
-                for candidate in [&exact, &unpriced, &portfolio] {
+                for candidate in [&exact, &unpriced, &portfolio, &live] {
                     assert_eq!(
                         candidate.logp_grad(&point, &mut got).unwrap().to_bits(),
                         expected.to_bits()
@@ -5146,21 +5194,52 @@ fn logit_prior_binding(
     alkat_core::model::assembly::DataBinding,
     alkat_core::model::assembly::Value,
 ) {
-    let n = events.len();
+    link_prior_binding(design, LinkObservations::Binary(events))
+}
+
+#[cfg(alkat_l42_joint)]
+enum LinkObservations<'a> {
+    Binary(&'a [bool]),
+    Counts(&'a [u64]),
+}
+
+#[cfg(alkat_l42_joint)]
+fn link_prior_binding(
+    design: &[f64],
+    observations: LinkObservations<'_>,
+) -> (
+    alkat_core::model::assembly::DataBinding,
+    alkat_core::model::assembly::Value,
+) {
+    let n = match observations {
+        LinkObservations::Binary(events) => events.len(),
+        LinkObservations::Counts(counts) => counts.len(),
+    };
+    let k = design.len() / n;
     let mut b = ModelBuilder::new();
-    let beta = b.real_vector("beta", &["first", "second"]).unwrap();
+    let names = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+    ];
+    let beta = b.real_vector("beta", &names[..k]).unwrap();
     for (i, &v) in beta.expressions().iter().enumerate() {
         let prior = modeling::normal(&mut b, v, 0., 1.).unwrap();
         b.prior(&format!("prior{i}"), prior).unwrap();
     }
-    let pack = b.vector_value(&beta, shape(&[2, 1])).unwrap();
+    let pack = b.vector_value(&beta, shape(&[k, 1])).unwrap();
     let mut region = b.region();
-    let x = region.data("design", shape(&[n, 2])).unwrap();
-    let p = region.input("beta", shape(&[2, 1])).unwrap();
+    let x = region.data("design", shape(&[n, k])).unwrap();
+    let p = region.input("beta", shape(&[k, 1])).unwrap();
     let eta = region.matmul(x, p).unwrap();
     let eta = region.reshape(eta, shape(&[n])).unwrap();
-    let rows =
-        modeling::bernoulli_logit_region_observations(&mut region, events.to_vec(), eta).unwrap();
+    let rows = match observations {
+        LinkObservations::Binary(events) => {
+            modeling::bernoulli_logit_region_observations(&mut region, events.to_vec(), eta)
+        }
+        LinkObservations::Counts(counts) => {
+            modeling::poisson_log_region_observations(&mut region, counts.to_vec(), eta)
+        }
+    }
+    .unwrap();
     let total = region.sum(rows).unwrap();
     let bound = region
         .compile(total)
@@ -5688,9 +5767,171 @@ fn logit_tiles_match_on_tail_rebind_and_retry_with_retained_priors() {
 
 #[cfg(alkat_l42_joint)]
 #[test]
-fn registered_logit_tiles_do_not_cross_opaque_laws_or_split_regions() {
+fn explicit_link_tiles_check_width_tail_score_report_and_overflow_recovery() {
+    use alkat_core::model::assembly::{LikelihoodRoute, SamplingRequest, SamplingStrategy as S};
+    for (n, k, valid) in [
+        (127, 2, false),
+        (128, 1, true),
+        (129, 2, true),
+        (257, 3, false),
+        (513, 4, true),
+        (997, 7, true),
+        (1000, 8, true),
+        (1025, 9, true),
+        (10_000, 8, true),
+        (10_001, 4, false),
+    ] {
+        let (_, _, events) = data(n);
+        let counts = poisson_counts(n);
+        let design: Vec<_> = (0..n)
+            .flat_map(|i| {
+                (0..k).map(move |j| {
+                    if j == 0 {
+                        1.
+                    } else {
+                        ((i * 13 + j * 7) % 31) as f64 / 16. - 1.
+                    }
+                })
+            })
+            .collect();
+        let budget = vec![[0.; 2]; k + 1];
+        for poisson in [false, true] {
+            let obs = if poisson {
+                LinkObservations::Counts(&counts)
+            } else {
+                LinkObservations::Binary(&events)
+            };
+            let (binding, _) = link_prior_binding(&design, obs);
+            let model = binding.compile().unwrap();
+            let reference = model.clone().into_target().unwrap();
+            let request = SamplingRequest::new(1024, &budget);
+            if k != 2 || n > 512 {
+                for s in [S::Automatic, S::OrderedPortfolioV3] {
+                    let (_, plan) = model
+                        .clone()
+                        .into_target_with_plan(request.with_strategy(s))
+                        .unwrap();
+                    assert_ne!(plan.route, LikelihoodRoute::Ordered);
+                }
+            }
+            for choice in [S::AffineTilesV1, S::NarrowTilesV1, S::Rows] {
+                let (target, plan) = model
+                    .clone()
+                    .into_target_with_plan(request.with_strategy(choice))
+                    .unwrap();
+                assert_eq!(
+                    plan.route == LikelihoodRoute::Ordered,
+                    valid,
+                    "{n}x{k} {poisson} {choice:?} {:?}",
+                    plan.decisions
+                );
+                if !valid {
+                    continue;
+                }
+                let mut g = vec![17.; k];
+                if poisson {
+                    let mut bad = vec![0.; k];
+                    bad[0] = 720.;
+                    let error = target.logp_grad(&bad, &mut g).unwrap_err();
+                    let original = reference.logp_grad(&bad, &mut vec![0.; k]).unwrap_err();
+                    assert_eq!(format!("{error:?}"), format!("{original:?}"));
+                    assert_eq!(g, vec![17.; k]);
+                }
+                let q: Vec<_> = (1..=k).map(|j| -0.5 / j as f64).collect();
+                let mut expected = vec![0.; k];
+                let truth = reference.logp_grad(&q, &mut expected).unwrap();
+                assert_eq!(
+                    target.logp_grad(&q, &mut g).unwrap().to_bits(),
+                    truth.to_bits()
+                );
+                assert_eq!(plan.accepted(), 1);
+                assert_eq!(plan.fallbacks(), usize::from(poisson));
+                assert!(
+                    expected
+                        .iter()
+                        .zip(&g)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+                let mut score: Vec<_> = q.iter().map(|x| -x).collect();
+                let reports = target
+                    .into_model()
+                    .batch_likelihood_for_factor("responses")
+                    .unwrap();
+                let mut values = vec![0.; n];
+                reports.evaluate(&q, &mut values).unwrap();
+                for (i, row) in design.chunks_exact(k).enumerate() {
+                    let eta: f64 = row.iter().zip(&q).map(|(x, b)| x * b).sum();
+                    let (lp, residual) = if poisson {
+                        let count = counts[i] as f64;
+                        (
+                            count * eta - eta.exp() - log_factorial(counts[i]),
+                            count - eta.exp(),
+                        )
+                    } else {
+                        let sign = if events[i] { 1. } else { -1. };
+                        (
+                            -(-sign * eta).exp().ln_1p(),
+                            sign / (1. + (sign * eta).exp()),
+                        )
+                    };
+                    assert_eq!(reports.units()[i].row, i);
+                    close(values[i], lp);
+                    for (s, x) in score.iter_mut().zip(row) {
+                        *s += residual * x;
+                    }
+                }
+                for (s, t) in score.into_iter().zip(&g) {
+                    close(s, *t);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn ordered_link_packets_preserve_cancellation_zero_seeds_and_tails() {
     use alkat_core::model::assembly::{LikelihoodRoute, SamplingRequest, SamplingStrategy};
-    for kind in ["opaque", "split", "poisson"] {
+    // Both full packets and the three-row tail contain an underflowed
+    // probability, an exactly zero Poisson score and cancellation in the dot.
+    let n = 131;
+    let design: Vec<_> = (0..n)
+        .flat_map(|i| {
+            let z = [-801., -1., 0., -0.5][i % 4];
+            [1e16, 1., -1e16, z, 0.1, -0.1, -0., (i % 7) as f64]
+        })
+        .collect();
+    let binary: Vec<_> = (0..n).map(|i| i % 3 == 1).collect();
+    let counts: Vec<_> = (0..n).map(|i| [0, 1, 2, 4][i % 4]).collect();
+    let budget = [[0.; 2]; 9];
+    for observations in [
+        LinkObservations::Binary(&binary),
+        LinkObservations::Counts(&counts),
+    ] {
+        let (binding, _) = link_prior_binding(&design, observations);
+        let model = binding.compile().unwrap();
+        let reference = model.clone().into_target().unwrap();
+        let request = SamplingRequest::new(1024, &budget).with_strategy(SamplingStrategy::Rows);
+        let (target, plan) = model.into_target_with_plan(request).unwrap();
+        assert_eq!(plan.route, LikelihoodRoute::Ordered);
+        for q in [[1., 1., 1., 1., 0., 0., 0., 0.], [0.; 8], [0.1; 8]] {
+            let mut a = [0.; 8];
+            let mut b = [0.; 8];
+            assert_eq!(
+                target.logp_grad(&q, &mut a).unwrap().to_bits(),
+                reference.logp_grad(&q, &mut b).unwrap().to_bits()
+            );
+            assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
+        }
+        assert_eq!((plan.accepted(), plan.fallbacks()), (3, 0));
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn registered_link_tiles_do_not_cross_opaque_laws_or_split_regions() {
+    use alkat_core::model::assembly::{LikelihoodRoute, SamplingRequest, SamplingStrategy};
+    for kind in ["opaque", "split", "poisson", "opaque_poisson"] {
         let n = 129;
         let (_, _, events) = data(n);
         let mut b = ModelBuilder::new();
@@ -5711,6 +5952,12 @@ fn registered_logit_tiles_do_not_cross_opaque_laws_or_split_regions() {
             "poisson" => {
                 modeling::poisson_log_region_observations(&mut r, poisson_counts(n), eta).unwrap()
             }
+            "opaque_poisson" => modeling::poisson_log_region_observations(
+                &mut r,
+                poisson_counts(n).into_iter().map(Box::new).collect(),
+                eta,
+            )
+            .unwrap(),
             _ => modeling::bernoulli_logit_region_observations(&mut r, events, eta).unwrap(),
         };
         let output = if kind == "split" {
@@ -5733,10 +5980,16 @@ fn registered_logit_tiles_do_not_cross_opaque_laws_or_split_regions() {
             SamplingStrategy::NarrowTilesV1,
             SamplingStrategy::RepeatedRowsV1,
             SamplingStrategy::PartialRowsV1,
+            SamplingStrategy::LiveRowsV1,
         ] {
             // Full replay supports separately summed rows. This constant
             // design is below the admission range for partial reuse.
-            if kind == "split" && choice == SamplingStrategy::RepeatedRowsV1 {
+            if kind == "split"
+                && matches!(
+                    choice,
+                    SamplingStrategy::RepeatedRowsV1 | SamplingStrategy::LiveRowsV1
+                )
+            {
                 continue;
             }
             let (target, plan) = exe
@@ -5745,6 +5998,16 @@ fn registered_logit_tiles_do_not_cross_opaque_laws_or_split_regions() {
                     SamplingRequest::new(1024, &[[0.; 2]; 3]).with_strategy(choice),
                 )
                 .unwrap();
+            if kind == "poisson"
+                && matches!(
+                    choice,
+                    SamplingStrategy::AffineTilesV1 | SamplingStrategy::NarrowTilesV1
+                )
+            {
+                assert_eq!(plan.route, LikelihoodRoute::Ordered);
+                assert_eq!(target.probe_likelihood_replacement(&[0., 0.]), Some(true));
+                continue;
+            }
             assert!(
                 matches!(
                     plan.route,
@@ -5762,3 +6025,115 @@ fn registered_logit_tiles_do_not_cross_opaque_laws_or_split_regions() {
         }
     }
 }
+
+#[test]
+#[cfg(alkat_l42_joint)]
+fn live_replay_charges_exact_slots_and_keeps_contexts_independent() {
+    use alkat_core::model::{
+        ExecutionCost,
+        assembly::{
+            LikelihoodRoute, SamplingCosts, SamplingRejection as Reject, SamplingRequest,
+            SamplingStrategy as S,
+        },
+    };
+    let n = 256;
+    let x = |groups| {
+        (0..n)
+            .flat_map(|i| [1., (i % groups) as f64 / 8.])
+            .collect::<Vec<_>>()
+    };
+    let (binding, root) = logit_prior_binding(&x(32), &vec![false; n]);
+    let exe = binding.compile().unwrap();
+    let zero = [[0.; 2]; 3];
+    let request = SamplingRequest::new(1024, &zero).with_strategy(S::LiveRowsV1);
+    let resolve = |req| exe.clone().into_target_with_plan(req).unwrap();
+    let (_, reject) = resolve(request.with_workspace_limit(0));
+    let minimum = reject.decisions[0].workspace_bytes;
+    for (req, reason) in [
+        (
+            request.with_workspace_limit(minimum - 1),
+            Reject::WorkspaceLimit,
+        ),
+        (
+            request.with_preparation_limit(n - 1),
+            Reject::PreparationLimit,
+        ),
+    ] {
+        let (_, d) = resolve(req);
+        assert_eq!(d.route, LikelihoodRoute::Declined);
+        assert_eq!(d.decisions[0].rejection, Some(reason));
+        assert_eq!(d.decisions[0].replay_index_bytes, 0);
+    }
+    let (small, restricted) = resolve(request.with_workspace_limit(minimum));
+    let d = &restricted.decisions[0];
+    assert_eq!(d.rejection, None);
+    assert_eq!(d.workspace_bytes, minimum);
+    // One slot. Only the first key survives for its seven subsequent reads.
+    assert_eq!(d.replay_evaluations, Some(n - 7));
+    let (full, trace) = resolve(request);
+    let d = &trace.decisions[0];
+    let bytes = d.workspace_bytes;
+    assert_eq!(d.preparation_rows, n);
+    assert!(d.replay_index_bytes > n);
+    assert_eq!(d.replay_evaluations, Some(32));
+    let (_, exact) = resolve(request.with_workspace_limit(bytes));
+    assert_eq!(exact.decisions[0].replay_evaluations, Some(32));
+    let (_, reduced) = resolve(request.with_workspace_limit(bytes - 1));
+    assert!(reduced.decisions[0].workspace_bytes < bytes);
+    assert!(reduced.decisions[0].replay_evaluations.unwrap() > 32);
+    let price = |accepted| ExecutionCost {
+        accepted,
+        ..Default::default()
+    };
+    let mut costs = SamplingCosts::new(&exe, &zero, price(5.));
+    costs.live_rows_v1 = Some(price(1.));
+    let priced = request.with_costs(&costs);
+    let (_, winner) = resolve(priced);
+    assert_eq!(winner.decisions[0].workspace_bytes, bytes);
+    assert_eq!(winner.decisions[0].replay_evaluations, Some(32));
+    assert_eq!(winner.decisions[0].estimated_ns, Some(1024.));
+    assert_eq!(
+        resolve(priced.with_workspace_limit(minimum)).1.decisions[0].rejection,
+        Some(Reject::WorkspaceLimit)
+    );
+    let rebound = binding
+        .rebind_region(root, "design", &x(n))
+        .unwrap()
+        .compile()
+        .unwrap();
+    let (_, stale) = rebound.clone().into_target_with_plan(priced).unwrap();
+    assert_eq!(stale.decisions[0].rejection, Some(Reject::UnknownCost));
+    let (_, unique) = rebound
+        .into_target_with_plan(request.with_strategy(S::OrderedPortfolioV3))
+        .unwrap();
+    assert_eq!(
+        unique.decisions[0].rejection,
+        Some(Reject::InsufficientRepetition)
+    );
+    assert_eq!(unique.decisions[1].strategy, Some(S::NarrowTilesV1));
+    let baseline = exe.into_target().unwrap();
+    for target in [small, full] {
+        let mut g = [13., 17.];
+        assert!(target.logp_grad(&[0., f64::MAX], &mut g).is_err());
+        assert_eq!(g, [13., 17.]);
+        for q in [[0., -0.], [38., -38.], [-760., 0.], [0.125, -0.25]] {
+            let mut reference = [0.; 2];
+            let truth = baseline.logp_grad(&q, &mut reference).unwrap();
+            let count = allocation_counter::measure(|| {
+                assert_eq!(
+                    target.logp_grad(&q, &mut g).unwrap().to_bits(),
+                    truth.to_bits()
+                );
+            });
+            assert_eq!(count.count_total, 0);
+            assert_eq!(g.map(f64::to_bits), reference.map(f64::to_bits));
+        }
+    }
+    for p in [restricted, trace] {
+        assert_eq!((p.accepted(), p.fallbacks()), (4, 1));
+    }
+}
+
+#[cfg(alkat_l42_joint)]
+#[path = "block_observations/shared.rs"]
+mod shared;

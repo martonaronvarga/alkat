@@ -105,7 +105,7 @@ pub fn installed_bytes(w: &TensorWorkspace) -> Option<usize> {
             + plan.seed.as_deref().map_or(0, size_of_val);
     }
     if let Some(r) = w.structural.as_deref() {
-        bytes += size_of_val(r);
+        bytes += size_of_val(r) + r.sharing_bytes();
     }
     Some(bytes)
 }
@@ -113,7 +113,7 @@ pub fn installed_bytes(w: &TensorWorkspace) -> Option<usize> {
 fn row_mode(r: &Reduction, storage: StructuralStorage) -> Result<WorkspaceMode, &'static str> {
     use StructuralStorage::*;
     let scratch = r.scratch();
-    Ok(WorkspaceMode::Structural(match storage {
+    let mode = match storage {
         Direct if !r.replays_rows() && !r.seed_only() => RowStorage::Tile(scratch),
         SeedOnly if r.seed_only() => RowStorage::Tile(scratch),
         Regenerate if r.replays_rows() => RowStorage::Tile(scratch),
@@ -122,7 +122,20 @@ fn row_mode(r: &Reduction, storage: StructuralStorage) -> Result<WorkspaceMode, 
             RowStorage::Prefix { saved, scratch }
         }
         _ => return Err("invalid structural storage"),
-    }))
+    };
+    if r.readers() > 1 {
+        let (saved, scratch) = match mode {
+            RowStorage::Tile(width) => (0, width),
+            RowStorage::Prefix { saved, scratch } => (saved, scratch),
+            RowStorage::Retained => (r.rows, 0),
+            _ => return Err("invalid delayed storage"),
+        };
+        return Ok(WorkspaceMode::Structural(RowStorage::Delayed {
+            saved,
+            scratch,
+        }));
+    }
+    Ok(WorkspaceMode::Structural(mode))
 }
 
 impl<'a> Portfolio<'a> {
@@ -143,7 +156,7 @@ impl<'a> Portfolio<'a> {
         bound
             .check_workspace_limit(limit)
             .map_err(|_| "reference over budget")?;
-        let Some(mut r) = Reduction::check(&bound.plan) else {
+        let Some(mut r) = Reduction::check_rows(&bound.plan) else {
             return Self::other(bound, request);
         };
         let active = bound
@@ -196,6 +209,22 @@ impl<'a> Portfolio<'a> {
                         workspace_bytes: bytes(row_mode(&r, storage)?)?,
                     });
                 }
+            }
+        }
+        // A single saved tile is also useful to compare with the largest
+        // permitted prefix. Keep the existing direct selection and tie order.
+        if r.readers() > 1 && choices.len() < d.candidate_limit {
+            let count = usize::from(r.kernel.tile_rows());
+            if count < r.rows - usize::from(r.scratch())
+                && count
+                    < request.extra_limit.min(limit.saturating_sub(baseline)) / size_of::<f64>()
+            {
+                let storage = Prefix(count);
+                choices.push(Alternative {
+                    packing_bytes: 0,
+                    recipe: Recipe::Rows(storage, RowKernel::Fixed),
+                    workspace_bytes: bytes(row_mode(&r, storage)?)?,
+                });
             }
         }
         if let Source::Design { columns: k, .. } = r.source
@@ -266,7 +295,7 @@ impl<'a> Portfolio<'a> {
         use StructuralStorage::*;
         let mut plan = Self::discover(bound, request)?;
         let Some(mut r) =
-            Reduction::check(&bound.plan).or_else(|| Reduction::check_shared(&bound.plan))
+            Reduction::check_rows(&bound.plan).or_else(|| Reduction::check_shared(&bound.plan))
         else {
             return Ok(plan);
         };
@@ -481,7 +510,7 @@ impl<'a> Portfolio<'a> {
                 {
                     return Err("extra storage over budget");
                 }
-                let mut r = Reduction::check(&bound.plan).ok_or("changed reduction")?;
+                let mut r = Reduction::check_rows(&bound.plan).ok_or("changed reduction")?;
                 r.kernel = kernel;
                 row_mode(&r, storage)?
             }

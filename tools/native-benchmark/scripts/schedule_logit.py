@@ -29,6 +29,11 @@ MIXED = tuple(CARDINALITY)
 PARTIAL_CASES = {152: (19, 129), 200: (26, 162), 272: (68, 69),
                  336: (120, 208), 392: (344, 27), 480: (480, 0)}
 PARTIAL = tuple(PARTIAL_CASES)
+# Distinct fixed predictors, then expected nonlinear calls under live replay.
+# The interleaved 380-row design exhausts the 94 available outcome slots.
+LIVE_CASES = {208: (16, 16), 252: (63, 63), 312: (39, 39),
+              380: (95, 145), 424: (424, 424)}
+LIVE = tuple(LIVE_CASES)
 PASSES = ("original", "repeat")
 FIXED = ("stock.authored", "stock.rows", "joint.authored", "joint.rows",
          "joint.affine", "joint.narrow")
@@ -62,9 +67,13 @@ MIXED_FIXED = FIXED + ("joint.direct", "joint.portfolio")
 PORTFOLIO = Protocol("ordered-logit-3", MIXED_FIXED, MIXED_FIXED)
 PARTIAL_FIXED = MIXED_FIXED + ("joint.portfolio2",)
 PARTIAL_REPLAY = Protocol("ordered-logit-4", PARTIAL_FIXED, PARTIAL_FIXED)
+LIVE_FIXED = PARTIAL_FIXED + ("joint.live", "joint.portfolio3")
+LIVE_REPLAY = Protocol("ordered-logit-5", LIVE_FIXED, LIVE_FIXED)
 
 
 def protocol(n):
+    if n in LIVE:
+        return LIVE_REPLAY
     if n in PARTIAL:
         return PARTIAL_REPLAY
     if n in MIXED:
@@ -76,6 +85,8 @@ def protocol(n):
 
 
 def seeds(n):
+    if n in LIVE:
+        return (195010, 195110)
     if n in PARTIAL:
         return (194010, 194110)
     if n in MIXED:
@@ -91,6 +102,16 @@ def require(condition, msg):
 
 
 def fixed_route(n, arm):
+    if n in LIVE:
+        groups, calls = LIVE_CASES[n]
+        if arm in ("joint.live", "joint.portfolio3"):
+            return "live" if calls < n else "narrow"
+        if arm in ("joint.direct", "joint.portfolio", "joint.portfolio2"):
+            if groups <= n // 8:
+                return "repeated"
+            if groups < n and arm != "joint.portfolio":
+                return "partial"
+            return "narrow"
     if n in PARTIAL and arm in ("joint.direct", "joint.portfolio", "joint.portfolio2"):
         groups, saved = PARTIAL_CASES[n]
         if groups <= n // 8:
@@ -107,14 +128,15 @@ def priced_arms(n):
     # Charge each feasible implementation once. The portfolio is a
     # decision rule. Direct duplicates narrow when grouping is unavailable.
     return tuple(a for a in protocol(n).fixed if a.startswith("joint.")
-                 and a not in ("joint.portfolio", "joint.portfolio2")
+                 and a not in ("joint.portfolio", "joint.portfolio2", "joint.portfolio3")
+                 and (a != "joint.live" or fixed_route(n, a) == "live")
                  and (a != "joint.direct" or fixed_route(n, a) in ("repeated", "partial")))
 
 
 def probe_arm(n, arm, route):
     if arm != "joint.ranked":
         return arm
-    if n in MIXED + PARTIAL and route in ("repeated", "partial"):
+    if n in MIXED + PARTIAL + LIVE and route in ("repeated", "partial"):
         return "joint.direct"
     return "joint." + route
 
@@ -181,7 +203,7 @@ def ordered(arms, index, reverse):
 
 def invoke(out, cpu, arm, n, action, seed=None, costs=None):
     name, route = arm.split(".")
-    if arm == "joint.direct":
+    if arm in ("joint.direct", "joint.live"):
         route = fixed_route(n, arm)
     binary = out / name / ("preflight" if action in ("preflight", "memory") else "timed")
     cmd = ["taskset", "-c", str(cpu), str(binary), action, str(n), route]
@@ -274,6 +296,8 @@ def winner(p):
         order += ("repeated",)
     elif "joint.direct" in priced_arms(p["rows"]):
         order += (fixed_route(p["rows"], "joint.direct"),)
+    if "joint.live" in priced_arms(p["rows"]):
+        order += ("live",)
     order += ("rows",)
     require(p["version"] == study.version and set(p["arms"]) == set(order),
             "mismatched pricing protocol")
@@ -300,6 +324,14 @@ def validate_fit(r, n, truth, route, scratch):
             and r["fallbacks"] == 0 and r["report_values"] == 16*n,
             "execution or counter mismatch")
     require(len(r["posterior"]) == len(truth) == 3, "missing estimand")
+    if route == "live":
+        replay = r.get("replay")
+        require(n in LIVE_CASES and isinstance(replay, dict)
+                and replay.get("evaluations") == LIVE_CASES[n][1] < n
+                and replay.get("rows") == n and type(replay.get("index_bytes")) is int
+                and replay["index_bytes"] > 0, "missing or invalid live replay receipt")
+    else:
+        require(r.get("replay") is None, "unexpected live replay receipt")
     passed = r["depth_hits"] == r["divergences"] == 0
     for s, m, limit in zip(r["posterior"], truth, (0.01, 0.01, 0.0025)):
         numeric(s, ("bulk", "tail", "rhat", "mcse", "mean_ess"))
@@ -400,7 +432,7 @@ def aggregate(control, contender, interval=False):
 def summarize(cases, mode):
     passes = {}
     sizes = tuple(sorted(map(int, cases)))
-    require(sizes in (SIZES, HOLDOUT, REPEATED, MIXED, PARTIAL), "unregistered shape set")
+    require(sizes in (SIZES, HOLDOUT, REPEATED, MIXED, PARTIAL, LIVE), "unregistered shape set")
     study = protocol(sizes[0])
     for stage in PASSES:
         rows = [cases[str(n)]["passes"][stage] for n in sizes]
@@ -445,12 +477,15 @@ def summarize(cases, mode):
                              narrow_passed=passes_speed("joint.narrow"), fits=fits, forecasts=probes)
         if study == REPLAY:
             passes[stage]["repeated_passed"] = passes_speed("joint.repeated", FIXED)
-        if study in (PORTFOLIO, PARTIAL_REPLAY):
-            policy = "joint.portfolio2" if study == PARTIAL_REPLAY else "joint.portfolio"
-            comparison = fits[policy]["joint.direct"]
-            controls = FIXED + ("joint.portfolio",) if study == PARTIAL_REPLAY else FIXED
+        if study in (PORTFOLIO, PARTIAL_REPLAY, LIVE_REPLAY):
+            policy, direct, controls = {
+                PORTFOLIO: ("joint.portfolio", "joint.direct", FIXED),
+                PARTIAL_REPLAY: ("joint.portfolio2", "joint.direct", FIXED + ("joint.portfolio",)),
+                LIVE_REPLAY: ("joint.portfolio3", "joint.live", PARTIAL_FIXED),
+            }[study]
+            comparison = fits[policy][direct]
             passes[stage]["portfolio_passed"] = passes_speed(policy, controls)
-            passes[stage]["beats_direct"] = passes_speed(policy, ("joint.direct",))
+            passes[stage]["beats_direct"] = passes_speed(policy, (direct,))
             passes[stage]["direct_parity"] = all(x["worst"] >= 1/1.05
                                                    for x in (comparison, comparison["paired"]))
     report = dict(cases=cases, passes=passes, mode=mode,
@@ -459,7 +494,7 @@ def summarize(cases, mode):
     if study == REPLAY:
         report["repeated_qualified"] = mode == "measure" and all(
             p["repeated_passed"] for p in passes.values())
-    if study in (PORTFOLIO, PARTIAL_REPLAY):
+    if study in (PORTFOLIO, PARTIAL_REPLAY, LIVE_REPLAY):
         report["portfolio_qualified"] = mode == "measure" and all(
             p["portfolio_passed"] and p["beats_direct"] for p in passes.values())
     return report
@@ -472,7 +507,7 @@ def analyze(out):
     cpus = ctx["cpus"]
     admit(ctx["mode"], host, cpus)
     sizes = tuple(ctx["sizes"])
-    require(sizes in (SIZES, HOLDOUT, REPEATED, MIXED, PARTIAL), "unregistered study")
+    require(sizes in (SIZES, HOLDOUT, REPEATED, MIXED, PARTIAL, LIVE), "unregistered study")
     require(ctx["version"] == protocol(sizes[0]).version and ctx["threads"] == THREADS
             and all(host[k] == end[k] for k in ("hostname", "kernel", "scheduler", "affinity")),
             "environment changed")
@@ -483,7 +518,7 @@ def analyze(out):
                     and ("allocation-preflight" in receipt["command"]) == (label == "preflight"),
                     "build mismatch")
     require(sources() == read(out/"inputs.json"), "source mismatch")
-    if sizes in (MIXED, PARTIAL):
+    if sizes in (MIXED, PARTIAL, LIVE):
         check_queues(read(out/"queues.json"), cpus, sizes)
     truth = read_metrics(subprocess.check_output(
         [sys.executable, "-B", str(APP/"python/logit_schedule.py"), *map(str, sizes)], text=True))
@@ -573,7 +608,7 @@ def run(out, mode, sizes):
             if stage == "tune":
                 for cpu, n in jobs:
                     save(out/f"{n}-prices.json", prices(n, blocks(out, cpu, n, stage)))
-    if sizes in (MIXED, PARTIAL):
+    if sizes in (MIXED, PARTIAL, LIVE):
         check_queues(queues, cpus, sizes)
         save(out/"queues.json", queues)
     save(out/"finish.json", host_metadata())
@@ -591,10 +626,11 @@ if __name__ == "__main__":
     suite.add_argument("--repeated", action="store_true", help="measure exact replay and ranking separately")
     suite.add_argument("--mixed", action="store_true", help="test unpriced selection on mixed cardinalities")
     suite.add_argument("--partial", action="store_true", help="compare bounded partial reuse with both portfolios")
+    suite.add_argument("--live", action="store_true", help="compare live replay, direct controls and all three portfolios")
     args = parser.parse_args()
     if args.action == "verify":
         verify(args.output.resolve())
     else:
-        sizes = (PARTIAL if args.partial else MIXED if args.mixed else REPEATED if args.repeated
+        sizes = (LIVE if args.live else PARTIAL if args.partial else MIXED if args.mixed else REPEATED if args.repeated
                  else HOLDOUT if args.paired else SIZES)
         run(args.output.resolve(), args.action, sizes)

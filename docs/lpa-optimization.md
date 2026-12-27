@@ -111,6 +111,13 @@ full covariance path can pool scatter and use a direct conditional fallback
 where needed. `squarem_step` offers safeguarded extrapolation. Applications
 choose initialization, stopping and any subsequent refinement.
 
+To distribute the conditional E-step, use `LpaEmPartition` on a prepared
+sample and keep its block count fixed across placements. The experimental
+[MPI adapter](../adapters/alkat-mpi/README.md#reduce-lpa-and-anova-blocks)
+merges centered moments on one driver. Recheck the terminal likelihood,
+score and recurrence across starts because regrouping the arithmetic can
+change the last accepted step.
+
 See the [likelihood and data API](../crates/alkat-distributions/src/modeling/gaussian_lpa.rs)
 and [EM implementation](../crates/alkat-distributions/src/modeling/gaussian_lpa/em.rs).
 

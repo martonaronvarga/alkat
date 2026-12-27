@@ -795,7 +795,8 @@ impl BoundProgram {
                     slots: match rows {
                         fusion::structural::RowStorage::Tile(n) => usize::from(n),
                         fusion::structural::RowStorage::Shared(_, n) => n,
-                        fusion::structural::RowStorage::Prefix { saved, scratch } => saved
+                        fusion::structural::RowStorage::Prefix { saved, scratch }
+                        | fusion::structural::RowStorage::Delayed { saved, scratch } => saved
                             .checked_add(usize::from(scratch))
                             .expect("checked prefix and scratch"),
                         fusion::structural::RowStorage::Retained => {
@@ -944,13 +945,13 @@ impl BoundProgram {
             mode,
             #[cfg(any(test, alkat_l42_joint))]
             structural: matches!(mode, WorkspaceMode::Structural(_)).then(|| {
-                let r = if matches!(
-                    mode,
-                    WorkspaceMode::Structural(fusion::structural::RowStorage::Shared(..))
-                ) {
-                    fusion::structural::Reduction::check_shared(p)
-                } else {
-                    fusion::structural::Reduction::check(p)
+                use fusion::structural::{Reduction, RowStorage};
+                let r = match mode {
+                    WorkspaceMode::Structural(RowStorage::Shared(..)) => Reduction::check_shared(p),
+                    WorkspaceMode::Structural(RowStorage::Delayed { .. }) => {
+                        Reduction::check_delayed(p)
+                    }
+                    _ => Reduction::check(p),
                 };
                 Box::new(r.expect("checked structural loss"))
             }),
@@ -2117,17 +2118,19 @@ pub(super) fn unary(op: UnaryOp, x: f64) -> f64 {
         UnaryOp::Sqrt => x.sqrt(),
     }
 }
-pub(super) fn derivative(op: UnaryOp, x: f64, y: f64) -> f64 {
+// For Neg the coefficient is constant. All other callers supply the
+// input or output selected by UnaryOp::slope_read.
+pub(super) fn derivative(op: UnaryOp, v: f64) -> f64 {
     match op {
         UnaryOp::Neg => -1.,
-        UnaryOp::Exp => y,
-        UnaryOp::Log => 1. / x,
-        UnaryOp::Log1p => 1. / (1. + x),
-        UnaryOp::Expm1 => x.exp(),
-        UnaryOp::Tanh => 1. - y * y,
-        UnaryOp::Sin => x.cos(),
-        UnaryOp::Cos => -x.sin(),
-        UnaryOp::Sqrt => 0.5 / y,
+        UnaryOp::Exp => v,
+        UnaryOp::Log => 1. / v,
+        UnaryOp::Log1p => 1. / (1. + v),
+        UnaryOp::Expm1 => v.exp(),
+        UnaryOp::Tanh => 1. - v * v,
+        UnaryOp::Sin => v.cos(),
+        UnaryOp::Cos => -v.sin(),
+        UnaryOp::Sqrt => 0.5 / v,
     }
 }
 
@@ -2456,6 +2459,15 @@ mod tests {
             let q = [2., 4., 9., 0.5];
             let (mut value, mut expected) = ([0.], [0.]);
             let (mut score, mut expected_score) = ([0.; 4], [0.; 4]);
+            // Neg has no primal read. The input and its alias can be
+            // recycled after their last forward use. Reverse must preserve
+            // the complete admitted arena, including any reused range.
+            assert_eq!(
+                p.plan.nodes[alias.node].primal_range(),
+                p.plan.nodes[0].primal_range()
+            );
+            p.evaluate(&q, &mut value, &mut work).unwrap();
+            let after_forward = work.values.clone();
             for seed in [1., -3., -0.] {
                 work.adjoints.fill(f64::NAN);
                 p.value_and_vjp(&q, &[seed], &mut value, &mut score, &mut work)
@@ -2473,7 +2485,7 @@ mod tests {
                 assert_eq!(value, [-6.]);
                 assert_eq!(score.map(f64::to_bits), expected_score.map(f64::to_bits));
                 assert_eq!(score, [-seed, seed, -seed, 2. * seed]);
-                assert_eq!(work.values[p.plan.nodes[alias.node].primal_range()], q[..3]);
+                assert_eq!(work.values, after_forward);
             }
         }
     }
@@ -2501,6 +2513,37 @@ mod tests {
         p.value_and_vjp(&[4.], &[2.], &mut value, &mut score, &mut work)
             .unwrap();
         assert_eq!((value, score), ([2.], [0.5]));
+    }
+
+    #[test]
+    fn reverse_demand_keeps_only_the_unary_versions_needed_by_native_derivatives() {
+        use UnaryOp::*;
+        for (kind, input, output) in [
+            (Neg, false, false),
+            (Exp, false, true),
+            (Tanh, false, true),
+            (Sqrt, false, true),
+            (Expm1, true, false),
+            (Log, true, false),
+            (Log1p, true, false),
+            (Sin, true, true),
+            (Cos, true, true),
+        ] {
+            let mut b = RegionBuilder::new();
+            let x = b.input("x", Shape::scalar()).unwrap();
+            let y = b.unary(kind, x).unwrap();
+            let p = b.compile(y).unwrap();
+            let call = p.plan.facts.lowered.call(y.node).unwrap();
+            let expected = [input.then_some(x), output.then_some(y)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+            assert_eq!(
+                call.retained_primals().collect::<Vec<_>>(),
+                expected,
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]
@@ -3057,7 +3100,8 @@ mod tests {
         let control = build(false);
         assert!(compact.plan.nodes.len() > control.plan.nodes.len());
         let (mut a, mut b) = (compact.workspace(), control.workspace());
-        assert_eq!(a.values.len(), 2 * n + 1);
+        // The sum can reuse x after negation, while its alias still borrows neg.
+        assert_eq!(a.values.len(), 2 * n);
         assert_eq!(a.values.len(), b.values.len());
         let q = vec![-2.; n];
         let (mut v, mut u) = ([0.], [0.]);
@@ -3069,6 +3113,7 @@ mod tests {
             .value_and_vjp(&q, &[1.], &mut u, &mut h, &mut b)
             .unwrap();
         assert_eq!(v, [2. * n as f64]);
+        assert!(g.iter().all(|&d| d == -1.));
         assert_eq!((v, g), (u, h));
     }
 }

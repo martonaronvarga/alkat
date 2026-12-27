@@ -38,8 +38,10 @@ def command(run, family, d, rows, mode):
         run["executable"], mode, family, str(d), str(rows), ",".join(map(str, cpus))]
 
 
-def launch_trials(binary, out, schema, script, shapes, filename):
+def launch_trials(binary, out, schema, script, shapes, filename, qualify=None):
     run = allocation(binary, out, schema, script)
+    if qualify is not None:
+        write(out / "qualification.json", qualify(binary, run))
     for name, _, family, d, rows, mode in paired_plan(shapes):
         trial = out / name
         trial.mkdir()
@@ -121,17 +123,23 @@ def report(out):
     return dict(binary=run["binary"], host=run["host"]["hostname"], ranks=RANKS, table=table)
 
 
-def study(description, schema, script, shapes, filename, binary, report):
+def study(description, schema, script, shapes, filename, binary, report, qualify=None):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("mode", choices=["measure", "report"])
+    modes = ["measure", "report"] if qualify is None else ["measure", "report", "check"]
+    parser.add_argument("mode", choices=modes)
     parser.add_argument("out", type=Path)
     parser.add_argument("--binary", type=Path, default=Path(binary))
     args = parser.parse_args()
     out = args.out.resolve()
+    if args.mode == "check":
+        results = qualify(args.binary.resolve(strict=True), None)
+        write(out, results)
+        print(json.dumps(results["errors"], indent=2, allow_nan=False))
+        return
     if args.mode == "report":
         require(read(out / "complete.json") == inventory(out), "changed score files")
     else:
-        launch_trials(args.binary.resolve(strict=True), out, schema, script, shapes, filename)
+        launch_trials(args.binary.resolve(strict=True), out, schema, script, shapes, filename, qualify)
     summary = report(out)
     if args.mode == "measure":
         write(out / "complete.json", inventory(out))

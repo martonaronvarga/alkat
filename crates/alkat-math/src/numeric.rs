@@ -56,13 +56,31 @@ pub fn softplus(x: f64) -> f64 {
 #[inline(always)]
 pub fn softplus_and_sigmoid(x: f64) -> (f64, f64) {
     let e = (-x.abs()).exp();
-    let value = x.max(0.0) + e.ln_1p();
+    softplus_parts(x, e, e.ln_1p())
+}
+
+// Keep the sign branch and both rounded quotients identical for scalar and
+// paired calls. In particular the smaller slope can survive after the larger
+// one has rounded to one.
+#[inline(always)]
+fn softplus_parts(x: f64, e: f64, tail: f64) -> (f64, f64) {
+    let value = x.max(0.0) + tail;
     let slope = if x >= 0.0 {
         1.0 / (1.0 + e)
     } else {
         e / (1.0 + e)
     };
     (value, slope)
+}
+
+/// Evaluate the scalar pair at x and -x, sharing only even terms.
+#[cfg(alkat_l42_joint)]
+#[doc(hidden)]
+#[inline]
+pub fn opposite_softplus_and_sigmoid(x: f64) -> [(f64, f64); 2] {
+    let e = (-x.abs()).exp();
+    let tail = e.ln_1p();
+    [x, -x].map(|z| softplus_parts(z, e, tail))
 }
 
 /// Log logistic probability without first rounding the probability to an endpoint.

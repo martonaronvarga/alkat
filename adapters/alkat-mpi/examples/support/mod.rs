@@ -7,7 +7,8 @@ use alkat::{
     model::assembly::{ModelBuilder, PointwiseLikelihood, PredictiveUnit},
 };
 use alkat_mpi::TaskResult;
-use std::fs;
+mod pin;
+pub use pin::pinned;
 
 pub const SHARDS: usize = 4;
 const NAMES: [&str; SHARDS] = ["a", "b", "c", "d"];
@@ -61,18 +62,4 @@ pub fn model(family: &str, dimension: usize, rows: usize) -> TaskResult<Pointwis
         b.prior(&format!("prior{j}"), prior)?;
     }
     Ok(PointwiseLikelihood::new(b.compile()?, units)?)
-}
-
-pub fn pinned(cpu: usize) -> TaskResult<()> {
-    let status = fs::read_to_string("/proc/self/status")?;
-    let actual = status
-        .lines()
-        .find_map(|s| s.strip_prefix("Cpus_allowed_list:"))
-        .ok_or("missing process affinity")?
-        .trim()
-        .parse::<usize>()?;
-    if actual != cpu {
-        return Err("unexpected CPU binding".into());
-    }
-    Ok(())
 }

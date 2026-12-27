@@ -82,6 +82,77 @@ Run the resulting application under a bounded launcher. For example,
 minutes and allows fifteen seconds for termination. Set the deadline and
 local thread budgets for the workload and allocation.
 
+## Plan a rank group
+
+The [campaign planner](../../docs/sessions.md#plan-where-to-run-independent-units)
+can compare independent workers and split fits without starting MPI.
+Use `Reduction::Scores`, `Reduction::Lpa` or `Reduction::Anova` with the
+same checked partition you intend to run. The adapter sizes the broadcast
+and padded gather using the same limits as the workers.
+
+Here one unit is a complete LPA start bank. Supply matched costs for
+the direct implementation and a proposed rank group. Count all E-step
+requests, including rejected proposals, when estimating payload.
+
+```rust,no_run
+use alkat::{
+    analysis::campaign::placement::{Node, Plan, Quote},
+    distributions::modeling::gaussian_lpa::LpaEmPartition,
+    model::ExecutionPolicy,
+};
+use alkat_mpi::{CollectiveCost, Config, Reduction, TaskResult};
+
+fn plan_bank(
+    partition: &LpaEmPartition<'_>, nodes: &[Node], direct: Quote,
+    split: Quote, transport: CollectiveCost, requests: u64, identity: [u8; 32],
+) -> TaskResult<Option<Config>> {
+    let reduction = Reduction::Lpa(partition);
+    let mut quotes = vec![direct];
+    if let Ok(priced) = transport.price(reduction, split, requests) {
+        quotes.push(priced);
+    }
+    let plan = Plan::choose(nodes, ExecutionPolicy::new(1), reduction.blocks(), &quotes);
+    match plan.selected() {
+        Some(0) => Ok(None),
+        Some(_) => Ok(Some(reduction.config(&plan, 0, identity)?)),
+        None => Err("no feasible placement".into()),
+    }
+}
+```
+
+In this example `Ok(None)` means run the ordinary bank directly.
+For a split bank use the returned configuration with `run_lpa` and
+the original data, specification and logical block count. Pass the
+same workload fingerprint on every rank. For several groups launch
+one MPI world per group, with the selected rank count and disjoint
+slots. Each subsequent launch needs fresh processes. Only the group
+driver claims and publishes its assigned campaign IDs.
+
+The estimate counts one copy of each broadcast and every rank's padded
+reply, including the driver's contribution. ANOVA counts the final wave
+at full width. Actual communication time and traffic depend on the MPI
+implementation. Measure them separately. Planning neither changes the
+numerical partition nor creates communicators inside a running job.
+
+### Estimate collective costs
+
+`CollectiveCost::price` multiplies the number of exchanges by the sum of
+fixed message latency, synchronization time, request bytes divided by
+broadcast throughput and aggregate reply bytes divided by gather throughput.
+Supply nanoseconds and application bytes per nanosecond. Measure the header,
+three agreement votes and both transfers with the same MPI implementation,
+concurrency, transport and node layout as the proposed group. The adapter
+checks group count, rank count and message bounds. The caller must match
+the machine and transport. Rates describe the entire group.
+
+Leave `communication_ns` and `payload_bytes` zero in the input quote.
+Include serial driver work and the slowest rank's computation each round.
+Charge setup and shutdown once per process lifetime. A separate complete
+wall-time measurement already includes transfers. Never add this estimate
+to that measurement. If the calibration is missing or out of range, keep
+the admissible local options. See the [prospective placement test](../../tools/native-benchmark/campaign.md#validate-placement-estimates)
+for an example with independent workers and a shared thread pool.
+
 ## Evaluate resident scores
 
 Use `run_scores` for repeated constrained points on a
@@ -218,6 +289,71 @@ count may change. The session checks target identity and re-evaluates
 each saved point before resuming. Warmup has no restart record. See the
 [restart tests](tests/workers/inference.rs) and
 [complete workflow comparison](../../tools/native-benchmark/campaign.md#compare-complete-inference).
+
+## Reduce LPA and ANOVA blocks
+
+Use `run_lpa` to split one conditional Gaussian E-step across ranks, or
+`run_anova` to split the draws in a shared model bank. Give every rank
+the same complete prepared sample or design. Choose a fixed number of
+logical blocks independently of the rank count. Workers take alternating
+blocks in rank order. The driver merges the results in **block order**.
+Changing block boundaries can change rounding and stopping decisions.
+
+For LPA, use a constrained start for each fit. Each positive-frequency
+row stays together. The driver merges centered moments, including
+conditional covariance for missing indicators, then applies the usual
+EM or SQUAREM safeguards. The callback decides whether to continue
+from each accepted state, including initialization. The following
+example limits each start to 32 SQUAREM attempts and collects the
+accepted points on rank zero.
+
+```rust,no_run
+use alkat::distributions::modeling::gaussian_lpa::{
+    GaussianLpaData, GaussianLpaSpec, LpaConstrainedPoint,
+};
+use alkat_mpi::{Config, Exit, TaskResult, run_lpa};
+use std::ops::ControlFlow;
+
+fn fit(
+    config: Config,
+    sample: &GaussianLpaData,
+    spec: GaussianLpaSpec,
+    starts: &[LpaConstrainedPoint],
+    points: &mut Vec<LpaConstrainedPoint>,
+) -> TaskResult<Exit> {
+    Ok(run_lpa(config, sample, spec, 8, |driver| {
+        for start in starts {
+            let mut attempts = 0..32;
+            let state = driver.fit(start, true, |_| attempts.next().is_some())?;
+            points.push(state.constrained_point()?);
+        }
+        Ok(ControlFlow::Continue(()))
+    })?)
+}
+```
+
+This example needs at least eight active rows. Additional steps on a
+returned `LpaEm` run locally. The caller owns convergence, refinement,
+classification and the decision that a maximum recurred across starts.
+Use the [complete workflow example](examples/reductions.rs) for those checks.
+
+For ANOVA, call `run_anova(config, &model, max_models, blocks, |driver| ...)`.
+Each `driver.compare(settings)?` runs the full shared-proposal calculation.
+Rank zero checks tails, tunes and generates draws. Every draw keeps its
+models and denominator on one worker. The driver rescales and combines
+weight moments and two-column QR factors before computing paired MCSEs.
+Inspect marginal effective draws and repeat with independent seeds.
+
+Include the executable, data, settings and ordered work in `Config::identity`.
+The adapter also compares prepared bindings and checks replies against
+the corresponding input and block. For `(b, m, w)` from the distribution
+partition's `layout()`, reserve at least `8*m` request bytes. For `r`
+ranks, the gather takes `8*r*w*ceil(b/r)` bytes at the driver. Each
+transport buffer is limited to 16 MiB. Allow additional memory for the
+ordered replies, model and scratch. A numerical extrapolation rejection
+can fall back to ordinary EM. A failed collective closes the stream.
+Check `Exit` before using any output. Its count covers E-step requests
+or waves of draws. See the [serial checks and paired measurements](../../tools/native-benchmark/campaign.md#compare-lpa-searches-and-paired-anova-banks).
 
 ## Protocol and recovery
 

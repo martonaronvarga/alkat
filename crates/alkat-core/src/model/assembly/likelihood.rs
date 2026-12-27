@@ -44,6 +44,8 @@ enum SamplingExecution {
     Isolated(Box<BoundedLikelihoodEvaluation>),
     Ordered(OrderedExecution),
     Pair(composed::PairExecution),
+    #[cfg(alkat_l42_joint)]
+    Shared(Box<composed::SharedExecution>),
 }
 
 /// Outcome of the sampling planner for this binding and numerical budget.
@@ -164,6 +166,22 @@ struct OrderedWorkspace {
     bounds: Vec<f64>,
 }
 
+impl Executable {
+    fn forward_retained(
+        &self,
+        point: &[f64],
+        work: &mut PlanWorkspace,
+        removed: &[bool],
+    ) -> Option<()> {
+        if self.active_nodes.is_some() {
+            self.forward_with_cut::<true, true>(point, work, removed)
+        } else {
+            self.forward_with_cut::<false, true>(point, work, removed)
+        }
+        .ok()
+    }
+}
+
 impl OrderedExecution {
     fn evaluate(
         &self,
@@ -179,12 +197,7 @@ impl OrderedExecution {
         bounds.fill(0.);
         let (value, bound) = (self.kernel)(point, scores, bounds)?;
         let density = Enclosure::from_error(value, bound)?;
-        if model.active_nodes.is_some() {
-            model.forward_with_cut::<true, true>(point, work, &self.removed)
-        } else {
-            model.forward_with_cut::<false, true>(point, work, &self.removed)
-        }
-        .ok()?;
+        model.forward_retained(point, work, &self.removed)?;
         work.values[self.factor] = value;
 
         let total = bounded_factor_sum(model.retained_factors().iter().map(|&node| {
@@ -932,6 +945,12 @@ impl Executable {
                     root: None,
                     preparation_rows: 0,
                     workspace_bytes: 0,
+                    #[cfg(alkat_l42_joint)]
+                    predictor_rows: None,
+                    #[cfg(alkat_l42_joint)]
+                    replay_index_bytes: 0,
+                    #[cfg(alkat_l42_joint)]
+                    replay_evaluations: None,
                     estimated_ns: None,
                     rejection: Some(SamplingRejection::Boundary),
                 });
@@ -1090,6 +1109,12 @@ impl Executable {
                 Self::attach_ordered_execution(&mut target, budget, execution);
                 (target, LikelihoodRoute::Ordered)
             }
+            #[cfg(alkat_l42_joint)]
+            Some(SamplingExecution::Shared(execution)) => {
+                let mut target = self.into_target()?;
+                execution.attach(&mut target, budget);
+                (target, LikelihoodRoute::Ordered)
+            }
             Some(SamplingExecution::Pair(execution)) => {
                 let mut target = self.into_target()?;
                 execution.attach(&mut target, budget);
@@ -1182,6 +1207,20 @@ impl Executable {
         if let Some((second, _)) =
             active.find(|(_, metadata)| metadata.role() == FactorRole::Likelihood)
         {
+            #[cfg(alkat_l42_joint)]
+            if request.requests_shared_rows() {
+                match self.prepare_shared_rows(request) {
+                    // A quote, or rejection by the workspace policy, also
+                    // completes this selection. Do not append a shape error.
+                    Ok(plan) => return plan.map(SamplingExecution::Shared),
+                    Err(reason) => {
+                        request.reject(reason);
+                        if request.likelihood_factors != 2 {
+                            return None;
+                        }
+                    }
+                }
+            }
             if request.likelihood_factors != 2 {
                 request.reject(SamplingRejection::Shape);
                 return None;

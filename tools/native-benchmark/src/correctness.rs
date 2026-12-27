@@ -2,6 +2,38 @@
 use super::*;
 
 #[test]
+fn free_chain_csvs_do_not_transform_scales_twice() {
+    let free = free_columns(&["q0", "q1"], 2).unwrap();
+    assert!(free);
+    let physical = free_columns(&["lp__", "mu", "sigma"], 2).unwrap();
+    assert!(!physical);
+    for z in [-2.0_f64, -0., 0.25] {
+        assert_eq!(
+            diagnostic_coordinate("mean", 2, 1, z, free)
+                .unwrap()
+                .to_bits(),
+            z.to_bits()
+        );
+        assert_eq!(
+            diagnostic_coordinate("linear", 9, 8, z, free)
+                .unwrap()
+                .to_bits(),
+            z.to_bits()
+        );
+        close(
+            diagnostic_coordinate("mean", 2, 1, z.exp(), physical).unwrap(),
+            z,
+            1e-14,
+        );
+    }
+    assert!(diagnostic_coordinate("linear", 9, 8, -1., physical).is_err());
+    assert!(diagnostic_coordinate("mean", 2, 1, f64::NAN, free).is_err());
+    for names in [["q1", "q0"], ["q0", "sigma"], ["q0", "q0"]] {
+        assert!(free_columns(&names, 2).is_err());
+    }
+}
+
+#[test]
 fn covariance_reuse_selects_only_the_budgeted_sampling_query() {
     let x: Vec<_> = (0..257)
         .flat_map(|i| [(i % 7) as f64 / 4. - 0.75, (i % 11) as f64 / 8. - 0.625])
@@ -861,4 +893,103 @@ fn output_modes_validate_paths_and_discard_preserves_the_actual_trajectory() {
             .collect::<Vec<_>>()
     };
     assert_eq!(run(true), run(false));
+}
+
+#[test]
+fn glm_benchmark_rejects_inexact_or_out_of_range_counts_before_float_conversion() {
+    assert_eq!(
+        response("poisson", "9007199254740992").unwrap(),
+        (1_u64 << 53) as f64
+    );
+    for token in ["9007199254740993", "-1", "1.5", "NaN", "inf", "1.0"] {
+        assert!(response("poisson", token).is_err());
+    }
+    assert!(response("logistic", "2").is_err());
+}
+
+#[test]
+fn glm_benchmark_plans_preserve_the_same_posterior() {
+    for name in ["logistic", "poisson"] {
+        check_glm_benchmark(name);
+    }
+}
+
+fn check_glm_benchmark(name: &str) {
+    let n = 259;
+    let k = 8;
+    let input = Input {
+        n,
+        k,
+        x: (0..n * k).map(|i| (i as f64 * 0.37).cos()).collect(),
+        y: (0..n)
+            .map(|i| {
+                if name == "poisson" {
+                    (i % 7) as f64
+                } else {
+                    f64::from(i % 3 == 0)
+                }
+            })
+            .collect(),
+    };
+    let native = build_model_with_execution(name, &input, RegressionExecution::Auto)
+        .unwrap()
+        .select_posterior()
+        .unwrap()
+        .into_target()
+        .unwrap();
+    let mut reference = Vec::new();
+    for route in ["region", "rows", "affine", "narrow"] {
+        if route != "region" && !cfg!(alkat_l42_joint) {
+            continue;
+        }
+        let (target, plan) = glm::target(
+            glm::region(name, &input)
+                .unwrap()
+                .select_posterior()
+                .unwrap(),
+            glm::strategy(route).unwrap(),
+        )
+        .unwrap();
+        for (i, q) in [
+            [0.; 8],
+            [0.1, -0.5, 0.7, -0.3, 0.2, 0.4, -0.2, 0.1],
+            [70.; 8],
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut g = [0.; 8];
+            let mut expected = [0.; 8];
+            let value = target.logp_grad(q, &mut g).unwrap();
+            close(value, native.logp_grad(q, &mut expected).unwrap(), 1e-10);
+            for (a, b) in g.into_iter().zip(expected) {
+                close(a, b, 1e-10);
+            }
+            let point = (value.to_bits(), g.map(f64::to_bits));
+            if route == "region" {
+                reference.push(point);
+            } else {
+                assert_eq!(reference[i], point);
+            }
+        }
+        assert_eq!(plan.accepted(), if route == "region" { 0 } else { 3 });
+        assert_eq!(plan.fallbacks(), 0);
+    }
+    assert!(glm::strategy("unrecognized").is_err());
+    let unsupported = Input {
+        n: 1,
+        k: 1,
+        x: vec![1.],
+        y: vec![0.],
+    };
+    assert!(
+        glm::target(
+            glm::region(name, &unsupported)
+                .unwrap()
+                .select_posterior()
+                .unwrap(),
+            glm::strategy("rows").unwrap()
+        )
+        .is_err()
+    );
 }

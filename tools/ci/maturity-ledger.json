@@ -467,6 +467,12 @@
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
     },
     {
+      "path": "crates/alkat-distributions/src/modeling/anova/balanced.rs",
+      "profile": "research_component",
+      "summary": "Deterministic evidence for complete two-by-two repeated measures with a participant intercept and optional main-effect slopes.",
+      "promotion_gate": "Compare quadrature order sensitivity, extreme scale rejection and evidence against independent references across additional designs."
+    },
+    {
       "path": "crates/alkat-distributions/src/modeling/anova/batch.rs",
       "profile": "research_component",
       "summary": "Batched variance points and shared Gaussian block evaluation across models.",
@@ -483,6 +489,12 @@
       "profile": "research_component",
       "summary": "Shared proposal and paired uncertainty for hierarchical model banks.",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
+    },
+    {
+      "path": "crates/alkat-distributions/src/modeling/anova/integrate/shared/partition.rs",
+      "profile": "research_component",
+      "summary": "Paired reduction of shared proposal weights and triangular factors in logical draw order.",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
     },
     {
       "path": "crates/alkat-distributions/src/modeling/anova/schedule.rs",
@@ -519,6 +531,12 @@
       "profile": "research_component",
       "summary": "Plain Gaussian EM with weighted, centered pattern moments and conditional missing-data updates.",
       "promotion_gate": "Qualify stopping, restart behavior, full-budget start-bank results and end-to-end throughput before primary use."
+    },
+    {
+      "path": "crates/alkat-distributions/src/modeling/gaussian_lpa/em/partition.rs",
+      "profile": "research_component",
+      "summary": "Fixed logical blocks of centered conditional EM moments with one accepted state per start.",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
     },
     {
       "path": "crates/alkat-distributions/src/modeling/gaussian_lpa/fitted.rs",
@@ -1148,6 +1166,12 @@
       "profile": "research_component",
       "summary": "Resident constrained score evaluation with ordered reduction and root-only global factors.",
       "promotion_gate": "Require ordered score and failure agreement over repeated points on multiple hosts before promoting distributed execution."
+    },
+    {
+      "path": "crates/alkat-runtime/src/analysis/campaign/placement.rs",
+      "profile": "research_component",
+      "summary": "Explicit placement of independent campaign units and qualified reductions under a common allocation.",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "path": "crates/alkat-runtime/src/analysis/data.rs",
@@ -13338,6 +13362,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "#[non_exhaustive] pub struct alkat_distributions::modeling::anova::QuadratureEvidence",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "#[non_exhaustive] pub struct alkat_distributions::modeling::anova::ScheduleDecision",
       "profile": "research_component",
       "promotion_gate": "Qualify complete costs, deterministic execution, measure preservation and workspace bounds across representative bindings."
@@ -15550,6 +15580,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::clone::Clone for alkat_distributions::modeling::anova::QuadratureEvidence",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::clone::Clone for alkat_distributions::modeling::anova::Schedule",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -16389,6 +16425,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::cmp::PartialEq for alkat_distributions::modeling::anova::QuadratureEvidence",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::cmp::PartialEq for alkat_distributions::modeling::anova::Schedule",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -17180,6 +17222,12 @@
       "item": "impl core::fmt::Debug for alkat_distributions::modeling::anova::Plan",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl core::fmt::Debug for alkat_distributions::modeling::anova::QuadratureEvidence",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
     },
     {
       "crate": "alkat-distributions",
@@ -18567,6 +18615,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::QuadratureEvidence",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Schedule",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -19090,9 +19144,21 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "impl<'a> alkat_distributions::modeling::anova::AnovaPartition<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "impl<'a> alkat_distributions::modeling::anova::Term<'a>",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "impl<'a> alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -19455,6 +19521,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::anova::AnovaError::Exchange",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub alkat_distributions::modeling::anova::AnovaError::Gaussian(alkat_distributions::modeling::GroupedGaussianError)",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -19614,6 +19686,24 @@
       "item": "pub alkat_distributions::modeling::anova::Plan::schedule: alkat_distributions::modeling::anova::Schedule",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::anova::QuadratureEvidence::log_bf: f64",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::anova::QuadratureEvidence::order_difference: f64",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub alkat_distributions::modeling::anova::QuadratureEvidence::terms: alloc::vec::Vec<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
     },
     {
       "crate": "alkat-distributions",
@@ -21838,6 +21928,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::Anova::balanced_log_bfs(&self, max_models: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::QuadratureEvidence>, alkat_distributions::modeling::anova::AnovaError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::anova::Anova::clone(&self) -> alkat_distributions::modeling::anova::Anova",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -21970,6 +22066,36 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::compare(&self, settings: alkat_distributions::modeling::anova::Integration, gather: impl core::ops::function::FnMut(&[f64], &mut [f64]) -> std::io::error::Result<()>) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::evaluator(&self) -> impl core::ops::function::FnMut(usize, &[f64], &mut [f64]) -> core::result::Result<(), alkat_distributions::modeling::anova::AnovaError> + '_",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::identity(&self) -> [u8; 32]",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::layout(&self) -> (usize, usize, usize)",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::new(model: &'a alkat_distributions::modeling::anova::Anova, max_models: usize, blocks: usize) -> core::result::Result<Self, alkat_distributions::modeling::anova::AnovaError>",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::modeling::anova::Comparison::clone(&self) -> alkat_distributions::modeling::anova::Comparison",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -22069,6 +22195,24 @@
       "item": "pub fn alkat_distributions::modeling::anova::Plan::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::QuadratureEvidence::clone(&self) -> alkat_distributions::modeling::anova::QuadratureEvidence",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::QuadratureEvidence::eq(&self, other: &alkat_distributions::modeling::anova::QuadratureEvidence) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::anova::QuadratureEvidence::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Qualify order sensitivity and deterministic evidence against independent integration over more balanced designs."
     },
     {
       "crate": "alkat-distributions",
@@ -22482,6 +22626,36 @@
       "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmMap::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
       "profile": "research_component",
       "promotion_gate": "Qualify weighted masked fit, fitted output and solver behavior against independent references across admitted layouts and backends before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::evaluate(&self, block: usize, request: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::fit(&self, start: &alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint, squarem: bool, keep_going: impl core::ops::function::FnMut(&alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>) -> bool, gather: impl core::ops::function::FnMut(&[f64], &mut [f64]) -> std::io::error::Result<()>) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::identity(&self) -> [u8; 32]",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::layout(&self) -> (usize, usize, usize)",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::new(data: &'a alkat_distributions::modeling::gaussian_lpa::GaussianLpaData, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, blocks: usize) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -28430,6 +28604,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub fn alkat_distributions::scalar::PoissonLog::log_prob_parameter_score(&self, k: &u64, out: &mut [f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>",
+      "profile": "research_component",
+      "promotion_gate": "Keep scalar error order and count precision. Verify joint probability and score across the supported tensor and native regression paths."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub fn alkat_distributions::scalar::PoissonLog::new(log_rate: f64) -> core::result::Result<Self, alkat_core::distribution::DistributionError>",
       "profile": "validated_component_opt_in"
     },
@@ -29693,6 +29873,12 @@
     },
     {
       "crate": "alkat-distributions",
+      "item": "pub struct alkat_distributions::modeling::anova::AnovaPartition<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Check evidence, paired uncertainty and effective draws across seeds, model banks and placements before promotion."
+    },
+    {
+      "crate": "alkat-distributions",
       "item": "pub struct alkat_distributions::modeling::anova::Integration",
       "profile": "research_component",
       "promotion_gate": "Qualify evidence precision and weight diagnostics against independent integration across unbalanced, crossed and repeated-measures designs."
@@ -29744,6 +29930,12 @@
       "item": "pub struct alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>",
       "profile": "research_component",
       "promotion_gate": "Qualify stopping, restart behavior, full-budget start-bank results and end-to-end throughput before primary use."
+    },
+    {
+      "crate": "alkat-distributions",
+      "item": "pub struct alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Qualify end-to-end recurrence and scores across data sizes and placements before promotion."
     },
     {
       "crate": "alkat-distributions",
@@ -52712,6 +52904,12 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "#[non_exhaustive] pub enum alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "#[non_exhaustive] pub enum alkat_runtime::diagnostics::DiagnosticError",
       "profile": "validated_utility_reference"
     },
@@ -52862,6 +53060,18 @@
       "item": "impl alkat_runtime::analysis::campaign::ScoreWorker",
       "profile": "research_component",
       "promotion_gate": "Require ordered score and failure agreement over repeated points on multiple hosts before promoting distributed execution."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",
@@ -53032,6 +53242,42 @@
       "item": "impl core::clone::Clone for alkat_runtime::analysis::Provenance",
       "profile": "research_component",
       "promotion_gate": "Retain documented measure, coordinate, numerical and exactness limits; broaden independent validation before promotion."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Decision",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",
@@ -53269,6 +53515,24 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "impl core::cmp::Eq for alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::cmp::Eq for alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::cmp::Eq for alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "impl core::cmp::Eq for alkat_runtime::diagnostics::DiagnosticError",
       "profile": "validated_utility_reference"
     },
@@ -53398,6 +53662,30 @@
       "item": "impl core::cmp::PartialEq for alkat_runtime::analysis::Provenance",
       "profile": "research_component",
       "promotion_gate": "Retain documented measure, coordinate, numerical and exactness limits; broaden independent validation before promotion."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",
@@ -53711,6 +53999,42 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Decision",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "impl core::fmt::Debug for alkat_runtime::chees::CheesWarmupReport",
       "profile": "validated_component_opt_in"
     },
@@ -53997,6 +54321,36 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Decision",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "impl core::marker::Copy for alkat_runtime::chees::CheesWarmupReport",
       "profile": "validated_component_opt_in"
     },
@@ -54149,6 +54503,30 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "impl core::marker::StructuralPartialEq for alkat_runtime::diagnostics::DiagnosticError",
       "profile": "validated_utility_reference"
     },
@@ -54283,6 +54661,18 @@
       "crate": "alkat-runtime",
       "item": "impl<'a, T: core::fmt::Debug> core::fmt::Debug for alkat_runtime::output::Draw<'a, T>",
       "profile": "validated_component_reference"
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl<'a> alkat_runtime::analysis::campaign::placement::Plan<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "impl<'a> core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Plan<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",
@@ -54740,6 +55130,180 @@
       "item": "pub alkat_runtime::analysis::Provenance::source: alloc::string::String",
       "profile": "research_component",
       "promotion_gate": "Retain documented measure, coordinate, numerical and exactness limits; broaden independent validation before promotion."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Decision::estimate: core::option::Option<alkat_runtime::analysis::campaign::placement::Estimate>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Decision::quote: alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Decision::rejection: core::option::Option<alkat_runtime::analysis::campaign::placement::Rejection>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Estimate::cpu_seconds: f64",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Estimate::elapsed_ns: f64",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Estimate::payload_bytes: u128",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Node::cpus: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Node::devices: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::communication_ns: f64",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::devices: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::groups: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::payload_bytes: u64",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::preparation_rows: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::ranks: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::shutdown_ns: f64",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::startup_ns: f64",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::threads: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::units_per_launch: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::work: alkat_core::model::cost::ExecutionCost",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Quote::workspace_bytes: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Rejection::Capacity",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Rejection::Geometry",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Rejection::Overflow",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Rejection::Partition",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Rejection::Policy(alkat_core::model::assembly::likelihood::planning::SamplingRejection)",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Rejection::Reference",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Slot::cpus: core::ops::range::Range<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Slot::devices: core::ops::range::Range<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub alkat_runtime::analysis::campaign::placement::Slot::node: usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",
@@ -56648,6 +57212,12 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::score_layout(&self, workers: usize) -> std::io::error::Result<(usize, usize)>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::units(&self) -> usize",
       "profile": "research_component",
       "promotion_gate": "Qualify complete-factor partition identity, declared marginalization boundaries and ordered score agreement across processes before promotion."
@@ -56693,6 +57263,168 @@
       "item": "pub fn alkat_runtime::analysis::campaign::ScoreWorker::target_identity(&self) -> [u8; 32]",
       "profile": "research_component",
       "promotion_gate": "Require reproducible inference and checkpoint replay across placements before promotion."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Decision::clone(&self) -> alkat_runtime::analysis::campaign::placement::Decision",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Decision::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Estimate::clone(&self) -> alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Estimate::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Estimate) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Estimate::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Node::clone(&self) -> alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Node::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Node) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Node::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::blocks(&self) -> usize",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::choice(&self) -> core::option::Option<&alkat_runtime::analysis::campaign::placement::Decision>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::choose(nodes: &'a [alkat_runtime::analysis::campaign::placement::Node], policy: alkat_core::model::cost::ExecutionPolicy, blocks: usize, quotes: &[alkat_runtime::analysis::campaign::placement::Quote]) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::decisions(&self) -> &[alkat_runtime::analysis::campaign::placement::Decision]",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::launches(&self, group: usize) -> core::option::Option<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::selected(&self) -> core::option::Option<usize>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::shard(&self, campaign: &alkat_runtime::analysis::campaign::Campaign, group: usize, launch: usize) -> std::io::error::Result<impl core::iter::traits::iterator::Iterator<Item = alkat_runtime::output::ChainId> + use<>>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::slot(&self, group: usize, rank: usize) -> core::option::Option<alkat_runtime::analysis::campaign::placement::Slot>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Quote::clone(&self) -> alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Quote::direct(work: alkat_core::model::cost::ExecutionCost) -> Self",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Quote::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Rejection::clone(&self) -> alkat_runtime::analysis::campaign::placement::Rejection",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Rejection::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Rejection) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Rejection::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Slot::check_execution(&self, execution: alkat_core::model::Execution<'_>, threads_per_worker: usize) -> std::io::error::Result<()>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Slot::clone(&self) -> alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Slot::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Slot) -> bool",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub fn alkat_runtime::analysis::campaign::placement::Slot::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",
@@ -58228,6 +58960,12 @@
     },
     {
       "crate": "alkat-runtime",
+      "item": "pub mod alkat_runtime::analysis::campaign::placement",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
       "item": "pub mod alkat_runtime::chees",
       "profile": "validated_component_opt_in"
     },
@@ -58359,6 +59097,42 @@
       "item": "pub struct alkat_runtime::analysis::campaign::ScoreWorker",
       "profile": "research_component",
       "promotion_gate": "Require ordered score and failure agreement over repeated points on multiple hosts before promoting distributed execution."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub struct alkat_runtime::analysis::campaign::placement::Decision",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub struct alkat_runtime::analysis::campaign::placement::Estimate",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub struct alkat_runtime::analysis::campaign::placement::Node",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub struct alkat_runtime::analysis::campaign::placement::Plan<'a>",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub struct alkat_runtime::analysis::campaign::placement::Quote",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
+    },
+    {
+      "crate": "alkat-runtime",
+      "item": "pub struct alkat_runtime::analysis::campaign::placement::Slot",
+      "profile": "research_component",
+      "promotion_gate": "Verify placement and resource accounting on independent workloads and hosts before automatic selection."
     },
     {
       "crate": "alkat-runtime",

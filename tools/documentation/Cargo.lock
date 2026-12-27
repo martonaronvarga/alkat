@@ -66,6 +66,7 @@ dependencies = [
  "pulp",
  "rand 0.10.3",
  "rayon",
+ "sha2",
  "spec_math",
  "statrs",
  "tempfile",

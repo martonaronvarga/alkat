@@ -23,6 +23,11 @@ fn strategy(name: &str) -> Result<Strategy> {
         "portfolio" => Strategy::OrderedPortfolioV1,
         #[cfg(alkat_l42_joint)]
         "portfolio2" => Strategy::OrderedPortfolioV2,
+        #[cfg(alkat_l42_joint)]
+        "live" => Strategy::LiveRowsV1,
+        #[cfg(alkat_l42_joint)]
+        "portfolio3" => Strategy::OrderedPortfolioV3,
+
         _ => return Err("unsupported schedule".into()),
     })
 }
@@ -41,18 +46,22 @@ fn installed(plan: &LikelihoodPlan) -> Result<(&'static str, usize)> {
         Some(Strategy::RepeatedRowsV1) => "repeated",
         #[cfg(alkat_l42_joint)]
         Some(Strategy::PartialRowsV1) => "partial",
+        #[cfg(alkat_l42_joint)]
+        Some(Strategy::LiveRowsV1) => "live",
         _ => return Err("unknown installation".into()),
     };
     #[cfg(alkat_l42_joint)]
     if matches!(
         plan.strategy,
-        Strategy::OrderedPortfolioV1 | Strategy::OrderedPortfolioV2
+        Strategy::OrderedPortfolioV1 | Strategy::OrderedPortfolioV2 | Strategy::OrderedPortfolioV3
     ) {
         use alkat::model::assembly::SamplingRejection;
         // The fit does not pass predictor cardinality to the planner. Check
         // its trace separately from the protocol's expected route per case.
         let order: &[Strategy] = if plan.strategy == Strategy::OrderedPortfolioV1 {
             &[Strategy::RepeatedRowsV1, Strategy::NarrowTilesV1]
+        } else if plan.strategy == Strategy::OrderedPortfolioV3 {
+            &[Strategy::LiveRowsV1, Strategy::NarrowTilesV1]
         } else {
             &[
                 Strategy::RepeatedRowsV1,
@@ -103,7 +112,7 @@ fn preflight(n: usize, arm: &str) -> Result<Value> {
     let err = baseline.logp_grad(&BAD, &mut [0.; 2]).unwrap_err();
     if g != [13., 17.]
         || format!("{:?}", failure.unwrap()) != format!("{err:?}")
-        || (route != arm && !matches!(arm, "portfolio" | "portfolio2"))
+        || (route != arm && !matches!(arm, "portfolio" | "portfolio2" | "portfolio3"))
         || plan.fallbacks() != usize::from(arm != "authored")
         || hot.count_total != 0
     {
@@ -167,7 +176,7 @@ mod timing {
             black_box(target.logp_grad(black_box(&BAD), &mut g).unwrap_err());
         }
         let retry = t.elapsed().as_nanos();
-        if (route != arm && !matches!(arm, "portfolio" | "portfolio2"))
+        if (route != arm && !matches!(arm, "portfolio" | "portfolio2" | "portfolio3"))
             || plan.fallbacks() != usize::from(arm != "authored") * 16
         {
             return Err("incorrect calibration path".into());
@@ -192,11 +201,15 @@ mod timing {
 
     fn prices(exe: &Executable, n: usize, raw: &Value) -> Result<SamplingCosts> {
         let mixed = MIXED.iter().find(|&&(rows, _)| rows == n);
-        let fresh = PARTIAL.iter().find(|&&(rows, _)| rows == n);
+        let live = LIVE.iter().find(|&&(rows, _)| rows == n);
+        let fresh = live.or_else(|| PARTIAL.iter().find(|&&(rows, _)| rows == n));
         let repeated = REPEATED.iter().any(|&(rows, _)| rows == n)
             || mixed.or(fresh).is_some_and(|&(_, groups)| groups <= n / 8);
         let partial = fresh.is_some_and(|&(_, groups)| groups > n / 8 && groups < n);
-        let version = if fresh.is_some() {
+        let reuse_live = live.is_some_and(|&(_, groups)| groups < n);
+        let version = if live.is_some() {
+            "ordered-logit-5"
+        } else if fresh.is_some() {
             "ordered-logit-4"
         } else if mixed.is_some() {
             "ordered-logit-3"
@@ -209,6 +222,7 @@ mod timing {
             || raw["version"] != version
             || raw["arms"].get("repeated").is_some() != repeated
             || raw["arms"].get("partial").is_some() != partial
+            || raw["arms"].get("live").is_some() != reuse_live
         {
             return Err("mismatched estimate fixture".into());
         }
@@ -243,6 +257,9 @@ mod timing {
             if partial {
                 costs.partial_rows_v1 = Some(estimate("partial")?);
             }
+            if reuse_live {
+                costs.live_rows_v1 = Some(estimate("live")?);
+            }
         }
         Ok(costs)
     }
@@ -268,6 +285,11 @@ mod timing {
         let (target, plan) = exe.into_target_with_plan(request)?;
         let planning = t.elapsed().as_nanos();
         let (route, bytes) = installed(&plan)?;
+        #[cfg(alkat_l42_joint)]
+        let replay = plan.decisions.iter().find(|d| d.rejection.is_none())
+            .and_then(|d| d.replay_evaluations.map(|calls| json!({"evaluations":calls,"index_bytes":d.replay_index_bytes,"rows":d.preparation_rows})));
+        #[cfg(not(alkat_l42_joint))]
+        let replay: Option<Value> = None;
         let t = Instant::now();
         let draws = sample(&target, seed)?;
         let sampling = t.elapsed().as_nanos();
@@ -285,7 +307,7 @@ mod timing {
             "bulk":s.bulk_ess,"tail":s.tail_ess,"mean_ess":s.mean_ess})
         });
         Ok(
-            json!({"route":route,"incremental_bytes":bytes,"calls":draws.calls,
+            json!({"route":route,"incremental_bytes":bytes,"calls":draws.calls,"replay":replay,
             "warmup_calls":draws.warmup_calls,"warmup_divergences":draws.warmup_divergences,
             "divergences":draws.divergences,"depth_hits":draws.depth_hits,"accepted":accepted,
             "served":plan.accepted(),"fallbacks":plan.fallbacks(),"posterior":metrics,

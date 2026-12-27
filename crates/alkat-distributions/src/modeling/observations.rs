@@ -389,6 +389,8 @@ where
     logit_groups: OnceLock<Option<Arc<LogitGroups>>>,
     #[cfg(alkat_l42_joint)]
     partial_rows: OnceLock<Option<super::regression::logit_groups::PartialRows>>,
+    #[cfg(alkat_l42_joint)]
+    live_rows: OnceLock<Option<Arc<super::regression::logit_groups::LiveRows>>>,
 }
 
 impl AffineRows<BernoulliLogit> {
@@ -617,6 +619,8 @@ where
                 logit_groups: OnceLock::new(),
                 #[cfg(alkat_l42_joint)]
                 partial_rows: OnceLock::new(),
+                #[cfg(alkat_l42_joint)]
+                live_rows: OnceLock::new(),
             })
         },
         D::SAMPLING_PREPARATION,
@@ -649,6 +653,7 @@ where
                 Ok(())
             },
         )?;
+        region.allow_shared_rows(output, sampling::shared_shape, sampling::replay_safe)?;
     }
     Ok(output)
 }

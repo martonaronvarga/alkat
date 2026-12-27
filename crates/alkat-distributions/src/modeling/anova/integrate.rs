@@ -170,7 +170,7 @@ impl Anova {
         .collect()
     }
 
-    fn model_sets(&self, max_models: usize) -> Result<Vec<Vec<usize>>, Error> {
+    pub(super) fn model_sets(&self, max_models: usize) -> Result<Vec<Vec<usize>>, Error> {
         if max_models == 0 {
             return Err(Error::ModelLimit);
         }
@@ -342,6 +342,7 @@ impl Anova {
 }
 
 mod shared;
+pub use shared::AnovaPartition;
 const PRIOR_MIX: f64 = 0.1;
 
 struct Proposal {
@@ -463,22 +464,33 @@ impl Weights {
         if !log_w.is_finite() {
             return Err(Error::Integration);
         }
-        let peak = self.peak.get_or_insert(log_w);
-        let mut f = 1.;
-        if log_w > *peak {
-            f = (*peak - log_w).exp();
-            *peak = log_w;
-            let (s, q) = (self.sum.total(), self.squares.total());
-            self.sum = CompensatedSum::default();
-            self.squares = CompensatedSum::default();
-            self.sum.add(s * f);
-            self.squares.add(q * f * f);
-        }
-        let w = (log_w - *peak).exp();
+        let (w, f) = self.align(log_w);
         self.sum.add(w);
         self.squares.add_product(w, w);
         Ok((w, f))
     }
+    // Scale a new weight (or block peak) and all preceding contributions
+    // to the larger peak. Paired columns must use these same multipliers.
+    fn align(&mut self, peak: f64) -> (f64, f64) {
+        let current = *self.peak.get_or_insert(peak);
+        if peak > current {
+            self.peak = Some(peak);
+            let f = (current - peak).exp();
+            self.rescale(f);
+            (1., f)
+        } else {
+            ((peak - current).exp(), 1.)
+        }
+    }
+
+    fn rescale(&mut self, f: f64) {
+        let (s, q) = (self.sum.total(), self.squares.total());
+        self.sum = CompensatedSum::default();
+        self.squares = CompensatedSum::default();
+        self.sum.add(s * f);
+        self.squares.add(q * f * f);
+    }
+
     fn finish(&self, terms: Vec<usize>, draws: usize) -> Result<Evidence, Error> {
         if terms.is_empty() {
             return Ok(Evidence {

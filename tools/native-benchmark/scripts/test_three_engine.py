@@ -13,6 +13,23 @@ import three_engine as bench
 
 
 class ThreeEngineTests(unittest.TestCase):
+    def test_free_diagnostic_replay_keeps_the_original_sampling_receipt(self):
+        root = Path('/saved')
+        files = [f'retry/jax/chain-{i}.csv' for i in range(4)]
+        paths = [str(root/name) for name in files]
+        original = dict(csv_paths=paths, completed=4000, divergences=3, warmup_sampling_seconds=9)
+        row = dict(case='mean', folder='retry', files=dict.fromkeys(files), metrics=dict(original))
+        revised = dict(diagnostics=[1], constrained_diagnostics=[2], scientific_quantities=[3])
+        output = json.dumps(dict(revised, completed=0, divergences=0, warmup_sampling_seconds=0))
+        with patch.object(bench.subprocess, 'run', return_value=SimpleNamespace(stdout=output)) as run:
+            bench.replay_free_diagnostics(root, row, Path('/reader'))
+            self.assertEqual(row['metrics'], {**original, **revised})
+            self.assertEqual(run.call_args.kwargs['env']['ALKAT_BENCH_STAN_CSVS'], ':'.join(paths))
+            del row['files'][files[0]]
+            with self.assertRaisesRegex(ValueError, 'unsealed'):
+                bench.replay_free_diagnostics(root, row, Path('/reader'))
+            run.assert_called_once()
+
     def test_missing_primal_keeps_source_routes_unresolved_and_never_supported(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'run.log'

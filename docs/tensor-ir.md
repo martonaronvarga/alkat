@@ -659,13 +659,31 @@ measures the installations separately.
   shared allocation once. Repeated starts share the pack and keep their
   scratch private. A workspace used with another matrix binding reads
   that matrix directly. Fresh installation can pack it again.
-* For two sums of squared errors with distinct fixed offsets and the
-  exact same gather or design predictor, the compiler checks both readers
-  and excludes escaping aliases. Separate passes predict twice. The
-  common loop predicts once and consumes both residuals immediately.
-  Tile and region placements buffer predictions for a second consumer.
-  The two compensated sums stay distinct and the two adjoints meet at
-  the predictor before a single ordered scatter or transpose.
+* A tree of scalar additions can combine two or more sums of squared
+  errors with distinct fixed offsets and the same gather or matrix
+  predictor. Every reader must consume that exact value. Escaping aliases
+  and repeated subtrees exclude the rewrite. Separate passes recompute
+  the predictor for each loss. The common loop consumes each prediction
+  immediately. Tile and region placements buffer predictions across
+  consumers. Each loss keeps a compensated sum. Scalar additions retain
+  their parentheses. Adjoint writes follow reverse graph order before
+  a single ordered scatter or transpose.
+* Squaring the total of that tree delays the reverse seed until every
+  sum is complete. For this case the row portfolio can regenerate the
+  common predictor, save one tile, save a longer or shorter prefix, or
+  retain all predictions. A saved value is the prediction *before*
+  subtracting any offset. Reverse reconstructs each reader's original
+  residual from the current binding. With `N` rows and `S` saved predictions,
+  the two passes evaluate `2*N - S` predictions, independent of the number
+  of losses. Every loss still contributes to every row score.
+
+  For example, three losses on 4,097 rows require 8,194 predictions with
+  regeneration, 8,066 with a 128-row prefix and 4,097 with full retention.
+  The partial affine placement needs a separate scratch tile for the
+  suffix. Full retention reuses the saved slots for scores. Each placement
+  also pays for the tree of scalar additions and independent sums.
+  The ordinary evaluation remains available in `Scope::WithIncumbent`.
+  Cheap gathers can cost less to materialize than to reconstruct.
 * For a pointwise span feeding a sum, the existing map checker admits
   fused or distributed traversal with an optional exchange of axes 0
   and 1. The sum keeps its original order. Unknown callbacks, unsupported
@@ -673,28 +691,84 @@ measures the installations separately.
 
 #### Registered likelihoods in a complete CPU fit
 
-The joint build can schedule a registered Bernoulli-logit sum through
-`Executable::into_target_with_plan`. The two tile strategies require
-owned Boolean events, a single local fixed design, a two-coefficient
-pack, a compensated reference matrix, no offsets and a terminal sum.
+The joint build can schedule a registered Bernoulli-logit or Poisson-log
+sum through `Executable::into_target_with_plan`. The two tile strategies
+require owned Boolean events or exact integer counts, a single local fixed
+design, a compensated reference matrix, no offsets and a terminal sum.
 The affine matcher and the registered tile must designate the same
-row operation. The existing ordered law checks still apply, including
-128–512 observations, a reuse forecast of at least 1,024 evaluations,
-the retained graph bounds and the checked chart and prior rules.
+row operation. An explicit tile request or a matching price can cover
+1, 2, 4, 7, 8 or 9 coefficients and 128–10,000 rows. The caller must
+forecast at least 1,024 evaluations. The check allows one likelihood
+and up to one prior per coefficient within 64 retained nodes. Chart and
+primitive replay checks still apply. The three Bernoulli portfolios
+and unpriced automatic ordered rows retain their two-coefficient,
+128–512-row limits. Group effects cannot enter the fixed-design tile.
 A split predictor can still use the existing law-specific row rule.
 Opaque events, unrelated registrations and general callbacks cannot
 acquire a tile from their shape or a diagnostic name.
 
 In an `alkat_l42_joint` build, request `SamplingStrategy::AffineTilesV1`
 for the reference matrix tile or `SamplingStrategy::NarrowTilesV1` for
-a two-column dot and transpose. Both reuse the law's row and score
+a fixed-width dot and ordered transpose. Both reuse the law's row and score
 admission, sum in original order and accumulate the transpose in
 observation order. Each target owns one scratch buffer with one sum,
-up to 256 logits, the corresponding log probabilities and scores.
+up to 256 predictors, the corresponding log probabilities and scores.
 The planner adds the usual ordered-cut and mapped-score buffers to
 this estimate before it applies the workspace limit. The authored
 context remains available for a whole-model retry. The fitted
 `batch_likelihood_for_factor` report reads the original row identities.
+
+At the same registered sites, both laws can request
+`SamplingStrategy::Rows` or provide a price for it. This route shares
+the fused CPU loop used by `BernoulliLogitRegression` and
+`PoissonLogRegression`. It evaluates four independent predictors at a
+time with the packed design, then handles any remaining rows individually.
+Each ordered dot preserves product residuals and Neumaier correction.
+Any allowed offset is added afterwards. The scalar link and ordered
+sum preserve row order. The transpose skips zero seeds, including
+negative zero. Poisson rows prepare log factorials once per binding
+and reuse one exponential for each log probability and its score.
+
+An explicitly constructed regression batch owns dispatch and the
+accumulation policy. Its SIMD link and coefficient scores can round
+differently from the tensor expression. Common-predictor Poisson
+statistics are confined to the native batch. NUTS consumes the supplied
+target. An assembled tensor model enters likelihood planning through
+`Executable::into_target_with_plan` or `into_target_with_reuse`.
+The separate optimization query omits the chart Jacobian and admits
+only exact native workspace replacements.
+
+**Sharing a predictor across likelihood factors.** In the joint build
+two or more selected Bernoulli-logit and Poisson-log sums can read the
+same fixed design and coefficient pack. The matcher checks the identities
+of both inputs in the current binding, the compensated matrix policy
+and every active use. Equal bytes in independently bound designs do
+not establish identity. Each reader may add its own fixed scalar or
+row offsets after prediction. The width, row, forecast and graph limits
+above still apply, allowing the selected likelihoods and up to one prior
+per coefficient. Nested sharing among only some readers of a product,
+escaping views, active offsets and opaque callbacks decline the cut.
+
+Choose a strategy explicitly or supply a measured whole-selection cost
+in `SamplingCosts`. Ordinary automatic selection stays unchanged.
+For `m` factors with `n` observations each, all three choices prepare
+`m × n` observations. The planner records the following dot products
+in `SamplingDecision::predictor_rows` for one successful evaluation.
+
+| Strategy | Dot products | Predictor buffer |
+|---|---:|---:|
+| `SeparateRowsV1` | m × n | min(n, 128) |
+| `SharedTilesV1` | n | min(n, 128) |
+| `RetainedRowsV1` | n | n |
+
+Each likelihood keeps its own compensated sum in row order. For one
+matrix product, its readers' scores meet in reverse writer order before
+the transpose. Repeated matrix products can share forward values, but
+each still needs its own ordered transpose. Their coefficient scores
+meet at the original pack in the authored order. Reassociating these
+sums can change NUTS trajectories. A failed reader retries the entire
+authored target. Named row reports continue to use the original factors.
+See the [complete fit comparison](../tools/native-benchmark/README.md#sharing-a-predictor-across-three-factors).
 
 For repeated predictors, `SamplingStrategy::RepeatedRowsV1` uses the
 law's ordered affine cut. It accepts fixed scalar and per-row offsets
@@ -732,8 +806,31 @@ parameter point it refreshes their terms and computes the other terms
 directly during the ordered pass. Both paths use the same dot product,
 offset and score arithmetic. Reports retain the original observations.
 
+`SamplingStrategy::LiveRowsV1` reuses a numeric slot after the last
+read of its outcome. On a first use with both outcomes still needed,
+the evaluator computes one exponential and one `ln_1p` and projects
+both stable residuals onto the fixed design. It stores only outcomes
+needed later. Each target has at most `2 * floor(n / 8)` slots. A
+smaller workspace can leave some rows uncached. A later occurrence
+can start a shorter interval once slots become available. Every read
+follows a write in the same evaluation, including after a failed call.
+The decision reports the private workspace, immutable index payload
+and nonlinear evaluations per call separately.
+
+An explicit or priced `LiveRowsV1` also accepts two fixed coefficients
+plus a disjoint pack of participant intercepts gathered by immutable
+indices on 128–512 rows. The cache key includes the effect slot.
+Two participants whose current intercepts coincide still have separate
+slots. Every occurrence adds its link residual to the corresponding
+participant score in original gather order, including cache hits.
+The same 1,024-call forecast, 64-node ceiling and prior replay checks
+apply. Random slopes and the fixed-design portfolios remain outside
+this rule.
+
 Supply matching `SamplingCosts` in `rows`, `affine_tiles_v1`,
-`narrow_tiles_v1`, `repeated_rows_v1` and `partial_rows_v1` to compare complete targets.
+`narrow_tiles_v1`, `repeated_rows_v1`, `partial_rows_v1` and
+`live_rows_v1` to compare complete targets. A live replay price requires
+the full allowance because a smaller cache can change the schedule.
 A rebind invalidates old estimates. Unpriced automatic selection keeps
 its previous order.
 
@@ -755,6 +852,11 @@ lookup work. This experimental heuristic can decline sparse repeats.
 An explicit `PartialRowsV1` request or a matching price can select
 smaller positive savings. The [partial reuse study](../tools/native-benchmark/README.md#partial-reuse-above-the-grouping-limit)
 compares both portfolios against direct dispatch.
+
+`SamplingStrategy::OrderedPortfolioV3` tries live replay, then narrow
+tiles and finally the ordered row rule. Without prices, live replay
+must save at least `ceil(n / 8)` nonlinear evaluations per call.
+The decision counts one evaluation for a fused pair of outcomes.
 
 `LikelihoodPlan::strategy` records the request. The successful entry in
 `decisions` records the installed implementation and preceding entries
@@ -2523,6 +2625,13 @@ offsets become operands of the joint step. The tile's scalar result has an
 explicit persistent slot. The native executor allocates one workspace and
 dispatches joint tiles through its existing step list.
 
+The allocator keeps a map's primal through its last forward reader,
+including reads through a reshape. If a first-order transpose reads
+that value, its slot stays live through the end of the tile. Otherwise
+a later map can reuse the slot after admission. The new destination
+must be disjoint from all its live operands. Adjoint slots remain live
+through their final finite check.
+
 Full tiles reuse the checked first-write plan. They initialize additive
 adjoint slots and let the sum seed and whole unary pullbacks replace their
 destination slots. The final partial tile initializes padding before the
@@ -2719,6 +2828,17 @@ directional and replay reads retain their ranges through the forward pass.
 Each child execution frame holds its own arena. Checkpoint interval selection
 continues to use the pre-reuse budget, so a smaller arena alone does not change
 when a scan replays.
+
+The derivative determines which version of each operand stays live.
+Negation, addition and subtraction need no primal for their transpose.
+Addition and subtraction still use the original index maps, including
+repeated operands and broadcast destinations. Exponential, hyperbolic
+tangent and square root use the admitted result. Logarithm, `log1p` and
+`expm1` use the input. Sine and cosine need the input for the slope and
+the result for its directional derivative. An ordinary frame supports
+both orders, so it retains both versions for those two functions.
+Opaque callbacks retain all declared views. A zero seed never skips a
+forward check.
 
 The deterministic 256-element gather fixture keeps an early reshape live
 through a later reduction. Its primal vector capacity falls from 2,307 to 768

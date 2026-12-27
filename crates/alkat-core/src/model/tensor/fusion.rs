@@ -390,9 +390,12 @@ impl Schedule {
 // the same packed coefficient input as the checked likelihood cut.
 #[cfg(alkat_l42_joint)]
 impl BoundProgram {
-    pub(in crate::model) fn ordered_tile_slots(&self, row: usize) -> Option<usize> {
+    pub(in crate::model) fn ordered_tile_slots(&self, row: usize, columns: usize) -> Option<usize> {
         let (site, joint) = self.plan.execution.as_ref()?.affine_joint()?;
-        if site != row || joint.full.primal.dimensions.1 != 2 {
+        if site != row
+            || joint.full.primal.dimensions.1 != columns
+            || !row_kernel::RowKernel::Narrow.admits(columns)
+        {
             return None;
         }
         let (values, scores) = joint.spans();
@@ -404,10 +407,7 @@ impl BoundProgram {
         row: usize,
         columns: Range<usize>,
     ) -> Option<Box<crate::model::assembly::BoundedLikelihoodEvaluation>> {
-        let slots = self.ordered_tile_slots(row)?;
-        if columns.len() != 2 {
-            return None;
-        }
+        let slots = self.ordered_tile_slots(row, columns.len())?;
         let bound = self.clone();
         let buffer = std::cell::RefCell::new(vec![0.; slots]);
         Some(Box::new(move |point, gradient, errors| {
@@ -480,7 +480,7 @@ impl AffineJoint {
             let rows = &mut rows[..count];
             let scores = &mut scores[..count];
             if NARROW {
-                row_kernel::narrow::<2>(design, x, eta);
+                row_kernel::narrow_predict(design, x, eta);
             } else {
                 kernels::matmul_forward(design, x, eta, calls);
             }
@@ -653,6 +653,7 @@ enum TileRead<Local> {
 struct JointGroup {
     group: usize,
     reads: Vec<Option<TileRead<Value>>>,
+    last: Vec<usize>,
     owners: Vec<usize>,
     active: Vec<bool>,
     inputs: Vec<(usize, usize)>,
@@ -675,7 +676,16 @@ impl JointGroup {
         if !reverse_compatible(p, group, &active) {
             return None;
         }
-        let owners = storage::alias_owners(p);
+        let Uses { owners, mut last } = Uses::new(p);
+        // All retirement decisions belong to the same active set and
+        // original value versions. Local transpose reads survive the sum.
+        for call in p.facts.lowered.calls() {
+            if active[call.origin().node] {
+                for v in call.transpose_primals() {
+                    last[owners[v.node]] = p.nodes.len();
+                }
+            }
+        }
         let mut reads: Vec<_> = (0..p.nodes.len()).map(|_| None).collect();
         let mut inputs = Vec::new();
         for (i, node) in p.nodes.iter().enumerate().filter(|(i, _)| p.active[*i]) {
@@ -725,6 +735,7 @@ impl JointGroup {
             .collect();
         Some(Self {
             group: group_index,
+            last,
             reads,
             owners,
             active,
@@ -775,7 +786,7 @@ impl JointGroup {
                 .filter(|&i| folded.is_none_or(|(neg, _)| i != neg))
         };
         // Reserve a materialized scalar escape at offset zero.
-        let (primals, primal_slots) = storage::tile_slots(p.nodes.len(), maps(), width, 1).ok()?;
+        let (primals, primal_slots) = storage::tiled_primals(&self.last, maps(), width).ok()?;
         let adjoints = storage::tiled_adjoints(
             p,
             &active,
@@ -892,18 +903,18 @@ impl Joint {
                 let Some(TileRead::Local(start)) = self.reads[i] else {
                     unreachable!("compiled tile destination")
                 };
-                let (before, tail) = primals.split_at_mut(start);
-                let dest = &mut tail[..n];
+                // Recycled destinations can precede their live operands.
+                let (inputs, dest) = lowering::PrimalView::split(primals, start..start + n);
                 match &p.nodes[i].op {
                     Op::Unary(op, a) => kernels::unary_forward(
                         *op,
-                        tile.read(&self.reads, a.node, &Map::Identity, before),
+                        tile.read(&self.reads, a.node, &Map::Identity, inputs),
                         dest,
                     ),
                     Op::Binary(b) => kernels::forward(
                         b,
-                        tile.read(&self.reads, b.a.node, &b.left, before),
-                        tile.read(&self.reads, b.b.node, &b.right, before),
+                        tile.read(&self.reads, b.a.node, &b.left, inputs),
+                        tile.read(&self.reads, b.b.node, &b.right, inputs),
                         dest,
                     ),
                     _ => unreachable!("compiled pointwise map"),
@@ -912,7 +923,8 @@ impl Joint {
                     return Err(E::Numerical);
                 }
             }
-            let values = tile.read(&self.reads, source, &Map::Identity, primals);
+            let saved = lowering::PrimalView::whole(primals);
+            let values = tile.read(&self.reads, source, &Map::Identity, saved);
             // Negating finite binary64 lanes is exact. Keep every add in
             // its original order, including across tile boundaries.
             if self.folded.is_some() {
@@ -946,19 +958,28 @@ impl Joint {
                 match &p.nodes[i].op {
                     Op::Unary(op, a) => kernels::unary_reverse_range(
                         *op,
-                        tile.read(&self.reads, a.node, &Map::Identity, primals),
-                        tile.read(&self.reads, i, &Map::Identity, primals),
+                        op.slope_read(a.node, i)
+                            .map(|id| tile.read(&self.reads, id, &Map::Identity, saved)),
+                        n,
                         adjoints,
                         (self.adjoints.starts[a.node], start),
                         self.adjoint_writes[i],
                     ),
                     Op::Binary(b) => {
                         let (before, tail) = adjoints.split_at_mut(start);
+                        let (a, r) = if b.kind.reads_primals() {
+                            (
+                                tile.read(&self.reads, b.a.node, &b.left, saved),
+                                tile.read(&self.reads, b.b.node, &b.right, saved),
+                            )
+                        } else {
+                            Default::default()
+                        };
                         kernels::reverse(
                             b,
                             kernels::Pullback {
-                                a: tile.read(&self.reads, b.a.node, &b.left, primals),
-                                r: tile.read(&self.reads, b.b.node, &b.right, primals),
+                                a,
+                                r,
                                 seeds: &tail[..n],
                                 adjoints: before,
                                 starts: (
@@ -1004,7 +1025,7 @@ impl Tile<'_> {
         reads: &[Option<TileRead<usize>>],
         node: usize,
         map: &Map,
-        locals: &'a [f64],
+        locals: lowering::PrimalView<'a>,
     ) -> &'a [f64] {
         let external = match reads[node].as_ref().expect("compiled tile read") {
             TileRead::Input(input) => &self.x[input.clone()],
@@ -1013,7 +1034,7 @@ impl Tile<'_> {
                 Op::Constant(values) => values,
                 _ => unreachable!("compiled constant"),
             },
-            TileRead::Local(start) => return &locals[*start..*start + self.range.len()],
+            TileRead::Local(start) => return locals.read(*start..*start + self.range.len()),
         };
         if matches!(map, Map::Identity) {
             &external[self.range.clone()]

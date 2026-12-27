@@ -1174,7 +1174,7 @@ mod campaign_fixture {
             .unwrap()
     }
 
-    fn draws(id: ChainId, claim: &Claim<'_>, attempt: &str) -> Vec<u8> {
+    pub(super) fn draws(id: ChainId, claim: &Claim<'_>, attempt: &str) -> Vec<u8> {
         let session = claim
             .session(vec![id.0 as f64 * 0.1; 3])
             .sampler(hmc())
@@ -1385,6 +1385,10 @@ fn independent_campaign_reassembles_actual_chains() {
 #[cfg(feature = "analysis")]
 #[path = "session/partition.rs"]
 mod partition;
+
+#[cfg(feature = "analysis")]
+#[path = "session/placement.rs"]
+mod placement;
 
 #[cfg(feature = "analysis")]
 fn row_partition(

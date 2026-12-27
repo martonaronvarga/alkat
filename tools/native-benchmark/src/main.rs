@@ -4,11 +4,12 @@
 //! Models are assembled using the public Alkat main-branch API:
 //! - ModelBuilder + distributions::modeling::normal for priors;
 //! - regression::normal_regression for normal location/linear regression;
-//! - regression::bernoulli_logit_regression for binary logistic regression;
+//! - native or registered Bernoulli-logit and Poisson-log regression;
 //! - normal factors and expression graph for the centered Neal funnel.
 #![cfg_attr(feature = "enzyme", feature(autodiff))]
 
 mod conformance;
+mod glm;
 #[cfg(feature = "enzyme")]
 pub mod generated_covariance {
     include!(concat!(env!("OUT_DIR"), "/covariance.rs"));
@@ -16,7 +17,10 @@ pub mod generated_covariance {
 
 use alkat::distributions::modeling::{
     normal,
-    regression::{BernoulliLogitRegression, NormalRegression, RegressionData, RegressionExecution},
+    regression::{
+        BernoulliLogitRegression, NormalRegression, PoissonLogRegression, RegressionData,
+        RegressionExecution,
+    },
 };
 use alkat::model::{
     ConstrainedModel,
@@ -72,6 +76,7 @@ struct Metrics {
     construction_ns: u128,
     errors: usize,
     first_error: Option<String>,
+    plan: Option<alkat::model::assembly::LikelihoodPlan>,
 }
 struct Observed<T> {
     target: T,
@@ -114,7 +119,26 @@ struct Input {
     y: Vec<f64>,
 }
 
-fn parse_input(path: &str) -> Result<Input, Box<dyn Error>> {
+fn response(name: &str, token: &str) -> Result<f64, Box<dyn Error>> {
+    if name == "poisson" {
+        // Check before conversion. Parsing as f64 first could round 2^53+1 down.
+        let count = token.parse::<u64>()?;
+        if count > 1 << 53 {
+            return Err("Poisson responses must be exact counts through 2^53".into());
+        }
+        return Ok(count as f64);
+    }
+    let y: f64 = token.parse()?;
+    if !y.is_finite() {
+        return Err("nonfinite y".into());
+    }
+    if name == "logistic" && y != 0. && y != 1. {
+        return Err("logistic responses must be 0 or 1".into());
+    }
+    Ok(y)
+}
+
+fn parse_input(name: &str, path: &str) -> Result<Input, Box<dyn Error>> {
     let content = fs::read_to_string(path)?;
     let mut tokens = content.split_whitespace();
     let n: usize = tokens.next().ok_or("missing N")?.parse()?;
@@ -129,11 +153,7 @@ fn parse_input(path: &str) -> Result<Input, Box<dyn Error>> {
             }
             x.push(value);
         }
-        let value: f64 = tokens.next().ok_or("missing y")?.parse()?;
-        if !value.is_finite() {
-            return Err("nonfinite y".into());
-        }
-        y.push(value);
+        y.push(response(name, tokens.next().ok_or("missing y")?)?);
     }
     if tokens.next().is_some() {
         return Err("extra input tokens".into());
@@ -142,6 +162,9 @@ fn parse_input(path: &str) -> Result<Input, Box<dyn Error>> {
 }
 
 fn build_model(name: &str, input: &Input) -> Result<NativeModel, AssemblyError> {
+    if glm::requested().is_some() {
+        return glm::region(name, input);
+    }
     if let Ok(route) = env::var("ALKAT_BENCH_COVARIANCE_ROUTE") {
         if name != "covariance"
             || input.k != 2
@@ -159,8 +182,17 @@ fn build_model(name: &str, input: &Input) -> Result<NativeModel, AssemblyError> 
 
 fn sampling_target(
     model: NativeModel,
+    plan: &mut Option<alkat::model::assembly::LikelihoodPlan>,
 ) -> Result<alkat::model::TransformedTarget<NativeModel>, alkat::model::ModelError<AssemblyError>> {
     use alkat::distributions::modeling::CholeskyNormalMatch;
+    if let Some(route) = glm::requested() {
+        let strategy = glm::strategy(&route.to_string_lossy()).map_err(|error| {
+            alkat::model::ModelError::Evaluation(alkat::target::EvaluationError::Model(error))
+        })?;
+        let (target, report) = glm::target(model, strategy)?;
+        *plan = Some(report);
+        return Ok(target);
+    }
     let budget = [[1e-8; 2]; 6];
     match env::var("ALKAT_BENCH_COVARIANCE_ROUTE").as_deref() {
         Ok("reuse") => model
@@ -209,8 +241,8 @@ fn build_model_with_execution(
     let two = b.constant(2.0)?;
 
     match name {
-        "mean" | "linear" | "logistic" => {
-            let gaussian = name != "logistic";
+        "mean" | "linear" | "logistic" | "poisson" => {
+            let gaussian = matches!(name, "mean" | "linear");
             let columns = if name == "mean" { 1 } else { input.k };
             let mut coefficients = Vec::with_capacity(columns);
             for j in 0..columns {
@@ -242,8 +274,16 @@ fn build_model_with_execution(
                     NormalRegression::new(data)?.with_execution(execution),
                 )?;
                 b.likelihood("normal observations", likelihood)?;
+            } else if name == "poisson" {
+                let data = RegressionData::new(columns, input.x.clone(), input.counts())
+                    .map_err(|_| AssemblyError::Shape)?;
+                let likelihood = b.primitive(
+                    &coefficients,
+                    PoissonLogRegression::new(data)?.with_execution(execution),
+                )?;
+                b.likelihood("poisson observations", likelihood)?;
             } else {
-                let observations = input.y.iter().map(|&y| y == 1.0).collect();
+                let observations = input.binary();
                 let data = RegressionData::new(columns, input.x.clone(), observations)
                     .map_err(|_| AssemblyError::Shape)?;
                 let likelihood = b.primitive(
@@ -293,7 +333,7 @@ fn composition_blocks(value: Option<&str>) -> Result<bool, AssemblyError> {
 
 fn probe_model(model: NativeModel, path: &str) -> Result<(), Box<dyn Error>> {
     let probes: Vec<Vec<f64>> = serde_json::from_str(&fs::read_to_string(path)?)?;
-    let target = model.select_posterior()?.into_target()?;
+    let target = sampling_target(model.select_posterior()?, &mut None)?;
     let mut records = Vec::new();
     for q in probes {
         let mut g = vec![0.; target.dimension()];
@@ -370,9 +410,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let process_start = Instant::now();
     let args: Vec<String> = env::args().collect();
     if args.len() != 3 {
-        return Err("usage: alkat-stan-bench <mean|linear|logistic|funnel|schools|schools_nc|covariance|radon> <input.txt>".into());
+        return Err("usage: alkat-stan-bench <mean|linear|logistic|poisson|funnel|schools|schools_nc|covariance|radon> <input.txt>".into());
     }
     let name = args[1].as_str();
+    if let Some(route) = glm::requested() {
+        if !matches!(name, "logistic" | "poisson")
+            || (env::var_os("ALKAT_BENCH_LOGIT_ROUTE").is_some()
+                && (name != "logistic" || env::var_os("ALKAT_BENCH_GLM_ROUTE").is_some()))
+            || [
+                "REGRESSION",
+                "COVARIANCE_ROUTE",
+                "COVARIANCE_CHOLESKY",
+                "REPRESENTATION",
+                "STAN_CSVS",
+            ]
+            .iter()
+            .any(|key| env::var_os(format!("ALKAT_BENCH_{key}")).is_some())
+        {
+            return Err("select one GLM implementation".into());
+        }
+        glm::strategy(route.to_str().ok_or("invalid GLM route")?)
+            .map_err(|_| "unknown or unavailable GLM route")?;
+    }
     if name == "radon" {
         if env::var("ALKAT_BENCH_BACKEND").as_deref() == Ok("enzyme") {
             return Err("Radon block source export is unsupported".into());
@@ -405,6 +464,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "mean",
         "linear",
         "logistic",
+        "poisson",
         "funnel",
         "schools",
         "schools_nc",
@@ -414,21 +474,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("unknown model".into());
     }
-    let input = parse_input(&args[2])?;
+    let input = parse_input(name, &args[2])?;
     if (name == "funnel" && (input.n != 0 || input.k == 0))
         || (name == "mean" && (input.n == 0 || input.k != 0))
-        || ((name == "linear" || name == "logistic") && (input.n == 0 || input.k == 0))
+        || (matches!(name, "linear" | "logistic" | "poisson") && (input.n == 0 || input.k == 0))
     {
         return Err("invalid dimensions for model".into());
-    }
-    if name == "logistic" && input.y.iter().any(|&y| y != 0.0 && y != 1.0) {
-        return Err("logistic responses must be 0 or 1".into());
     }
 
     let dimension = match name {
         "mean" => 2,             // mu, log(sigma)
         "linear" => input.k + 1, // coefficients, log(sigma)
-        "logistic" => input.k,
+        "logistic" | "poisson" => input.k,
         "funnel" => input.k + 1,
         "schools" | "schools_nc" => input.n + 2,
         "covariance" => 5,
@@ -470,7 +527,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         let start = Instant::now();
         let states = state_bank(dimension)?;
-        let target = sampling_target(build_model(name, &input)?.select_posterior()?)?;
+        let mut plan = None;
+        let target = sampling_target(build_model(name, &input)?.select_posterior()?, &mut plan)?;
         let construction = start.elapsed().as_secs_f64();
         let mut q = vec![0.; dimension];
         let mut g = vec![0.; dimension];
@@ -493,6 +551,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::hint::black_box(&g);
         }
         let mut result = serde_json::json!({"evaluations":count,"evaluation_seconds":start.elapsed().as_secs_f64(),"construction_seconds":construction,"checksum":checksum,"gradient_checksum":gradient_checksum,"logp":value,"gradient":g,"q":q});
+        if let Some(plan) = plan {
+            result[if name == "poisson" {
+                "poisson_plan"
+            } else {
+                "logit_plan"
+            }] = glm::receipt(&plan);
+        }
         if env::var_os("ALKAT_BENCH_COVARIANCE_ROUTE").is_some() {
             let mut admitted = 0;
             let mut retried = 0;
@@ -589,9 +654,14 @@ fn sample_model(
             let model = model
                 .select_posterior()
                 .expect("named prior/likelihood factors");
-            let target = sampling_target(model).expect("valid parameter layout");
+            let mut plan = None;
+            let target = sampling_target(model, &mut plan)?;
             let metrics = &factory_metrics[usize::try_from(chain.0).expect("bounded chain index")];
-            metrics.lock().expect("metrics lock").construction_ns += start.elapsed().as_nanos();
+            {
+                let mut m = metrics.lock().expect("metrics lock");
+                m.construction_ns += start.elapsed().as_nanos();
+                m.plan = plan;
+            }
             Ok(Observed {
                 target,
                 metrics: Arc::clone(metrics),
@@ -693,8 +763,12 @@ fn sample_model(
         .collect();
     let constrained_diagnostics = constrained_summaries(name, dimension, &coordinates);
     let mut m = Metrics::default();
+    let mut plans = Vec::new();
     for metrics in &metrics {
         let chain = metrics.lock().expect("metrics lock");
+        if let Some(plan) = &chain.plan {
+            plans.push(glm::receipt(plan));
+        }
         m.calls += chain.calls;
         m.evaluation_ns += chain.evaluation_ns;
         m.construction_ns += chain.construction_ns;
@@ -715,6 +789,7 @@ fn sample_model(
     println!(
         "{}",
         serde_json::json!({
+            (if name == "poisson" { "poisson_plans" } else { "logit_plans" }):plans,
             "completed":completed,"chains":chains,"chain_threads":chain_threads,"dimension":dimension,"status":format!("{:?}",outcome.status),"target_acceptance":target_acceptance,
         "serialization_seconds":serialization_seconds,"session_seconds":session_seconds,"output_mode":output_mode,"output_scope":"discard disables retained-position collection; energy evidence and bounded runtime diagnostics remain","output_trajectory_hashes":output_hashes,"energy_diagnostics":energy_diagnostics,"retained_depth_saturations":depth_saturations,"scientific_quantities":if output_mode=="discard" {vec![]} else {scientific_summaries(name,dimension,&coordinates)},"final_positions":outcome.chains.iter().map(|c|c.checkpoint.as_ref().map(|p|p.position())).collect::<Vec<_>>(),
         "trajectory_hash":format!("{:016x}",trajectory_hash.finish()),
@@ -837,7 +912,7 @@ fn kernel_profile(
     };
     let metrics = Arc::new(Mutex::new(Metrics::default()));
     let target = Observed {
-        target: build()?.select_posterior()?.into_target()?,
+        target: sampling_target(build()?.select_posterior()?, &mut None)?,
         metrics: Arc::clone(&metrics),
         timed: true,
     };
@@ -1061,6 +1136,46 @@ fn scientific_summaries(
     }).collect()
 }
 
+// BlackJAX emits q0,...,qD in free coordinates. CmdStan emits physical
+// parameters alongside sampler columns. Never log an already free scale.
+fn free_columns(header: &[&str], dimension: usize) -> Result<bool, &'static str> {
+    if !header.iter().any(|h| {
+        h.strip_prefix('q')
+            .is_some_and(|s| s.parse::<usize>().is_ok())
+    }) {
+        return Ok(false);
+    }
+    if header.len() != dimension
+        || header
+            .iter()
+            .enumerate()
+            .any(|(i, h)| *h != format!("q{i}"))
+    {
+        return Err("invalid free-coordinate CSV header");
+    }
+    Ok(true)
+}
+
+fn diagnostic_coordinate(
+    name: &str,
+    dimension: usize,
+    j: usize,
+    value: f64,
+    free: bool,
+) -> Result<f64, &'static str> {
+    let positive = !free
+        && match name {
+            "mean" | "linear" | "schools" | "schools_nc" => j + 1 == dimension,
+            "covariance" => j == 2 || j == 3,
+            "radon" => j + 2 >= dimension,
+            _ => false,
+        };
+    if !value.is_finite() || (positive && value <= 0.) {
+        return Err("invalid CSV parameter");
+    }
+    Ok(if positive { value.ln() } else { value })
+}
+
 fn stan_diagnostics(name: &str, dimension: usize, paths: &str) -> Result<(), Box<dyn Error>> {
     let names: Option<Vec<String>> = match name {
         "covariance" => Some(
@@ -1085,6 +1200,7 @@ fn stan_diagnostics(name: &str, dimension: usize, paths: &str) -> Result<(), Box
     let mut chains = Vec::new();
     let mut energies = Vec::new();
     let mut saturated = Some(0_usize);
+    let mut previous = None;
     for path in paths.split(':') {
         let text = fs::read_to_string(path)?;
         let mut rows = text
@@ -1095,7 +1211,13 @@ fn stan_diagnostics(name: &str, dimension: usize, paths: &str) -> Result<(), Box
             .ok_or("missing CSV header")?
             .split(',')
             .collect();
-        let indices = if let Some(names) = &names {
+        let free = free_columns(&header, dimension)?;
+        if previous.replace(free).is_some_and(|other| other != free) {
+            return Err("mixed free and constrained CSVs".into());
+        }
+        let indices = if free {
+            (0..dimension).collect()
+        } else if let Some(names) = &names {
             names
                 .iter()
                 .map(|n| {
@@ -1127,13 +1249,7 @@ fn stan_diagnostics(name: &str, dimension: usize, paths: &str) -> Result<(), Box
             }
             for (j, &index) in indices.iter().enumerate() {
                 let value = fields[index].parse::<f64>()?;
-                let positive = match name {
-                    "mean" | "linear" | "schools" | "schools_nc" => j + 1 == dimension,
-                    "covariance" => j == 2 || j == 3,
-                    "radon" => j + 2 >= dimension,
-                    _ => false,
-                };
-                values[j].push(if positive { value.ln() } else { value });
+                values[j].push(diagnostic_coordinate(name, dimension, j, value, free)?);
             }
             if let Some(i) = e {
                 energy.push(fields[i].parse::<f64>()?);

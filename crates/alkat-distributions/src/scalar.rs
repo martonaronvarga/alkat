@@ -618,6 +618,14 @@ impl Bernoulli {
         let (value, slope) = alkat_math::numeric::softplus_and_sigmoid(z);
         Ok((-value, if event { slope } else { -slope }))
     }
+
+    /// False and true in Boolean index order.
+    #[cfg(alkat_l42_joint)]
+    pub(crate) fn logit_both_scores(logit: f64) -> Result<[(f64, f64); 2], E> {
+        finite(logit, "log odds")?;
+        let [(a, da), (b, db)] = alkat_math::numeric::opposite_softplus_and_sigmoid(logit);
+        Ok([(-a, -da), (-b, db)])
+    }
 }
 impl Distribution for Bernoulli {
     type Error = alkat_core::distribution::DistributionError;

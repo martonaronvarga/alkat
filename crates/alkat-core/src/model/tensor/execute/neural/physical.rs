@@ -68,14 +68,11 @@ impl Portfolio<'_> {
                 _ => {}
             }
         }
-        let (reduction, readers) = match Reduction::check(p) {
-            Some(r) => (Some(r), 1),
-            None => (Reduction::check_shared(p), 2),
-        };
+        let reduction = Reduction::check_rows(p).or_else(|| Reduction::check_shared(p));
         let rows = if let Some(r) = &reduction {
             graph.source = r.label();
             graph.shape = vec![r.rows];
-            graph.readers = readers;
+            graph.readers = r.readers();
             graph.offset = r.offset.is_some();
             graph.tanh = r.tanh;
             graph.square = r.square;
@@ -170,21 +167,15 @@ fn describe(
                 Recipe::SharedLoop(_, k) => k,
                 _ => RowKernel::Fixed,
             };
-            let replayed = if policy == Sharing::Separate { n } else { 0 };
-            let saved = if policy == Sharing::Common { 0 } else { n };
             placement.tile_rows = if policy == Sharing::Region {
                 n
             } else {
                 usize::from(kernel.tile_rows())
             };
             (
-                RowWork {
-                    predictions: n.checked_add(replayed).ok_or("row overflow")?,
-                    saved,
-                    read: saved,
-                    replayed,
-                    seed_only: false,
-                },
+                reduction
+                    .and_then(|r| r.shared_work(policy))
+                    .ok_or("shared work overflow")?,
                 kernel,
             )
         }

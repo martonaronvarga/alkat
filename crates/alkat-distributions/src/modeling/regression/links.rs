@@ -1,4 +1,5 @@
 //! Native link-regression descriptors, reusing the original fused kernels/laws.
+use super::kernels::{LinkEval, LinkKernel};
 use super::*;
 use crate::scalar::{BernoulliLogit, PoissonLog};
 use alkat_core::model::assembly::{
@@ -22,30 +23,28 @@ pub struct BernoulliLogitRegression {
 pub struct PoissonLogRegression {
     data: RegressionData<u64>,
     pub(super) design: kernels::Design,
-    normalizers: Vec<f64>,
+    pub(super) normalizers: Vec<f64>,
     statistics: Option<super::poisson_statistics::PoissonStatistics>,
 }
 
-type OrderedRowEval<D> = fn(&D, &[f64], &mut [f64], &mut LinkRegressionWorkspace) -> Result<f64, E>;
-
-fn bind_ordered_rows<D: Send + 'static>(
+fn bind_ordered_rows<D: LinkKernel + Send + 'static>(
     predictor: &AffinePredictor,
     candidate: D,
-    evaluate: OrderedRowEval<D>,
 ) -> Box<BoundedLikelihoodEvaluation> {
     let coefficients = predictor.coefficients.clone();
-    let workspace = RefCell::new(LinkRegressionWorkspace {
-        scores: Scores::new(coefficients.len()),
-    });
+    let scores = RefCell::new(Scores::new(coefficients.len()));
     Box::new(move |point, gradient, errors| {
-        let mut workspace = workspace.try_borrow_mut().ok()?;
-        let value = evaluate(
-            &candidate,
-            point.get(coefficients.clone())?,
-            gradient.get_mut(coefficients.clone())?,
-            &mut workspace,
-        )
-        .ok()?;
+        let mut scores = scores.try_borrow_mut().ok()?;
+        let (_, design) = candidate.inputs();
+        let value = design
+            .plan
+            .dispatch(LinkEval::<_, true> {
+                regression: &candidate,
+                x: point.get(coefficients.clone())?,
+                g: gradient.get_mut(coefficients.clone())?,
+                scores: &mut scores,
+            })
+            .ok()?;
         // Same rounded row dots, local scores and reductions as the checked
         // tensor path. The cut writes scores at the original pack write.
         errors.get_mut(coefficients.clone())?.fill(0.);
@@ -107,10 +106,10 @@ impl PoissonLogRegression {
     fn prepare(data: RegressionData<u64>, include_statistics: bool) -> Result<Self, E> {
         let mut normalizers = Vec::with_capacity(data.rows());
         for (index, &y) in data.observations.iter().enumerate() {
-            if y > 1 << 53 {
-                return Err(error(RegressionDataError::CountPrecision { index }));
-            }
-            normalizers.push(statrs::function::gamma::ln_gamma(y as f64 + 1.));
+            normalizers.push(
+                PoissonLog::log_factorial(y)
+                    .map_err(|_| error(RegressionDataError::CountPrecision { index }))?,
+            );
         }
         let design = kernels::Design::new(&data)?;
         let statistics = if include_statistics {
@@ -201,31 +200,12 @@ impl BernoulliLogitRegression {
         }
     }
 
-    fn evaluate_ordered(
-        &self,
-        x: &[f64],
-        g: &mut [f64],
-        w: &mut LinkRegressionWorkspace,
-    ) -> Result<f64, E> {
-        self.design.plan.dispatch(OrderedLogitEval(LogitEval {
-            data: &self.data,
-            design: &self.design,
-            x,
-            g,
-            scores: &mut w.scores,
-        }))
-    }
-
     pub(in crate::modeling) fn bind_ordered(
         predictor: &AffinePredictor,
         events: &Arc<[bool]>,
     ) -> Option<Box<BoundedLikelihoodEvaluation>> {
         let candidate = Self::new(fixed_affine_data(predictor, events)?).ok()?;
-        Some(bind_ordered_rows(
-            predictor,
-            candidate,
-            Self::evaluate_ordered,
-        ))
+        Some(bind_ordered_rows(predictor, candidate))
     }
     /// Native kernel evaluate.
     pub fn evaluate(
@@ -237,9 +217,8 @@ impl BernoulliLogitRegression {
         if x.len() != self.data.columns || g.len() != x.len() || w.scores.sums.len() != x.len() {
             return Err(E::Shape);
         }
-        self.design.plan.dispatch(LogitEval {
-            data: &self.data,
-            design: &self.design,
+        self.design.plan.dispatch(LinkEval::<_, false> {
+            regression: self,
             x,
             g,
             scores: &mut w.scores,
@@ -310,22 +289,6 @@ impl PoissonLogRegression {
         }
     }
 
-    fn evaluate_ordered(
-        &self,
-        x: &[f64],
-        g: &mut [f64],
-        w: &mut LinkRegressionWorkspace,
-    ) -> Result<f64, E> {
-        self.design.plan.dispatch(OrderedPoissonEval(PoissonEval {
-            data: &self.data,
-            design: &self.design,
-            normalizers: &self.normalizers,
-            x,
-            g,
-            scores: &mut w.scores,
-        }))
-    }
-
     pub(in crate::modeling) fn bind_ordered(
         predictor: &AffinePredictor,
         events: &Arc<[u64]>,
@@ -333,11 +296,7 @@ impl PoissonLogRegression {
         // The direct descriptor's common-predictor statistic uses an
         // engineering screen. This cut qualifies exact ordered arithmetic.
         let candidate = Self::prepare(fixed_affine_data(predictor, events)?, false).ok()?;
-        Some(bind_ordered_rows(
-            predictor,
-            candidate,
-            Self::evaluate_ordered,
-        ))
+        Some(bind_ordered_rows(predictor, candidate))
     }
     /// Native kernel evaluate.
     pub fn evaluate(
@@ -354,10 +313,8 @@ impl PoissonLogRegression {
                 .design
                 .plan
                 .dispatch(super::poisson_statistics::Evaluate {
-                    evaluation: PoissonEval {
-                        data: &self.data,
-                        design: &self.design,
-                        normalizers: &self.normalizers,
+                    evaluation: LinkEval::<_, false> {
+                        regression: self,
                         x,
                         g,
                         scores: &mut w.scores,
@@ -370,10 +327,8 @@ impl PoissonLogRegression {
             // A declined candidate is not an accepted proposal. Retry the
             // authoritative rows; their original error is returned unchanged.
         }
-        self.design.plan.dispatch(PoissonEval {
-            data: &self.data,
-            design: &self.design,
-            normalizers: &self.normalizers,
+        self.design.plan.dispatch(LinkEval::<_, false> {
+            regression: self,
             x,
             g,
             scores: &mut w.scores,
@@ -517,19 +472,16 @@ mod execution_tests {
                         });
                     }
                     compare_result(&logit, &x, |g| {
-                        pulp::Arch::new().dispatch(LogitEval {
-                            data: &logit.data,
-                            design: &logit.design,
+                        pulp::Arch::new().dispatch(LinkEval::<_, false> {
+                            regression: &logit,
                             x: &x,
                             g,
                             scores: &mut Scores::new(columns),
                         })
                     });
                     compare_result(&poisson, &x, |g| {
-                        pulp::Arch::new().dispatch(PoissonEval {
-                            data: &poisson.data,
-                            design: &poisson.design,
-                            normalizers: &poisson.normalizers,
+                        pulp::Arch::new().dispatch(LinkEval::<_, false> {
+                            regression: &poisson,
                             x: &x,
                             g,
                             scores: &mut Scores::new(columns),
@@ -584,9 +536,8 @@ mod execution_tests {
             )
             .unwrap();
             compare(&logit, &[0.2, -0.3], |g| {
-                pulp::Arch::new().dispatch(LogitEval {
-                    data: &logit.data,
-                    design: &logit.design,
+                pulp::Arch::new().dispatch(LinkEval::<_, false> {
+                    regression: &logit,
                     x: &[0.2, -0.3],
                     g,
                     scores: &mut Scores::new(2),
@@ -596,10 +547,8 @@ mod execution_tests {
                 PoissonLogRegression::new(RegressionData::new(2, design, vec![2; rows]).unwrap())
                     .unwrap();
             compare(&poisson, &[0.2, -0.3], |g| {
-                pulp::Arch::new().dispatch(PoissonEval {
-                    data: &poisson.data,
-                    design: &poisson.design,
-                    normalizers: &poisson.normalizers,
+                pulp::Arch::new().dispatch(LinkEval::<_, false> {
+                    regression: &poisson,
                     x: &[0.2, -0.3],
                     g,
                     scores: &mut Scores::new(2),

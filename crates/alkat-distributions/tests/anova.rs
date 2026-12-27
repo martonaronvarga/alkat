@@ -1,5 +1,7 @@
 //! Gaussian ANOVA checks independent of the production contrast and block layout.
-use alkat_distributions::modeling::anova::{Anova, AnovaError, Factor, Integration, Term};
+use alkat_distributions::modeling::anova::{
+    Anova, AnovaError, AnovaPartition, Factor, Integration, Term,
+};
 use alkat_math::matrix::{RowMajor, cholesky_in_place};
 
 const Y: [f64; 12] = [
@@ -799,4 +801,185 @@ fn anova_gain_threshold_requires_a_feasible_reference() {
     assert_eq!(model.plan().schedule, grouped);
     assert_eq!(trace[0].rejection, Some(SamplingRejection::Parameters));
     assert!(bind(&[(dense, price(1.)), (grouped, price(f64::NAN))], policy).is_err());
+}
+
+#[test]
+fn shared_block_moments_preserve_weight_and_ratio_diagnostics()
+-> Result<(), Box<dyn std::error::Error>> {
+    let factors = [Factor::Fixed(&A), Factor::Fixed(&B), Factor::Random(&GROUP)];
+    let terms = [
+        Term::new(&[0]),
+        Term::new(&[1]),
+        Term::new(&[2]),
+        Term::new(&[0, 2]),
+    ];
+    for terms in [&terms[..], &terms[..2]] {
+        let model = Anova::new(&Y, &factors, terms)?;
+        let settings = Integration {
+            draws: 513,
+            seed: 163,
+        };
+        let reference = model.compare_all_shared(4, settings)?;
+        for blocks in [1, 3, 7, 256] {
+            let plan = AnovaPartition::new(&model, 4, blocks)?;
+            let mut work = plan.evaluator();
+            let mut waves = 0;
+            let actual = plan.compare(settings, |request, replies| {
+                waves += 1;
+                for (id, reply) in replies.chunks_exact_mut(plan.layout().2).enumerate().rev() {
+                    work(id, request, reply).unwrap();
+                }
+                Ok(())
+            })?;
+            assert_eq!(waves, 3);
+            assert_eq!(actual.len(), reference.len());
+            for (a, b) in reference.iter().zip(actual) {
+                assert!((a.log_bf - b.log_bf).abs() < 2e-13);
+                assert!((a.mcse - b.mcse).abs() < 2e-13);
+                for (x, y) in [(&a.numerator, b.numerator), (&a.denominator, b.denominator)] {
+                    assert_eq!(x.terms, y.terms);
+                    assert!((x.log_bf - y.log_bf).abs() < 2e-13);
+                    assert!((x.mcse - y.mcse).abs() < 2e-13);
+                    assert!((x.effective_draws - y.effective_draws).abs() < 2e-10);
+                    assert!((x.max_weight - y.max_weight).abs() < 2e-13);
+                }
+            }
+        }
+        let plan = AnovaPartition::new(&model, 4, 3)?;
+        let mut work = plan.evaluator();
+        let mut slot = vec![0.; plan.layout().2];
+        assert!(work(3, &[1.; 6], &mut slot).is_err());
+        assert!(work(0, &[], &mut slot).is_err());
+        for count in [0, 257, usize::MAX] {
+            assert!(AnovaPartition::new(&model, 4, count).is_err());
+        }
+        assert!(AnovaPartition::new(&model, 3, 1).is_err());
+        assert_eq!(
+            plan.compare(
+                Integration {
+                    draws: 1,
+                    ..settings
+                },
+                |_, _| unreachable!()
+            ),
+            Err(AnovaError::Integration)
+        );
+        let mut previous = Vec::new();
+        assert_eq!(
+            plan.compare(settings, |request, replies| {
+                if previous.is_empty() {
+                    for (id, slot) in replies.chunks_exact_mut(plan.layout().2).enumerate() {
+                        work(id, request, slot).unwrap();
+                    }
+                    previous.extend_from_slice(replies);
+                } else {
+                    replies.copy_from_slice(&previous);
+                }
+                Ok(())
+            }),
+            Err(AnovaError::Exchange)
+        );
+        for failure in 0..4 {
+            let result = plan.compare(settings, |request, replies| {
+                let width = plan.layout().2;
+                for (id, reply) in replies.chunks_exact_mut(width).enumerate() {
+                    work(id, request, reply).unwrap();
+                }
+                match failure {
+                    0 => replies.copy_within(..width, width),
+                    1 => replies[1] += 1.,
+                    2 => replies[5] = f64::NAN,
+                    _ => return Err(std::io::Error::other("lost worker")),
+                }
+                Ok(())
+            });
+            assert_eq!(result, Err(AnovaError::Exchange));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn balanced_precision_integral_matches_direct_variance_integration() {
+    // Three subjects, two binary factors in permuted order and non-dense labels.
+    let subject = [40, 2, 19, 40, 2, 19, 40, 2, 19, 40, 2, 19];
+    let b = [7, 7, 7, 8, 8, 8, 8, 8, 8, 7, 7, 7];
+    let factors = [
+        Factor::Random(&subject),
+        Factor::Fixed(&b),
+        Factor::Fixed(&A),
+    ];
+    let scale = 0.81;
+    let terms = [Term::new(&[0]).with_scale(scale)];
+    let design = Anova::new(&Y, &factors, &terms).unwrap();
+    let bank = design.balanced_log_bfs(1).unwrap();
+    assert_eq!(bank[0].terms, [0]);
+    // Midpoint integration over the original g prior with the general
+    // Gaussian conditional, independent of the precision factorization.
+    let h = 10. / 4096.;
+    let mut total = 0.;
+    for i in 0..4096 {
+        let x = h * (i as f64 + 0.5);
+        let point = design.log_bf_at(&[0], &[(scale / x).powi(2)]).unwrap();
+        total += (point - 0.5 * x * x).exp();
+    }
+    let reference = (total * h * std::f64::consts::FRAC_2_PI.sqrt()).ln();
+    assert!((bank[0].log_bf - reference).abs() < 1e-10);
+    assert!(bank[0].order_difference < 1e-9);
+    assert_eq!(design.balanced_log_bfs(0), Err(AnovaError::ModelLimit));
+    let unresolved = Anova::new(&Y, &factors, &[Term::new(&[0]).with_scale(1e-10)]).unwrap();
+    assert_eq!(unresolved.balanced_log_bfs(1), Err(AnovaError::Integration));
+    let mut duplicate = b;
+    duplicate[0] = 8;
+    let invalid = Anova::new(
+        &Y,
+        &[factors[0], Factor::Fixed(&duplicate), factors[2]],
+        &terms,
+    )
+    .unwrap();
+    assert_eq!(invalid.balanced_log_bfs(1), Err(AnovaError::Model));
+    let zero_residual = Anova::new(&A.map(|v| v as f64), &factors, &terms).unwrap();
+    assert_eq!(
+        zero_residual.balanced_log_bfs(1),
+        Err(AnovaError::Integration)
+    );
+}
+
+#[test]
+fn balanced_main_effect_slopes_keep_the_interaction_contrast() {
+    let a: Vec<_> = (0..48).map(|i| (i / 2) % 2).collect();
+    let b: Vec<_> = (0..48).map(|i| i % 2).collect();
+    let id: Vec<_> = (0..48).map(|i| i / 4).collect();
+    // Interaction deviations sum to zero. The fixed interaction integrates
+    // independently to 2 exp(3/2) Phi(-sqrt(3)) under the medium scale.
+    let y: Vec<_> = (0..48)
+        .map(|i| ((i * 11) % 7) as f64 + id[i] as f64 / 4.)
+        .collect();
+    let mut y = y;
+    for (j, row) in y.chunks_exact_mut(4).enumerate() {
+        row[3] = row[1] + row[2] - row[0] + (j as f64 - 5.5);
+    }
+    let factors = [Factor::Fixed(&a), Factor::Fixed(&b), Factor::Random(&id)];
+    let terms = [
+        Term::new(&[0]),
+        Term::new(&[1]),
+        Term::new(&[2]),
+        Term::new(&[0, 1]),
+        Term::new(&[0, 2]),
+        Term::new(&[1, 2]),
+    ];
+    for end in [4, 6] {
+        let design = Anova::new(&y, &factors, &terms[..end]).unwrap();
+        let bank = design.balanced_log_bfs(5).unwrap();
+        assert_eq!(bank.len(), 5);
+        assert!(
+            bank.iter()
+                .all(|model| model.terms.contains(&2) && model.terms.contains(&4) == (end == 6))
+        );
+        let ratio = bank[4].log_bf - bank[3].log_bf;
+        assert!(
+            (ratio - (1.5 + libm::erfc(1.5_f64.sqrt()).ln())).abs() < 1e-10,
+            "{ratio}"
+        );
+    }
 }

@@ -21,6 +21,49 @@ def fit():
 
 
 class LogitFitTests(unittest.TestCase):
+    def test_live_prices_charge_only_real_kernels_and_reject_wrong_replay_counts(self):
+        study5 = study.LIVE_REPLAY
+        data = {a: [probe(12)] * study5.rounds for a in study5.fixed}
+        data["joint.narrow"] = [probe(8)] * study5.rounds
+        data["joint.live"] = [probe(4)] * study5.rounds
+        data["joint.portfolio3"] = [probe(1)] * study5.rounds
+        for n in study.LIVE:
+            p = study.prices(n, data)
+            self.assertEqual(study.seeds(n), (195010, 195110))
+            self.assertEqual(p["version"], "ordered-logit-5")
+            prior = ("repeated" if n in (208, 312) else
+                     "partial" if n in (252, 380) else "narrow")
+            live = "narrow" if n == 424 else "live"
+            self.assertEqual(study.fixed_route(n, "joint.portfolio2"), prior)
+            self.assertEqual(study.fixed_route(n, "joint.portfolio3"), live)
+            self.assertEqual(set(p["arms"]), {"authored", "rows", "affine", "narrow", prior, live})
+            self.assertEqual(study.winner(p), live)
+            self.assertEqual(study.probe_arm(n, "joint.ranked", live), "joint." + live)
+        replay = dict(rows=380, evaluations=145, index_bytes=6080)
+        def verify(receipt):
+            r = dict(fit(), route="live", report_values=16*380, replay=receipt)
+            return study.validate_fit(r, 380, [0.5]*3, "live", 6000)
+        self.assertTrue(verify(replay))
+        for invalid in [None, dict(replay, evaluations=95), dict(replay, index_bytes=0), dict(replay, rows=381)]:
+            with self.assertRaises(ValueError):
+                verify(invalid)
+
+    def test_live_policy_must_beat_informed_live_dispatch(self):
+        cases = {}
+        for n in study.LIVE:
+            times = dict.fromkeys(study.LIVE_REPLAY.arms, 125)
+            times["joint.live"] = times["joint.portfolio3"] = 100
+            fits = {a: dict(elapsed_ns=t, paired={b: times[b]/t for b in study.LIVE_FIXED},
+                            route="rows" if a == "joint.ranked" else study.fixed_route(n, a))
+                    for a, t in times.items()}
+            stage = dict(accepted=True, fits=fits, probe={a: probe(1.) for a in study.LIVE_FIXED})
+            cases[str(n)] = dict(tuning_ns=10, passes={p: deepcopy(stage) for p in study.PASSES})
+        report = study.summarize(cases, "measure")
+        for result in report["passes"].values():
+            self.assertTrue(result["portfolio_passed"])
+            self.assertFalse(result["beats_direct"])
+        self.assertFalse(report["portfolio_qualified"])
+
     def test_partial_prices_include_only_feasible_kernels_and_preserve_v1(self):
         study4 = study.PARTIAL_REPLAY
         data = {a: [probe(12)] * study4.rounds for a in study4.fixed}

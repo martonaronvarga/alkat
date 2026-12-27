@@ -126,6 +126,9 @@ fn marginal_groups_match_the_full_model_and_analytic_score_across_workers() -> R
                 })
                 .collect::<std::io::Result<Vec<_>>>()?;
             let width = ranks[0].packet_bytes();
+            assert_eq!(plan.score_layout(workers)?, (16, width));
+            assert!(plan.score_layout(0).is_err());
+            assert!(plan.score_layout(usize::MAX).is_err());
             let mut bytes = vec![0; width * workers];
             for (epoch, at) in [[-0.0, 0.2], [1.75, 4.]].into_iter().enumerate() {
                 let request = plan.at(epoch as u64, &at)?;

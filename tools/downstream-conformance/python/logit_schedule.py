@@ -3,13 +3,14 @@ from math import exp, fsum, log1p
 
 REPEATED = {160: 2, 193: 4, 248: 8, 319: 13, 384: 24, 448: 56}
 MIXED = {144: 3, 176: 23, 224: 28, 288: 288, 328: 41, 368: 47, 432: 19, 464: 116}
+LIVE = {208: 16, 252: 63, 312: 39, 380: 95, 424: 424}
 PARTIAL = {152: 19, 200: 26, 272: 68, 336: 120, 392: 344, 480: 480}
 
 
 def means(n, steps=256, radius=4):
     # Collapse only the independent oracle by covariate and outcome.
-    if n in PARTIAL:
-        groups = PARTIAL[n]
+    if n in PARTIAL or n in LIVE:
+        groups = (PARTIAL if n in PARTIAL else LIVE)[n]
         xs = [2.75*j/(groups-1) - 1.375 for j in range(groups)]
         rates = [63 + 95*j//(groups-1) for j in range(groups)]
     elif n in MIXED:
@@ -33,12 +34,12 @@ def means(n, steps=256, radius=4):
         raise ValueError("unregistered fixture")
     counts = [[0, 0] for _ in xs]
     for i in range(n):
-        if n in PARTIAL:
+        if n in PARTIAL or n in LIVE:
             if n == 336:
                 # Interleave eight common predictors with 112 singletons.
                 j = 17 * (8 + i//3 if i % 3 == 0 else i % 8) % groups
             else:
-                j = i * groups // n if n == 272 else i % groups
+                j = i * groups // n if n in (252, 272) else i % groups
             y = (97*i + 31*(i % 7) + 13) % 223 < rates[j]
         elif n in MIXED:
             j = i * groups // n if n in (176, 328, 464) else i % groups
@@ -63,7 +64,7 @@ def means(n, steps=256, radius=4):
 
 
 def reference(n):
-    if n in MIXED or n in PARTIAL:
+    if n in MIXED or n in PARTIAL or n in LIVE:
         fine = means(n, 128, 2.75)
         expanded = means(n, 192, 3.25)
     else:
@@ -77,5 +78,5 @@ def reference(n):
 if __name__ == "__main__":
     import json
     import sys
-    sizes = [int(arg) for arg in sys.argv[1:]] or (128, 257, 512, 129, 256, 511, *REPEATED, *MIXED, *PARTIAL)
+    sizes = [int(arg) for arg in sys.argv[1:]] or (128, 257, 512, 129, 256, 511, *REPEATED, *MIXED, *PARTIAL, *LIVE)
     print(json.dumps({n: reference(n) for n in sizes}))

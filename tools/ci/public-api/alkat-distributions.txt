@@ -228,6 +228,7 @@ pub mod alkat_distributions::modeling
 pub mod alkat_distributions::modeling::anova
 #[non_exhaustive] pub enum alkat_distributions::modeling::anova::AnovaError
 pub alkat_distributions::modeling::anova::AnovaError::Data
+pub alkat_distributions::modeling::anova::AnovaError::Exchange
 pub alkat_distributions::modeling::anova::AnovaError::Gaussian(alkat_distributions::modeling::GroupedGaussianError)
 pub alkat_distributions::modeling::anova::AnovaError::Integration
 pub alkat_distributions::modeling::anova::AnovaError::Model
@@ -273,6 +274,8 @@ pub fn alkat_distributions::modeling::anova::Factor<'a>::fmt(&self, f: &mut core
 impl<'a> core::marker::Copy for alkat_distributions::modeling::anova::Factor<'a>
 pub struct alkat_distributions::modeling::anova::Anova
 impl alkat_distributions::modeling::anova::Anova
+pub fn alkat_distributions::modeling::anova::Anova::balanced_log_bfs(&self, max_models: usize) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::QuadratureEvidence>, alkat_distributions::modeling::anova::AnovaError>
+impl alkat_distributions::modeling::anova::Anova
 pub fn alkat_distributions::modeling::anova::Anova::compare(&self, numerator: &[usize], denominator: &[usize], settings: alkat_distributions::modeling::anova::Integration) -> core::result::Result<alkat_distributions::modeling::anova::Comparison, alkat_distributions::modeling::anova::AnovaError>
 pub fn alkat_distributions::modeling::anova::Anova::compare_all(&self, max_models: usize, settings: alkat_distributions::modeling::anova::Integration) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
 pub fn alkat_distributions::modeling::anova::Anova::compare_all_with_execution(&self, max_models: usize, settings: alkat_distributions::modeling::anova::Integration, execution: alkat_core::model::Execution<'_>) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
@@ -296,6 +299,13 @@ impl alkat_distributions::modeling::anova::Anova
 pub fn alkat_distributions::modeling::anova::Anova::with_costs(y: &[f64], factors: &[alkat_distributions::modeling::anova::Factor<'_>], terms: &[alkat_distributions::modeling::anova::Term<'_>], quotes: &[(alkat_distributions::modeling::anova::Schedule, alkat_core::model::cost::ExecutionCost)], policy: alkat_core::model::cost::ExecutionPolicy) -> core::result::Result<(Self, alloc::vec::Vec<alkat_distributions::modeling::anova::ScheduleDecision>), (alkat_distributions::modeling::anova::AnovaError, alloc::vec::Vec<alkat_distributions::modeling::anova::ScheduleDecision>)>
 impl core::clone::Clone for alkat_distributions::modeling::anova::Anova
 pub fn alkat_distributions::modeling::anova::Anova::clone(&self) -> alkat_distributions::modeling::anova::Anova
+pub struct alkat_distributions::modeling::anova::AnovaPartition<'a>
+impl<'a> alkat_distributions::modeling::anova::AnovaPartition<'a>
+pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::compare(&self, settings: alkat_distributions::modeling::anova::Integration, gather: impl core::ops::function::FnMut(&[f64], &mut [f64]) -> std::io::error::Result<()>) -> core::result::Result<alloc::vec::Vec<alkat_distributions::modeling::anova::Comparison>, alkat_distributions::modeling::anova::AnovaError>
+pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::evaluator(&self) -> impl core::ops::function::FnMut(usize, &[f64], &mut [f64]) -> core::result::Result<(), alkat_distributions::modeling::anova::AnovaError> + '_
+pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::identity(&self) -> [u8; 32]
+pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::layout(&self) -> (usize, usize, usize)
+pub fn alkat_distributions::modeling::anova::AnovaPartition<'a>::new(model: &'a alkat_distributions::modeling::anova::Anova, max_models: usize, blocks: usize) -> core::result::Result<Self, alkat_distributions::modeling::anova::AnovaError>
 #[non_exhaustive] pub struct alkat_distributions::modeling::anova::Comparison
 pub alkat_distributions::modeling::anova::Comparison::denominator: alkat_distributions::modeling::anova::Evidence
 pub alkat_distributions::modeling::anova::Comparison::log_bf: f64
@@ -345,6 +355,17 @@ impl core::fmt::Debug for alkat_distributions::modeling::anova::Plan
 pub fn alkat_distributions::modeling::anova::Plan::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for alkat_distributions::modeling::anova::Plan
 impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::Plan
+#[non_exhaustive] pub struct alkat_distributions::modeling::anova::QuadratureEvidence
+pub alkat_distributions::modeling::anova::QuadratureEvidence::log_bf: f64
+pub alkat_distributions::modeling::anova::QuadratureEvidence::order_difference: f64
+pub alkat_distributions::modeling::anova::QuadratureEvidence::terms: alloc::vec::Vec<usize>
+impl core::clone::Clone for alkat_distributions::modeling::anova::QuadratureEvidence
+pub fn alkat_distributions::modeling::anova::QuadratureEvidence::clone(&self) -> alkat_distributions::modeling::anova::QuadratureEvidence
+impl core::cmp::PartialEq for alkat_distributions::modeling::anova::QuadratureEvidence
+pub fn alkat_distributions::modeling::anova::QuadratureEvidence::eq(&self, other: &alkat_distributions::modeling::anova::QuadratureEvidence) -> bool
+impl core::fmt::Debug for alkat_distributions::modeling::anova::QuadratureEvidence
+pub fn alkat_distributions::modeling::anova::QuadratureEvidence::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alkat_distributions::modeling::anova::QuadratureEvidence
 pub struct alkat_distributions::modeling::anova::Schedule
 pub alkat_distributions::modeling::anova::Schedule::elimination: alkat_distributions::modeling::anova::Elimination
 pub alkat_distributions::modeling::anova::Schedule::pool: bool
@@ -525,6 +546,13 @@ pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::point(&self) -> &
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::rejected_extrapolations(&self) -> usize
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::squarem_step(&mut self) -> core::result::Result<bool, alkat_core::model::assembly::AssemblyError>
 pub fn alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>::step(&mut self) -> core::result::Result<bool, alkat_core::model::assembly::AssemblyError>
+pub struct alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>
+impl<'a> alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::evaluate(&self, block: usize, request: &[f64], out: &mut [f64]) -> core::result::Result<(), alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::fit(&self, start: &alkat_distributions::modeling::gaussian_lpa::LpaConstrainedPoint, squarem: bool, keep_going: impl core::ops::function::FnMut(&alkat_distributions::modeling::gaussian_lpa::LpaEm<'_>) -> bool, gather: impl core::ops::function::FnMut(&[f64], &mut [f64]) -> std::io::error::Result<()>) -> core::result::Result<alkat_distributions::modeling::gaussian_lpa::LpaEm<'a>, alkat_core::model::assembly::AssemblyError>
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::identity(&self) -> [u8; 32]
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::layout(&self) -> (usize, usize, usize)
+pub fn alkat_distributions::modeling::gaussian_lpa::LpaEmPartition<'a>::new(data: &'a alkat_distributions::modeling::gaussian_lpa::GaussianLpaData, spec: alkat_distributions::modeling::gaussian_lpa::GaussianLpaSpec, blocks: usize) -> core::result::Result<Self, alkat_core::model::assembly::AssemblyError>
 pub struct alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit
 pub alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit::iterations: usize
 pub alkat_distributions::modeling::gaussian_lpa::LpaGeneratedFit::log_likelihood: core::option::Option<f64>
@@ -2713,6 +2741,7 @@ pub fn alkat_distributions::scalar::PoissonLog::log_prob(&self, k: &u64) -> core
 pub fn alkat_distributions::scalar::PoissonLog::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::scalar::PoissonLog::support(&self) -> alkat_core::distribution::Support
 impl alkat_core::distribution::ParameterScore for alkat_distributions::scalar::PoissonLog
+pub fn alkat_distributions::scalar::PoissonLog::log_prob_parameter_score(&self, k: &u64, out: &mut [f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::scalar::PoissonLog::parameter_count(&self) -> usize
 pub fn alkat_distributions::scalar::PoissonLog::parameter_score(&self, k: &u64, out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
 impl alkat_core::distribution::Sample for alkat_distributions::scalar::PoissonLog
@@ -4555,6 +4584,7 @@ pub fn alkat_distributions::scalar::PoissonLog::log_prob(&self, k: &u64) -> core
 pub fn alkat_distributions::scalar::PoissonLog::reference_measure(&self) -> alkat_core::distribution::ReferenceMeasure
 pub fn alkat_distributions::scalar::PoissonLog::support(&self) -> alkat_core::distribution::Support
 impl alkat_core::distribution::ParameterScore for alkat_distributions::scalar::PoissonLog
+pub fn alkat_distributions::scalar::PoissonLog::log_prob_parameter_score(&self, k: &u64, out: &mut [f64]) -> core::result::Result<f64, alkat_core::distribution::DistributionError>
 pub fn alkat_distributions::scalar::PoissonLog::parameter_count(&self) -> usize
 pub fn alkat_distributions::scalar::PoissonLog::parameter_score(&self, k: &u64, out: &mut [f64]) -> core::result::Result<(), alkat_core::distribution::DistributionError>
 impl alkat_core::distribution::Sample for alkat_distributions::scalar::PoissonLog

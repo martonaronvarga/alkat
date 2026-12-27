@@ -122,7 +122,7 @@ pub(super) fn anchors(bound: &BoundProgram, network: &Network) -> Option<Anchors
         }
         if active[i] {
             for j in call
-                .retained_primals()
+                .transpose_primals()
                 .map(|v| owners[v.node])
                 .collect::<BTreeSet<_>>()
             {
@@ -624,7 +624,7 @@ impl Walk<'_> {
         if let Op::Input(k) = node.op {
             site.copy(seed, Slice(Gradient, p.inputs[k].start), n)?;
         } else {
-            for v in p.facts.lowered.call(i)?.retained_primals() {
+            for v in p.facts.lowered.call(i)?.transpose_primals() {
                 site.residuals
                     .insert(self.primal(v.node)?, self.retained(v.node, d))?;
             }
@@ -641,15 +641,18 @@ impl Walk<'_> {
                 false,
             )?;
             match &node.op {
-                Op::Unary(_, v) => {
-                    self.mapped_read(site, v.node, &Map::Identity, false)?;
-                    self.mapped_read(site, i, &Map::Identity, false)?;
+                Op::Unary(op, v) => {
+                    if let Some(id) = op.slope_read(v.node, i) {
+                        self.mapped_read(site, id, &Map::Identity, false)?;
+                    }
                     self.contribute(site, v.node, &Map::Identity, write)?;
                 }
                 Op::Sum(v) => self.contribute(site, v.node, &Map::Identity, write)?,
                 Op::Binary(b) => {
                     for (v, map) in [(b.a, &b.left), (b.b, &b.right)] {
-                        self.mapped_read(site, v.node, map, false)?;
+                        if b.kind.reads_primals() {
+                            self.mapped_read(site, v.node, map, false)?;
+                        }
                         self.contribute(site, v.node, map, AdjointWrite::Add)?;
                     }
                 }

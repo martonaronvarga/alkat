@@ -20,7 +20,7 @@ mod information;
 mod point;
 mod relative;
 mod scoring;
-pub use em::{LpaEm, LpaEmMap};
+pub use em::{LpaEm, LpaEmMap, LpaEmPartition};
 pub use fitted::{FittedGaussianLpa, LpaClassification, LpaPrediction};
 pub use generated::{
     LpaGeneratedError, LpaGeneratedFit, LpaGeneratedSample, LpaGeneratedServer, LpaGeneratedStop,

@@ -349,7 +349,17 @@ type ErasedRowTile = dyn Fn(usize, &[f64], &mut [f64], &mut [f64]) -> Result<(),
 type RetainedRowScores = dyn Fn(&mut Workspace) -> Result<&mut [f64], E> + Send + Sync;
 
 #[cfg(alkat_l42_joint)]
+pub(in crate::model) struct SharedAdmission {
+    pub qualify: fn(
+        &AffinePredictor,
+        LikelihoodSamplingRequest<'_>,
+    ) -> Result<(), crate::model::assembly::SamplingRejection>,
+    pub replay_safe: fn(&crate::model::assembly::PrimitiveMetadata) -> bool,
+}
+
+#[cfg(alkat_l42_joint)]
 struct OrderedRows {
+    shared: Option<SharedAdmission>,
     evaluate: Box<ErasedRowTile>,
     retained_scores: Box<RetainedRowScores>,
 }
@@ -397,6 +407,33 @@ impl LikelihoodRowInputs<'_> {
 }
 
 impl BoundProgram {
+    #[cfg(alkat_l42_joint)]
+    pub(in crate::model) fn shared_admission(&self, row: usize) -> Option<&SharedAdmission> {
+        self.plan
+            .nodes
+            .get(row)?
+            .native_block()?
+            .rows
+            .as_ref()?
+            .shared
+            .as_ref()
+    }
+
+    #[cfg(alkat_l42_joint)]
+    pub(in crate::model) fn run_row_tile(
+        &self,
+        row: usize,
+        start: usize,
+        input: &[f64],
+        out: &mut [f64],
+        scores: &mut [f64],
+    ) -> Result<(), E> {
+        self.plan.nodes[row]
+            .native_block()
+            .ok_or(E::Shape)?
+            .row_tile(start, input, out, scores)
+    }
+
     pub(in crate::model) fn likelihood_output(&self) -> usize {
         self.plan.output.node
     }
@@ -673,11 +710,43 @@ impl RegionBuilder {
             return Err(E::Shape);
         }
         call.rows = Some(Box::new(OrderedRows {
+            shared: None,
             evaluate: Box::new(rule),
             retained_scores: Box::new(move |work| {
                 Ok(scores(work.downcast_mut::<W>().ok_or(E::Shape)?))
             }),
         }));
+        Ok(())
+    }
+
+    /// Permit this pure row implementation to share a checked affine
+    /// predictor. The law also decides which retained primitives may replay.
+    #[cfg(alkat_l42_joint)]
+    #[doc(hidden)]
+    pub fn allow_shared_rows(
+        &mut self,
+        output: Value,
+        qualify: fn(
+            &AffinePredictor,
+            LikelihoodSamplingRequest<'_>,
+        ) -> Result<(), crate::model::assembly::SamplingRejection>,
+        replay_safe: fn(&crate::model::assembly::PrimitiveMetadata) -> bool,
+    ) -> Result<(), E> {
+        self.node(output)?;
+        let Op::Registered(op) = &mut self.nodes[output.node].op else {
+            return Err(E::Shape);
+        };
+        let Operation::Native(call) = op.as_mut() else {
+            return Err(E::Shape);
+        };
+        let rows = call.rows.as_mut().ok_or(E::Shape)?;
+        if rows.shared.is_some() {
+            return Err(E::Shape);
+        }
+        rows.shared = Some(SharedAdmission {
+            qualify,
+            replay_safe,
+        });
         Ok(())
     }
 

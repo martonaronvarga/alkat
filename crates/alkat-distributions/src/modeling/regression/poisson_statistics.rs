@@ -1,7 +1,7 @@
 //! Sufficient statistics for Poisson batches with one common linear predictor.
 //! Inspired by Pichler/Jewson/Avalos-Pacheco (2025), §2.1/§3.4. Distinct design
 //! rows still need parameter-dependent rates; their fused row kernel is retained.
-use super::{CompensatedSum, E, PoissonEval, RegressionData};
+use super::{CompensatedSum, E, PoissonLogRegression, RegressionData, kernels::LinkEval};
 
 pub(super) struct PoissonStatistics {
     count: f64,
@@ -41,15 +41,19 @@ impl PoissonStatistics {
 }
 
 pub(super) struct Evaluate<'a> {
-    pub(super) evaluation: PoissonEval<'a>,
+    pub(super) evaluation: LinkEval<'a, PoissonLogRegression, false>,
     pub(super) statistics: &'a PoissonStatistics,
 }
 impl pulp::WithSimd for Evaluate<'_> {
     type Output = Result<f64, E>;
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
-        let PoissonEval {
-            data, x, g, scores, ..
+        let LinkEval {
+            regression,
+            x,
+            g,
+            scores,
         } = self.evaluation;
+        let data = regression.data();
         let eta = data.linear_predictor(0, x);
         // Limit the optimization, not the model. Extreme states retry the
         // unchanged row evaluator, including underflow and typed failures.
@@ -93,7 +97,7 @@ impl pulp::WithSimd for Evaluate<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modeling::regression::{RegressionExecution, Scores, kernels::Design};
+    use crate::modeling::regression::{RegressionExecution, Scores};
 
     #[test]
     fn common_statistics_match_rows_and_decline_any_different_design_or_offset() {
@@ -115,21 +119,20 @@ mod tests {
                     .map(|&y| statrs::function::gamma::ln_gamma(y as f64 + 1.))
                     .collect();
                 let statistics = PoissonStatistics::new(&data, &constants).unwrap();
-                let mut design = Design::new(&data).unwrap();
+                let mut regression = PoissonLogRegression::new(data.clone()).unwrap();
                 for execution in [RegressionExecution::Auto, RegressionExecution::Scalar] {
-                    design.set_execution(execution);
+                    regression.design.set_execution(execution);
                     for coordinate in [-1., 0.03, 1.] {
                         let x = vec![coordinate; p];
                         let mut g = vec![17.; p];
                         let mut h = vec![0.; p];
                         let mut scratch = Scores::new(p);
-                        let value = design
+                        let value = regression
+                            .design
                             .plan
                             .dispatch(Evaluate {
-                                evaluation: PoissonEval {
-                                    data: &data,
-                                    design: &design,
-                                    normalizers: &constants,
+                                evaluation: LinkEval::<_, false> {
+                                    regression: &regression,
                                     x: &x,
                                     g: &mut g,
                                     scores: &mut scratch,
@@ -137,12 +140,11 @@ mod tests {
                                 statistics: &statistics,
                             })
                             .unwrap();
-                        let reference = design
+                        let reference = regression
+                            .design
                             .plan
-                            .dispatch(PoissonEval {
-                                data: &data,
-                                design: &design,
-                                normalizers: &constants,
+                            .dispatch(LinkEval::<_, false> {
+                                regression: &regression,
                                 x: &x,
                                 g: &mut h,
                                 scores: &mut scratch,
@@ -185,17 +187,16 @@ mod tests {
             .map(|&y| statrs::function::gamma::ln_gamma(y as f64 + 1.))
             .collect();
         let statistics = PoissonStatistics::new(&data, &constants).unwrap();
-        let design = Design::new(&data).unwrap();
+        let regression = PoissonLogRegression::new(data).unwrap();
         for q in [1e12_f64.ln(), -1000., 1000., f64::MAX] {
             let mut g = [17.];
             assert!(
-                design
+                regression
+                    .design
                     .plan
                     .dispatch(Evaluate {
-                        evaluation: PoissonEval {
-                            data: &data,
-                            design: &design,
-                            normalizers: &constants,
+                        evaluation: LinkEval::<_, false> {
+                            regression: &regression,
                             x: &[q],
                             g: &mut g,
                             scores: &mut Scores::new(1)

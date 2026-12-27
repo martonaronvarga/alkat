@@ -1,6 +1,6 @@
 //! A synchronous constrained model for the caller's existing inference loop.
 use super::State;
-use crate::{Command, Config, Exit, Rank, Stream, TaskResult, invoke, with_stream};
+use crate::{Config, Exit, Protocol, Rank, Stream, TaskResult, invoke, with_stream};
 use alkat::{
     analysis::campaign::LikelihoodPartition,
     model::{ComposedObjective, ConstrainedModel, Execution, ModelError, TransformedTarget},
@@ -159,16 +159,10 @@ pub fn run_inference(
     with_stream(
         config,
         |rank| State::new(rank, config, build(rank)?, objective),
-        Some(State::exchange(2)),
-        |world, mut stream| {
+        Some(State::exchange(Protocol::Inference)),
+        |world, stream| {
             if world.rank() != 0 {
-                loop {
-                    if let ControlFlow::Break(exit) =
-                        stream.step(world, Ok(Command::Stop), State::work)?
-                    {
-                        return Ok(exit);
-                    }
-                }
+                return stream.serve(world, State::work);
             }
             let worker = &stream.state.worker;
             let mut target_id = String::from("alkat-resident/1/");
@@ -185,21 +179,14 @@ pub fn run_inference(
                     failed: None,
                 }),
             };
-            let decision = invoke(|| driver(&root)).map(|flow| match flow {
-                ControlFlow::Continue(()) => Command::Stop,
-                ControlFlow::Break(()) => Command::Cancel,
-            });
-            let mut requests = root
+            let decision = invoke(|| driver(&root));
+            let requests = root
                 .requests
                 .into_inner()
                 .unwrap_or_else(|e| e.into_inner());
-            if let Some(error) = requests.failed {
-                return Err(error);
-            }
-            match requests.stream.step(world, decision, State::work)? {
-                ControlFlow::Break(exit) => Ok(exit),
-                ControlFlow::Continue(()) => unreachable!("terminal control command"),
-            }
+            requests
+                .stream
+                .finish(world, decision, requests.failed, State::work)
         },
     )
 }

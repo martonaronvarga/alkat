@@ -10,6 +10,7 @@ pub mod modeling;
 pub mod multivariate;
 /// Common probability laws and Wiener model construction types.
 pub mod prelude;
+mod quadrature;
 pub mod scalar;
 pub mod wiener;
 pub use gaussian::StandardNormalTarget;

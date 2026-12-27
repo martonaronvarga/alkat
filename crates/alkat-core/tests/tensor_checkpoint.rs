@@ -360,3 +360,86 @@ fn nested_scan_curvature_matches_a_dense_recurrence_across_checkpoints() {
         }
     }
 }
+
+#[test]
+fn reverse_demand_checkpoint_replay_keeps_branch_local_input_and_output_versions() {
+    const STEPS: usize = 257;
+    fn side(negative: bool) -> BoundProgram {
+        let mut b = ModelBuilder::new().region();
+        let row = b.input("row", Shape::scalar()).unwrap();
+        let v = if negative {
+            // The derivative reads the positive input of log.
+            let v = b.unary(UnaryOp::Neg, row).unwrap();
+            b.unary(UnaryOp::Log, v).unwrap()
+        } else {
+            // The derivative reads the result of sqrt.
+            b.unary(UnaryOp::Sqrt, row).unwrap()
+        };
+        let mut out = v;
+        for _ in 0..4 {
+            out = b.gather(out, Shape::scalar(), vec![0]).unwrap();
+            out = b.unary(UnaryOp::Neg, out).unwrap();
+        }
+        b.compile(out).unwrap().bind(&[]).unwrap()
+    }
+    let mut b = ModelBuilder::new().region();
+    let carry = b.input("carry", Shape::scalar()).unwrap();
+    let row = b.input("row", Shape::scalar()).unwrap();
+    let zero = b.constant(Shape::scalar(), vec![0.]).unwrap();
+    let term = b
+        .cond(row, zero, Comparison::Less, &[row], side(true), side(false))
+        .unwrap();
+    let result = b.binary(BinaryOp::Add, carry, term).unwrap();
+    let body = b.compile(result).unwrap().bind(&[]).unwrap();
+    let scan = |replay| {
+        let mut b = ModelBuilder::new().region();
+        let start = b.constant(Shape::scalar(), vec![0.]).unwrap();
+        let rows = b.input("rows", shape(&[STEPS])).unwrap();
+        let out = if replay {
+            b.checkpointed_scan(start, rows, &[], body.clone())
+        } else {
+            b.scan(start, rows, &[], body.clone())
+        }
+        .unwrap();
+        b.compile(out).unwrap().bind(&[]).unwrap()
+    };
+    let p = scan(true);
+    let full = scan(false);
+    assert!(p.workspace_bytes() < full.workspace_bytes() / 2);
+    let mut work = p.workspace();
+    let mut reference = full.workspace();
+    let h = p.potential_hvp_target().unwrap();
+    let mut jvp = p.jvp(&[true]).unwrap();
+    for phase in [0, 1, 0] {
+        let x = std::array::from_fn::<_, STEPS, _>(|i| if (i + phase) % 2 == 0 { -2. } else { 4. });
+        let (mut out, mut original, mut grad, mut expected, mut curvature) =
+            ([0.], [0.], [0.; STEPS], [0.; STEPS], [0.; STEPS]);
+        full.value_and_vjp(&x, &[1.], &mut original, &mut expected, &mut reference)
+            .unwrap();
+        let calls = allocation_counter::measure(|| {
+            p.value_and_vjp(&x, &[1.], &mut out, &mut grad, &mut work)
+                .unwrap()
+        });
+        assert_eq!(calls.count_total, 0);
+        assert_eq!(out.map(f64::to_bits), original.map(f64::to_bits));
+        assert_eq!(grad, expected);
+        let direction = [1.; STEPS];
+        let mut tangent = [0.];
+        jvp.value_and_jvp(&x, &[Some(&direction)], &mut out, &mut tangent)
+            .unwrap();
+        assert_eq!(tangent[0], grad.iter().sum::<f64>());
+        evaluate_hvp(&h, &x, &direction, &mut curvature).unwrap();
+        for i in 0..STEPS {
+            assert_eq!(grad[i], if x[i] < 0. { -0.5 } else { 0.25 });
+            assert_eq!(curvature[i], if x[i] < 0. { 0.25 } else { 0.03125 });
+        }
+        let mut singular = x;
+        singular[STEPS / 2] = 0.;
+        assert!(
+            p.value_and_vjp(&singular, &[1.], &mut out, &mut grad, &mut work)
+                .is_err()
+        );
+        assert_eq!(out, original);
+        assert_eq!(grad, expected);
+    }
+}

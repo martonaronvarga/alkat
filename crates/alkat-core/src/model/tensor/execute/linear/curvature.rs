@@ -182,8 +182,11 @@ impl Rule<'_> {
         let ds = &after[..seed.len()];
         match self {
             Rule::Unary(kind, a) => {
-                let x = read(a);
-                let y = &values[p.nodes[node].primal_range()];
+                let primal = kind
+                    .slope_read(a.node, node)
+                    .map(|i| &values[p.nodes[i].primal_range()]);
+                let output = matches!(kind, UnaryOp::Sin | UnaryOp::Cos)
+                    .then(|| &values[p.nodes[node].primal_range()]);
                 let dx = direction(a);
                 let dy = direction(Value {
                     owner: p.owner,
@@ -191,23 +194,29 @@ impl Rule<'_> {
                 });
                 let dest = &mut before[p.nodes[a.node].range()];
                 for i in 0..seed.len() {
-                    let slope = || derivative(kind, x[i], y[i]);
+                    let v = primal.map_or(0., |r| r[i]);
+                    let slope = || derivative(kind, v);
                     let coefficient = |d: Option<&[f64]>| d.map_or(0., |t| t[i]);
                     dest[i] += scaled(ds[i], slope)
                         + scaled(seed[i], || {
-                            slope_direction(kind, x[i], y[i], coefficient(dx), coefficient(dy))
+                            slope_direction(
+                                kind,
+                                v,
+                                coefficient(output),
+                                coefficient(dx),
+                                coefficient(dy),
+                            )
                         });
                 }
             }
             Rule::Binary(b) => {
-                let a = read(b.a);
-                let r = read(b.b);
+                let inputs = b.kind.reads_primals().then(|| (read(b.a), read(b.b)));
                 let da = direction(b.a);
                 let dr = direction(b.b);
                 let lhs = p.nodes[b.a.node].start;
                 let rhs = p.nodes[b.b.node].start;
                 kernels::for_each_index(b, 0, seed.len(), |j, l, r_index| {
-                    let (x, y) = (a[l], r[r_index]);
+                    let (x, y) = inputs.map_or((0., 0.), |(a, r)| (a[l], r[r_index]));
                     let dx = da.map_or(0., |d| d[l]);
                     let dy = dr.map_or(0., |d| d[r_index]);
                     if active[b.a.node] {
@@ -284,20 +293,19 @@ impl Rule<'_> {
     }
 }
 
-fn slope_direction(kind: UnaryOp, x: f64, y: f64, dx: f64, dy: f64) -> f64 {
+fn slope_direction(kind: UnaryOp, v: f64, trig: f64, dx: f64, dy: f64) -> f64 {
     match kind {
         UnaryOp::Neg => 0.,
         UnaryOp::Exp => dy,
-        UnaryOp::Expm1 => scaled(dx, || derivative(kind, x, y)),
+        UnaryOp::Expm1 => scaled(dx, || derivative(kind, v)),
         UnaryOp::Log | UnaryOp::Log1p if dx != 0. => {
-            let slope = derivative(kind, x, y);
+            let slope = derivative(kind, v);
             -(dx * slope) * slope
         }
         UnaryOp::Log | UnaryOp::Log1p => 0.,
-        UnaryOp::Tanh => (-2. * y) * dy,
-        UnaryOp::Sin => -y * dx,
-        UnaryOp::Cos => -y * dx,
-        UnaryOp::Sqrt if dy != 0. => -(dy * derivative(kind, x, y) / y),
+        UnaryOp::Tanh => (-2. * v) * dy,
+        UnaryOp::Sin | UnaryOp::Cos => -trig * dx,
+        UnaryOp::Sqrt if dy != 0. => -(dy * derivative(kind, v) / v),
         UnaryOp::Sqrt => 0.,
     }
 }

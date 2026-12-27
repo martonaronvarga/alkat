@@ -27,7 +27,21 @@ impl Site {
     }
 }
 
+// Scoped identities survive cold matching. Coordinates or equal floating
+// point contents alone cannot prove a common producer on the next binding.
+#[cfg(alkat_l42_joint)]
+#[derive(Clone, Copy)]
+pub(super) struct Projection {
+    // Both products and designs must be actual tensor operations. Store
+    // their local IDs without another optional tag. Cut owns design.outer.
+    pub matrix: (usize, usize),
+    pub design_local: usize,
+    pub pack: usize,
+}
+
 pub(super) struct Cut {
+    #[cfg(alkat_l42_joint)]
+    pub projection: Projection,
     pub nodes: Box<[usize]>,
     pub complete: bool,
     pub report: (usize, usize, usize),
@@ -41,6 +55,8 @@ struct Matcher<'a, 'p> {
     formals: BTreeSet<(usize, usize)>,
     steps: usize,
     design: Option<usize>,
+    #[cfg(alkat_l42_joint)]
+    projection: Option<Projection>,
 }
 
 impl<'a> Matcher<'a, '_> {
@@ -122,8 +138,16 @@ impl<'a> Matcher<'a, '_> {
         }
         let design = self.normalize(design)?;
         self.design = Some(design.outer);
-        let design = self.fixed(design)?;
         let coefficients = self.normalize(coefficients)?;
+        #[cfg(alkat_l42_joint)]
+        {
+            self.projection = Some(Projection {
+                matrix: (site.outer, site.local?),
+                design_local: design.local?,
+                pack: coefficients.outer,
+            });
+        }
+        let design = self.fixed(design)?;
         let coefficients = self.parameter_pack(coefficients)?;
         if coefficients.len() != *columns {
             return None;
@@ -333,6 +357,8 @@ impl<'a> Matcher<'a, '_> {
             complete,
             report: (self.region(row)?.0.slot, row.local?, count),
             design: self.design?,
+            #[cfg(alkat_l42_joint)]
+            projection: self.projection?,
         })
     }
 }
@@ -351,6 +377,8 @@ pub(super) fn discover(
         formals: BTreeSet::new(),
         steps: MAX_MATCH_STEPS,
         design: None,
+        #[cfg(alkat_l42_joint)]
+        projection: None,
     };
     let root = matcher.normalize(Site::assembly(factor))?;
     let Node::Sum(input) = matcher.operation(root)? else {
@@ -450,6 +478,8 @@ mod tests {
                 formals: BTreeSet::new(),
                 steps: MAX_MATCH_STEPS,
                 design: None,
+                #[cfg(alkat_l42_joint)]
+                projection: None,
             };
             for visits in 1..=2 {
                 let site = matcher.normalize(Site::assembly(pack.node)).unwrap();

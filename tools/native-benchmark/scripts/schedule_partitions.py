@@ -277,11 +277,16 @@ def registered(req, records, ctx):
     if req["family"] == "random_intercept":
         require(stock == joint, "masked derivative changed across builds")
         return "unpriceable"
+    # A probe outside the stock envelope cannot enter a paired split.
+    # Validate all joint-only routes above, including their ordered scores.
+    if results[0]["rejected"]:
+        require(set(results[0]["vectors"]) == {"authored"}, "partially rejected stock fixture")
+        require(canonical(stock["routes"][0]) == canonical(joint["routes"][0]),
+                "authored control changed")
+        return "rejected"
     require(canonical(stock["routes"]) == canonical(joint["routes"][:2]), "stock controls changed")
     result = results[1]
-    if result["rejected"]:
-        require(set(result["vectors"]) == {"authored"}, "partially rejected fixture")
-        return "rejected"
+    require(not result["rejected"], "partially rejected joint fixture")
     return dict(priceable(result["binding"], result["vectors"]),
                 graph=fingerprint(["regression", family(req), req["rows"], req["fit"]]))
 

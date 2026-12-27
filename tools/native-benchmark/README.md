@@ -128,6 +128,137 @@ for the current bounded-SIMD logarithm's accuracy contract and remaining gaps.
 The [Gaussian compression case study](../../docs/native-model-performance.md#12-removing-the-remaining-gaussian-observation-scan-2026-11-02)
 records O(P²) evaluation, preparation costs, numerical fallback and fresh references.
 
+<a id="isolating-logistic-fit-costs"></a>
+
+### Comparing native and scheduled logistic and Poisson fits
+
+The `logistic` and `poisson` commands use `BernoulliLogitRegression`
+and `PoissonLogRegression` by default. To compare each native batch
+with the same posterior assembled as a registered tensor region,
+build one portable release executable. Use `logistic.txt` and
+`logistic_large.txt` from a three-engine run. The Poisson example
+uses the synthetic inputs from the [local comparison](#local-likelihood-fits-and-repeated-measures-bayes-factors)
+below. The text format begins with N and K, followed by N rows of K
+predictors and one response. Write counts as decimal integers from
+zero through 2^53. Fractional and floating-point tokens are rejected.
+
+For a fixed number of evaluations, set `ALKAT_BENCH_EVALUATIONS`
+and optionally supply whitespace-separated rows of coefficients in
+`ALKAT_BENCH_STATES`. Unset both for the four-chain comparison.
+
+```sh
+RUSTFLAGS="--cfg alkat_l42_joint" cargo build --locked --release \
+  --manifest-path tools/native-benchmark/Cargo.toml --bin alkat-stan-bench \
+  --target-dir "$WORK/joint"
+bin="$WORK/joint/release/alkat-stan-bench"
+python3 - "$WORK" <<'PY'
+import json, pathlib, sys
+work = pathlib.Path(sys.argv[1])
+for n, source in [(512, 1000), (1000, 10000), (10000, 10000)]:
+    data = json.loads((work / f"results/poisson-{source}.json").read_text())
+    with (work / f"data/poisson-{n}.txt").open("w") as out:
+        print(n, data["K"], file=out)
+        for x, y in zip(data["X"][:n], data["count"][:n], strict=True):
+            print(*x, y, file=out)
+PY
+export ALKAT_BENCH_CHAINS=4
+unset ALKAT_BENCH_GLM_ROUTE ALKAT_BENCH_LOGIT_ROUTE
+for data in logistic logistic_large poisson-512 poisson-1000 poisson-10000; do
+  case "$data" in
+    logistic*) family=logistic ;;
+    poisson*) family=poisson ;;
+  esac
+  taskset -c "$CPU" "$bin" "$family" "$WORK/data/$data.txt"
+  for arm in region rows affine narrow; do
+    ALKAT_BENCH_GLM_ROUTE="$arm" taskset -c "$CPU" \
+      "$bin" "$family" "$WORK/data/$data.txt"
+  done
+done
+```
+
+The older `ALKAT_BENCH_LOGIT_ROUTE` works only for logistic fits
+and cannot be combined with `ALKAT_BENCH_GLM_ROUTE`.
+Each arm uses independent Normal(0, 2) priors and identical NUTS settings.
+The region is authored execution. The three scheduled paths use a
+zero-error budget and forecast 1,024 evaluations. A declined schedule
+fails the run. Check `logit_plan` or `poisson_plan` for fixed work
+and `logit_plans` or `poisson_plans` for chains, including actual
+admissions and fallbacks. Compare trajectory
+hashes within the ordered family. Check diagnostics and posterior means
+across different arithmetic policies. Rotate the command order for
+repeated measurements and retain process wall time separately from the
+session and evaluation clocks.
+
+### Local likelihood fits and repeated-measures Bayes factors
+
+The [local comparison](scripts/fit_apis.py) runs each engine in a fresh
+process on one Linux CPU. It rotates the order across rounds and saves
+the inputs, executable hashes, commands, outputs and decisions. Keep
+the exact source archive and build commands beside the run. Use the
+pinned Python environment below, R with BayesFactor 0.9.12-4.8 and
+CmdStan 2.40.0. From the repository root, set `CPU` to an allowed CPU,
+`CMDSTAN` to the CmdStan directory and `WORK` to a new absolute directory.
+
+```sh
+mkdir -p "$WORK/stan"
+python3 tools/release/source.py "$WORK/source.tar.gz"
+cargo build --locked --release --manifest-path tools/downstream-conformance/Cargo.toml \
+  --target-dir "$WORK/rust" --example regression_benchmark --example anova
+for model in puzzles regression_mle; do
+  cp "tools/native-benchmark/stan/$model.stan" "$WORK/stan/"
+  make -C "$CMDSTAN" PRECOMPILED_HEADERS=false "$WORK/stan/$model"
+done
+Rscript --vanilla tools/downstream-conformance/r/anova.R "$WORK/rust/release/examples/anova"
+python3 -B tools/native-benchmark/scripts/fit_apis.py \
+  --examples "$WORK/rust/release/examples" --stan "$WORK/stan" \
+  --rscript "$(command -v Rscript)" --output "$WORK/results" --cpu "$CPU" --reps 3
+```
+
+For maximum likelihood, the public Alkat example assembles scalar or
+batched observations and calls `maximize`. CmdStan uses its GLMs and
+L-BFGS. SciPy L-BFGS-B uses a synchronized JAX value and gradient.
+All start at the same coefficients and log scale, without priors or
+a chart Jacobian. Compare to SVD for the Gaussian model and independent
+score roots for logistic and Poisson regression. Require solver success,
+maximum absolute score per row at most 1e-7 and predictor and log-scale
+errors below 5e-6. Alkat generates its deterministic inputs and runs two
+initial score probes. The other processes read the exported data as JSON.
+
+The `puzzles` comparison uses the 48 observations in BayesFactor. Fit five
+fixed-effect subsets under each of two structures, participant intercepts
+alone and intercepts with participant slopes for both main effects. The
+scale is 0.5 for fixed effects and 1 for terms involving participants.
+Compare adding shape given color and adding the interaction given both
+main effects. Keep the participant terms on both sides. Alkat runs
+`Anova::compare_all` and `compare_all_shared`. R calls `lmBF` for the
+same ten models. Each requests 100,000 importance draws per model.
+The shared bank reuses draws within a structure. R can integrate a
+one-term model directly.
+
+The additional Alkat `balanced` arm calls `Anova::balanced_log_bfs`
+and includes both quadrature orders in the timed process. It reports
+order differences and uses zero draws. The [Stan](stan/puzzles.stan)
+and [JAX](scripts/fit_jax.py) comparators
+implement deterministic quadrature specifically for the balanced 2 × 2
+design. They integrate the same priors after rotating each participant's
+four responses into orthonormal contrasts. A Gamma integral separates
+the common precision from the contrast-specific scale mixtures. Compare
+order 64 to order 96, check the exact interaction and use the independent
+R check above for the conditional likelihood and adaptive integration.
+The deterministic tolerance is 1e-8 log units per model. The stochastic
+check uses five reported standard errors plus 1e-9, with errors combined
+in quadrature for independent estimates or summed conservatively for
+shared estimates. Alkat importance sampling also requires effective draws above 1,000 and
+maximum normalized weight below 0.01.
+
+The primary time is process wall time including startup, imports and
+JAX compilation. It excludes native builds, preparing inputs and external
+checks. Compare synchronized post-compilation times separately. Each
+ratio divides the reference median by the Alkat batch or shared median.
+One failed or missing round withholds the corresponding ratio. The
+workloads support exploratory comparisons on one host. Equal draw counts
+do not guarantee equal precision.
+
 ### Current Alkat / Stan / JAX comparison
 
 `scripts/three_engine.py` provides a separate, source-sealed CPU/float64 campaign.
@@ -238,6 +369,15 @@ CmdStan chains use ids 1..C and seed 17; Alkat uses ChaCha12 streams 0..C-1 and
 the byte seed [17;32]. Different engines do not share random trajectories.
 
 ### Interrupted runs and journal replay
+
+BlackJAX writes free coordinates `q0,…`. A Gaussian scale is already
+logged. CmdStan writes physical scales. For a sealed run whose older
+reader logged the BlackJAX scales twice, use `three_engine.py report
+--output RUN --diagnostic-reader /absolute/path/to/alkat-stan-bench`
+and redirect to a new file. This verifies the recorded files and
+recomputes the diagnostic summaries from the four saved chains.
+The report records the new reader digest and the original journal
+digest. It retains the original times, completion and divergence counts.
 
 The paired and kernel runners write append-only `records.jsonl` and
 `validation.jsonl` journals. Pending or incompatible pairs never enter paired
@@ -1908,8 +2048,10 @@ bindings, graph identities and candidate vectors, then rebuilds the
 index and coverage from the raw records.
 
 Five additional probes stay outside the split. A nested conditional
-has no portable tensor identity. A 513-row logit exceeds the registered
-shape range. Three directional masks on one random-intercept graph
+has no portable tensor identity. A 513-row logit exceeds the stock
+row limit. The joint build checks its explicit row and tile strategies
+against the authored scores. The probe stays excluded because the paired
+comparison requires the stock row control. Three directional masks on one random-intercept graph
 have valid derivatives and no physical JVP price. The check compares
 these derivatives with a reverse dot product and a direct formula.
 The coverage report preserves each exclusion separately.
@@ -2989,6 +3131,68 @@ python3 -B tools/native-benchmark/scripts/schedule_logit.py pilot /tmp/logit-par
 python3 -B tools/native-benchmark/scripts/schedule_logit.py measure /tmp/logit-partial-measure --partial
 python3 -B tools/native-benchmark/scripts/schedule_logit.py verify /tmp/logit-partial-measure
 ```
+
+### Live replay across Boolean outcomes
+
+The `--live` study (`ordered-logit-5`) exercises all three portfolios
+and two informed controls. `joint.direct` knows which of full replay,
+partial replay or narrow tiles to request. `joint.live` uses live replay
+where it saves work and narrow tiles on the all-distinct control.
+V3 discovers its own route from the immutable binding. Each timed
+live fit must report its index bytes, preparation rows and number of
+nonlinear evaluations per parameter point.
+
+| Rows | Distinct predictors | Live calls | V3 route |
+|---:|---:|---:|---|
+| 208 | 16 | 16 | Live |
+| 252 | 63 | 63 | Live |
+| 312 | 39 | 39 | Live |
+| 380 | 95 | 145 | Live |
+| 424 | 424 | 424 | Narrow |
+
+At 252 rows the cache retires both outcomes after each run of four.
+At 380 rows, interleaved predictors compete for 94 outcome slots.
+Charge calibration once per feasible implementation, including the live
+kernel. The three unpriced portfolios supply no calibration samples.
+Each seed bank (195010 and 195110) rotates twelve arms. V3 must beat
+both direct controls, both earlier portfolios and the six fixed baselines
+to qualify. Pricing must beat every fixed arm after charging calibration.
+The same diagnostics, hashes, allocation checks and per-CPU queue
+constraints apply as in the partial study. Keep the local exploratory
+measurements separate from this protocol.
+
+```sh
+python3 -B tools/native-benchmark/scripts/schedule_logit.py pilot /tmp/logit-live-pilot --live
+python3 -B tools/native-benchmark/scripts/schedule_logit.py measure /tmp/logit-live-measure --live
+python3 -B tools/native-benchmark/scripts/schedule_logit.py verify /tmp/logit-live-measure
+```
+
+### Sharing a predictor across three factors
+
+The [downstream test](../downstream-conformance/tests/logit_schedule/shared.rs)
+builds two Bernoulli-logit likelihoods and one Poisson-log likelihood
+with different offsets, 259 rows each, eight coefficients and Normal
+priors. One graph contains a single matrix product with three readers.
+The other repeats the product on the same inputs. Compare strategies
+within each graph. The original reverse reductions can round differently
+between graphs.
+
+```sh
+RUSTFLAGS='--cfg alkat_l42_joint' cargo test --locked --release \
+  --manifest-path tools/downstream-conformance/Cargo.toml \
+  --test logit_schedule -- shared::time_shared_predictors --ignored --nocapture
+```
+
+Time starts with cloning a compiled selection and preparing its target.
+It includes 128 NUTS warmup transitions, 128 retained draws and the
+named pointwise report. The test checks every position, tree depth and
+reported value against the authored fit, and requires zero fallback for
+all three scheduled routes. It warms each route once, then rotates the
+order over eight rounds. Capture the JSON lines on an idle pinned CPU.
+Compare paired elapsed times and the planner's additional numeric
+workspace estimates. Compilation, model construction and process
+startup are outside this interval. These local measurements do not
+set dispatch prices or qualify a sampler for scientific use.
 
 ## Gaussian coefficient and ANOVA schedules
 

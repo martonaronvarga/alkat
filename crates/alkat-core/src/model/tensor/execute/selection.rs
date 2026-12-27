@@ -181,9 +181,12 @@ impl BoundProgram {
         let mut workspace_bytes = arena_bytes
             .checked_add(size_of::<TensorWorkspace>())?
             .checked_add(differential.len())?;
-        if matches!(mode, WorkspaceMode::Structural(_)) {
-            workspace_bytes =
-                workspace_bytes.checked_add(size_of::<fusion::structural::Reduction>())?;
+        if let WorkspaceMode::Structural(storage) = mode {
+            use fusion::structural::{Reduction, RowStorage};
+            workspace_bytes = workspace_bytes.checked_add(size_of::<Reduction>())?;
+            if matches!(storage, RowStorage::Shared(..) | RowStorage::Delayed { .. }) {
+                workspace_bytes = workspace_bytes.checked_add(Reduction::tree_bytes(p)?)?;
+            }
         }
         if !mode.joint() {
             workspace_bytes = workspace_bytes

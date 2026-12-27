@@ -1,7 +1,7 @@
 //! Physical loops for the checked, compensated matrix-vector reduction.
 //! Schedule only independent rows or coefficients. Packing transposes each
 //! four-row block, leaving the final one to three rows in ordinary layout.
-use super::structural::{PANEL, Reduction};
+use super::structural::PANEL;
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -60,7 +60,7 @@ impl RowKernel {
         (self.tile_rows(), dots, panel)
     }
 
-    pub(in crate::model::tensor) fn admits(self, k: usize) -> bool {
+    pub(in crate::model) fn admits(self, k: usize) -> bool {
         self != Self::Narrow || matches!(k, 1 | 2 | 4 | 7 | 8 | 9)
     }
 
@@ -109,17 +109,18 @@ impl Packed {
     }
 }
 
-impl Reduction {
+impl RowKernel {
     pub(super) fn predict(
-        &self,
+        self,
+        packed: Option<&Packed>,
         design: &[f64],
         start: usize,
         rows: &[f64],
         beta: &[f64],
         tile: &mut [f64],
     ) {
-        match self.kernel {
-            RowKernel::Grid(_) => match self.kernel.shape().1 {
+        match self {
+            RowKernel::Grid(_) => match self.shape().1 {
                 1 => predict::<1>(rows, beta, tile),
                 2 => predict::<2>(rows, beta, tile),
                 4 => predict::<4>(rows, beta, tile),
@@ -127,17 +128,9 @@ impl Reduction {
             },
             RowKernel::Dots1 => predict::<1>(rows, beta, tile),
             RowKernel::Dots8 | RowKernel::Blocked => predict::<8>(rows, beta, tile),
-            RowKernel::Narrow => match beta.len() {
-                1 => narrow::<1>(rows, beta, tile),
-                2 => narrow::<2>(rows, beta, tile),
-                4 => narrow::<4>(rows, beta, tile),
-                7 => narrow::<7>(rows, beta, tile),
-                8 => narrow::<8>(rows, beta, tile),
-                9 => narrow::<9>(rows, beta, tile),
-                _ => unreachable!("checked narrow width"),
-            },
+            RowKernel::Narrow => narrow_predict(rows, beta, tile),
             RowKernel::Packed
-                if let Some(pack) = self.packed.as_ref()
+                if let Some(pack) = packed
                     && std::ptr::eq(design, pack.source.as_ref())
                     && start.is_multiple_of(4) =>
             {
@@ -162,7 +155,19 @@ impl Reduction {
     }
 }
 
-pub(super) fn narrow<const K: usize>(rows: &[f64], beta: &[f64], tile: &mut [f64]) {
+pub(in crate::model) fn narrow_predict(rows: &[f64], beta: &[f64], tile: &mut [f64]) {
+    match beta.len() {
+        1 => narrow::<1>(rows, beta, tile),
+        2 => narrow::<2>(rows, beta, tile),
+        4 => narrow::<4>(rows, beta, tile),
+        7 => narrow::<7>(rows, beta, tile),
+        8 => narrow::<8>(rows, beta, tile),
+        9 => narrow::<9>(rows, beta, tile),
+        _ => unreachable!("checked narrow width"),
+    }
+}
+
+fn narrow<const K: usize>(rows: &[f64], beta: &[f64], tile: &mut [f64]) {
     let beta: &[f64; K] = beta.try_into().expect("checked narrow width");
     for (row, dst) in rows.as_chunks::<K>().0.iter().zip(tile) {
         let mut dot = CompensatedSum::default();
@@ -195,7 +200,11 @@ fn predict<const P: usize>(rows: &[f64], beta: &[f64], tile: &mut [f64]) {
     }
 }
 
-pub(super) fn transpose<const WIDTH: usize>(rows: &[f64], seeds: &[f64], gradient: &mut [f64]) {
+pub(in crate::model) fn transpose<const WIDTH: usize>(
+    rows: &[f64],
+    seeds: &[f64],
+    gradient: &mut [f64],
+) {
     let k = gradient.len();
     let (panels, tail) = gradient.as_chunks_mut::<WIDTH>();
     // Keep a full coefficient panel in registers across the tile. The

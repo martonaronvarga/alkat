@@ -16,6 +16,8 @@ pub(in crate::model::tensor) const PANEL: usize = 8;
 pub(in crate::model::tensor) enum RowStorage {
     Tile(u8),
     Shared(Sharing, usize),
+    // A single saved prefix of the producer for all delayed readers.
+    Delayed { saved: usize, scratch: u8 },
     // Prefix and suffix tile overlap in time but never in storage.
     Prefix { saved: usize, scratch: u8 },
     Retained,
@@ -46,7 +48,7 @@ pub(in crate::model::tensor) struct Reduction {
     pub(in crate::model::tensor) input: usize,
     pub(in crate::model::tensor) source: Source,
     pub(in crate::model::tensor) offset: Option<usize>,
-    other: Option<usize>,
+    shared: Option<Box<shared::Losses>>,
     pub(in crate::model::tensor) tanh: bool,
     pub(in crate::model::tensor) square: bool,
     pub(in crate::model::tensor) scale: Option<usize>,
@@ -196,7 +198,7 @@ impl Reduction {
             input: p.inputs[j].start,
             source,
             offset,
-            other: None,
+            shared: None,
             tanh,
             square: base.is_some(),
             scale,
@@ -261,6 +263,22 @@ impl Reduction {
         if let RowStorage::Shared(policy, _) = storage {
             return self.run_shared(bound, x, seed, policy, tile, gradient);
         }
+        if self.shared.is_some() {
+            self.run_rows::<true>(bound, x, seed, storage, tile, gradient)
+        } else {
+            self.run_rows::<false>(bound, x, seed, storage, tile, gradient)
+        }
+    }
+
+    fn run_rows<const MANY: bool>(
+        &mut self,
+        bound: &BoundProgram,
+        x: &[f64],
+        seed: Option<f64>,
+        storage: RowStorage,
+        tile: &mut [f64],
+        gradient: &mut [f64],
+    ) -> Result<f64, E> {
         let scalar = |i| leaf(bound, i)[0];
         let weight = self.weight.map(scalar);
         let seed = match (seed, weight) {
@@ -270,45 +288,55 @@ impl Reduction {
         if seed.is_some() {
             gradient.fill(0.);
         }
-        let mut lanes = Lanes {
-            loss: self,
+        let input = &x[self.input..];
+        let scores = &mut gradient[self.input..];
+        if let Some(tree) = self.shared.as_deref_mut() {
+            tree.reset();
+        }
+        let mut lanes = Lanes::<MANY> {
+            bound,
             work: RowWork::default(),
             offset: self.offset.map(|i| leaf(bound, i)),
             scale: self.scale.map(scalar),
             sum: CompensatedSum::default(),
             seed: None,
+            loss: self,
         };
-        let input = &x[self.input..];
-        let scores = &mut gradient[self.input..];
         // Add and immutable multiply admit the row seed before the forward
         // pass. A square of the sum needs the actual total before reverse.
-        if !self.square_sum {
+        if !lanes.loss.square_sum {
             lanes.set_seed(seed)?;
         }
         let saved = match storage {
             RowStorage::Tile(_) => 0,
             RowStorage::Shared(..) => unreachable!(),
-            RowStorage::Prefix { saved, .. } => saved,
-            RowStorage::Retained => self.rows,
+            RowStorage::Prefix { saved, .. } | RowStorage::Delayed { saved, .. } => saved,
+            RowStorage::Retained => lanes.loss.rows,
         };
-        lanes.apply::<true>(bound, input, scores, tile, saved)?;
-        let mut objective = finite(lanes.sum.total())?;
-        if self.square_sum {
+        lanes.apply::<true>(input, scores, tile, saved)?;
+        let mut objective = if MANY {
+            lanes.loss.shared.as_deref_mut().ok_or(E::Shape)?.total()?
+        } else {
+            finite(lanes.sum.total())?
+        };
+        if lanes.loss.square_sum {
             let total = objective;
             objective = finite(total * total)?;
             if let Some(s) = seed {
                 lanes.set_seed(Some(square_vjp(total, s)?))?;
-                if self.seed_only() {
+                if lanes.loss.seed_only() {
                     // Preserve the original scatter/transpose schedule. The forward
                     // pass already admitted each prediction, offset and product.
                     lanes.work.seed_only = true;
-                    self.scatter_seed(bound, lanes.seed.ok_or(E::Shape)?, scores, tile);
+                    lanes
+                        .loss
+                        .scatter_seed(bound, lanes.seed.ok_or(E::Shape)?, scores, tile);
                 } else {
-                    lanes.apply::<false>(bound, input, scores, tile, saved)?;
+                    lanes.apply::<false>(input, scores, tile, saved)?;
                 }
             }
         }
-        if let Some(j) = self.prior {
+        if let Some(j) = lanes.loss.prior {
             objective = finite(objective + finite(x[j] * x[j])?)?;
             if let Some(s) = seed {
                 gradient[j] = square_vjp(x[j], s)?;
@@ -318,7 +346,7 @@ impl Reduction {
             return Err(E::Numerical);
         }
         let result = finite(weight.map_or(objective, |w| objective * w))?;
-        self.work = lanes.work;
+        lanes.loss.work = lanes.work;
         Ok(result)
     }
 }
@@ -335,8 +363,9 @@ fn square_vjp(x: f64, seed: f64) -> Result<f64, E> {
     finite(first + seed * x)
 }
 
-struct Lanes<'a> {
-    loss: &'a Reduction,
+struct Lanes<'a, const MANY: bool> {
+    bound: &'a BoundProgram,
+    loss: &'a mut Reduction,
     work: RowWork,
     offset: Option<&'a [f64]>,
     scale: Option<f64>,
@@ -344,7 +373,7 @@ struct Lanes<'a> {
     seed: Option<f64>,
 }
 
-impl Lanes<'_> {
+impl<const MANY: bool> Lanes<'_, MANY> {
     fn set_seed(&mut self, seed: Option<f64>) -> Result<(), E> {
         if let Some(mut g) = seed {
             if self.loss.negative {
@@ -359,7 +388,23 @@ impl Lanes<'_> {
     }
 
     #[inline]
+    fn forward_block(&mut self, start: usize, predictions: &[f64]) -> Result<(), E> {
+        self.loss
+            .shared
+            .as_deref_mut()
+            .ok_or(E::Shape)?
+            .forward(self.bound, start, predictions)
+    }
+
+    #[inline]
     fn lane<const FORWARD: bool>(&mut self, i: usize, prediction: f64) -> Result<f64, E> {
+        if MANY {
+            if FORWARD {
+                self.forward_block(i, std::slice::from_ref(&prediction))?;
+                return Ok(prediction);
+            }
+            return self.pullback(i, prediction, self.seed.ok_or(E::Shape)?);
+        }
         let z = match self.offset {
             Some(d) => finite(prediction - d[i])?,
             None => prediction,
@@ -373,13 +418,21 @@ impl Lanes<'_> {
             self.sum.add(if self.loss.negative { -term } else { term });
         }
         match self.seed {
-            Some(seed) => self.pullback(v, seed),
+            Some(seed) => self.pullback(i, v, seed),
             None => Ok(v),
         }
     }
 
     #[inline]
-    fn pullback(&self, v: f64, mut g: f64) -> Result<f64, E> {
+    fn pullback(&self, i: usize, v: f64, mut g: f64) -> Result<f64, E> {
+        if MANY {
+            return self
+                .loss
+                .shared
+                .as_deref()
+                .ok_or(E::Shape)?
+                .pullback(self.bound, i, v, g);
+        }
         if self.loss.square {
             g = square_vjp(v, g)?;
         }
@@ -392,12 +445,12 @@ impl Lanes<'_> {
 
     fn apply<const FORWARD: bool>(
         &mut self,
-        bound: &BoundProgram,
         x: &[f64],
         g: &mut [f64],
         tile: &mut [f64],
         saved: usize,
     ) -> Result<(), E> {
+        let bound = self.bound;
         let reverse = self.seed.is_some();
         let n = self.loss.rows;
         if !matches!(self.loss.source, Source::Direct) {
@@ -430,8 +483,8 @@ impl Lanes<'_> {
                         *dx = if reverse { 0. + v } else { v };
                     }
                 } else if let Some(seed) = self.seed {
-                    for dx in &mut g[..n] {
-                        *dx = 0. + self.pullback(*dx, seed)?;
+                    for (i, dx) in g[..n].iter_mut().enumerate() {
+                        *dx = 0. + self.pullback(i, *dx, seed)?;
                     }
                 }
             }
@@ -442,13 +495,18 @@ impl Lanes<'_> {
                 // Never sort, combine duplicates, or merge tile partials.
                 if saved > 0 {
                     let tile = &mut tile[..saved];
-                    if FORWARD {
+                    if MANY && FORWARD {
+                        for (&j, v) in indices.iter().zip(tile.iter_mut()) {
+                            *v = x[j];
+                        }
+                        self.forward_block(0, tile)?;
+                    } else if FORWARD {
                         for (i, (&j, v)) in indices.iter().zip(tile).enumerate() {
                             *v = self.lane::<true>(i, x[j])?;
                         }
                     } else if let Some(seed) = self.seed {
-                        for (&j, &v) in indices.iter().zip(tile.iter()) {
-                            g[j] += self.pullback(v, seed)?;
+                        for (i, (&j, &v)) in indices.iter().zip(tile.iter()).enumerate() {
+                            g[j] += self.pullback(i, v, seed)?;
                         }
                     }
                 }
@@ -472,13 +530,26 @@ impl Lanes<'_> {
                         // after the scalar sum has established the reverse seed.
                         if retain && !FORWARD {
                             let seed = self.seed.ok_or(E::Shape)?;
-                            for s in scores.iter_mut() {
-                                *s = self.pullback(*s, seed)?;
+                            for (r, s) in scores.iter_mut().enumerate() {
+                                *s = self.pullback(start + r, *s, seed)?;
                             }
                         } else {
-                            self.loss.predict(design, start, rows, &x[..k], scores);
-                            for (r, s) in scores.iter_mut().enumerate() {
-                                *s = self.lane::<FORWARD>(start + r, finite(*s)?)?;
+                            self.loss.kernel.predict(
+                                self.loss.packed.as_deref(),
+                                design,
+                                start,
+                                rows,
+                                &x[..k],
+                                scores,
+                            );
+                            if MANY && FORWARD {
+                                // A nonfinite prediction necessarily fails the first
+                                // checked subtraction against a finite offset.
+                                self.forward_block(start, scores)?;
+                            } else {
+                                for (r, s) in scores.iter_mut().enumerate() {
+                                    *s = self.lane::<FORWARD>(start + r, finite(*s)?)?;
+                                }
                             }
                         }
                         if reverse {

@@ -1,6 +1,10 @@
 //! Private four-observation tiles. Dispatch covers the whole likelihood, not
 //! individual products. Public data remain row-major; tiles are prepared once.
-use super::{CompensatedSum, E, LogitEval, NormalEval, PoissonEval, RegressionData};
+use super::{
+    BernoulliLogitRegression, CompensatedSum, E, NormalEval, PoissonLogRegression,
+    RegressionArithmetic, RegressionData, Scores,
+};
+use crate::scalar::PoissonLog;
 
 pub(super) const TILE: usize = 4;
 
@@ -114,6 +118,17 @@ impl Design {
         beta: &[f64],
         offsets: &[f64],
     ) -> [f64; TILE] {
+        self.dots::<S, false>(simd, tile, beta, offsets)
+    }
+
+    #[inline(always)]
+    fn dots<S: pulp::Simd, const ORDERED: bool>(
+        &self,
+        simd: S,
+        tile: usize,
+        beta: &[f64],
+        offsets: &[f64],
+    ) -> [f64; TILE] {
         if self.broadcast {
             return [beta[0] + 0.; TILE];
         }
@@ -128,7 +143,7 @@ impl Design {
             // Initializing from a finite offset needs no error-free addition.
             // Keep +0 addition so signed zero matches the ordered scalar path.
             sum.sum = simd.add_f64s(simd.splat_f64s(0.), *offset);
-            let skip = usize::from(self.zero_offsets && !beta.is_empty());
+            let skip = usize::from(!ORDERED && self.zero_offsets && !beta.is_empty());
             if skip != 0 {
                 let x = S::as_simd_f64s(&columns[0]).0[packet];
                 let b = simd.splat_f64s(beta[0]);
@@ -143,7 +158,12 @@ impl Design {
                 let x = S::as_simd_f64s(column).0[packet];
                 let b = simd.splat_f64s(*b);
                 let product = simd.mul_f64s(x, b);
-                sum.add_twosum(simd, product);
+                if ORDERED {
+                    // Same Neumaier update and residual order as the tensor dot.
+                    sum.add(simd, product);
+                } else {
+                    sum.add_twosum(simd, product);
+                }
                 let finite =
                     simd.less_than_f64s(simd.abs_f64s(product), simd.splat_f64s(f64::INFINITY));
                 let residual = simd.mul_add_f64s(x, b, simd.neg_f64s(product));
@@ -184,8 +204,8 @@ impl Design {
 // Neumaier independently in every lane. No discarded product residuals, plain
 // horizontal sum, or reassociation of predictor coefficient order.
 pub(super) struct LaneSum<S: pulp::Simd> {
-    sum: S::f64s,
-    correction: S::f64s,
+    pub(super) sum: S::f64s,
+    pub(super) correction: S::f64s,
 }
 impl<S: pulp::Simd> LaneSum<S> {
     #[inline(always)]
@@ -228,7 +248,7 @@ impl<S: pulp::Simd> LaneSum<S> {
         }
     }
     #[inline(always)]
-    fn add(&mut self, simd: S, value: S::f64s) {
+    pub(super) fn add(&mut self, simd: S, value: S::f64s) {
         let next = simd.add_f64s(self.sum, value);
         let large = simd.greater_than_or_equal_f64s(simd.abs_f64s(self.sum), simd.abs_f64s(value));
         let error = simd.select_f64s(
@@ -539,12 +559,59 @@ impl NormalEval<'_> {
     }
 }
 
-impl LogitEval<'_> {
+// The descriptor owns the law and its prepared constants. The fused loop
+// owns predictor packing, the reduction order and the coefficient transpose.
+pub(super) trait LinkKernel {
+    type Event: Copy;
+
+    fn inputs(&self) -> (&RegressionData<Self::Event>, &Design);
+
+    // Ordered tensor calls and short native tails use the scalar law.
+    fn scalar(&self, i: usize, event: Self::Event, eta: f64) -> Result<(f64, f64), E>;
+
+    // Native links may use their qualified vector transcendental functions.
+    fn packet<S: pulp::Simd, const STANDARD: bool>(
+        &self,
+        simd: S,
+        first: usize,
+        ys: &[Self::Event; TILE],
+        eta: [f64; TILE],
+        likelihood: &mut LaneSum<S>,
+        total: &mut Sum<STANDARD>,
+    ) -> Result<[f64; TILE], E>;
+}
+
+pub(super) struct LinkEval<'a, L, const ORDERED: bool> {
+    pub(super) regression: &'a L,
+    pub(super) x: &'a [f64],
+    pub(super) g: &'a mut [f64],
+    pub(super) scores: &'a mut Scores,
+}
+
+impl<L: LinkKernel, const ORDERED: bool> pulp::WithSimd for LinkEval<'_, L, ORDERED> {
+    type Output = Result<f64, E>;
+
     #[inline(always)]
-    pub(super) fn batch<S: pulp::Simd, const STANDARD: bool>(self, simd: S) -> Result<f64, E> {
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        let (data, design) = self.regression.inputs();
+        if !ORDERED && design.plan.arithmetic() == RegressionArithmetic::Standard {
+            self.run::<S, true>(simd, data, design)
+        } else {
+            self.run::<S, false>(simd, data, design)
+        }
+    }
+}
+
+impl<L: LinkKernel, const ORDERED: bool> LinkEval<'_, L, ORDERED> {
+    #[inline(always)]
+    fn run<S: pulp::Simd, const STANDARD: bool>(
+        self,
+        simd: S,
+        data: &RegressionData<L::Event>,
+        design: &Design,
+    ) -> Result<f64, E> {
         let Self {
-            data,
-            design,
+            regression,
             x,
             g,
             scores,
@@ -552,118 +619,204 @@ impl LogitEval<'_> {
         let mut total = Sum::<STANDARD>::default();
         let mut likelihood = LaneSum::new(simd);
         scores.reset();
-        let (ys, tail) = data.observations.as_chunks::<TILE>();
+        let p = data.columns;
+        let (tiles, tail) = data.observations.as_chunks::<TILE>();
         let (offsets, _) = data.offsets.as_chunks::<TILE>();
-        for (tile, (ys, offset)) in ys.iter().zip(offsets).enumerate() {
-            let eta = design.predictors_policy::<S, STANDARD>(simd, tile, x, offset);
-            if eta.iter().any(|e| !e.is_finite()) {
+        for (tile, (ys, offset)) in tiles.iter().zip(offsets).enumerate() {
+            let first = tile * TILE;
+            let residuals = if ORDERED {
+                // Vectorize independent dots only. The offset is a separate
+                // tensor addition, then the scalar link and ordered sum.
+                let dots = design.dots::<S, true>(simd, tile, x, &[0.; TILE]);
+                let mut residuals = [0.; TILE];
+                for j in 0..TILE {
+                    let eta = dots[j] + offset[j];
+                    if !eta.is_finite() {
+                        return Err(E::Numerical);
+                    }
+                    let (value, residual) = regression.scalar(first + j, ys[j], eta)?;
+                    total.add(value);
+                    residuals[j] = residual;
+                }
+                residuals
+            } else {
+                let eta = design.predictors_policy::<S, STANDARD>(simd, tile, x, offset);
+                if eta.iter().any(|e| !e.is_finite()) {
+                    return Err(E::Numerical);
+                }
+                regression.packet(simd, first, ys, eta, &mut likelihood, &mut total)?
+            };
+            // Only the transpose reads the row-major design. Keep the four
+            // row pointers out of the predictor and link calculation.
+            let start = first * p;
+            let rows = std::array::from_fn(|r| &data.design[start + r * p..start + (r + 1) * p]);
+            if ORDERED {
+                // Tensor matvec skips zero seeds. Keep the four ordered
+                // updates in registers when no lane needs that exception.
+                if residuals.contains(&0.) {
+                    for (row, residual) in rows.into_iter().zip(residuals) {
+                        if residual != 0. {
+                            scores.add_scaled_policy::<S, true>(simd, row, residual);
+                        }
+                    }
+                } else {
+                    scores.add_tile_policy::<S, true>(simd, rows, &residuals);
+                }
+            } else {
+                scores.add_tile_policy::<S, STANDARD>(simd, rows, &residuals);
+            }
+        }
+        if !ORDERED {
+            likelihood.finish_policy(&mut total);
+        }
+        for (i, &event) in (tiles.len() * TILE..).zip(tail) {
+            let row = &data.design[i * p..(i + 1) * p];
+            let eta = if ORDERED {
+                ordered_affine_predictor(row, x, data.offsets[i]).ok_or(E::Numerical)?
+            } else {
+                data.predictor_with_arithmetic::<STANDARD>(i, x)
+            };
+            if !eta.is_finite() {
                 return Err(E::Numerical);
             }
-            let negative_abs = [-eta[0].abs(), -eta[1].abs(), -eta[2].abs(), -eta[3].abs()];
-            let e = exp_negative(simd, &negative_abs);
-            let logs = log1p_unit(simd, &e);
-            let mut residuals = [0.; TILE];
-            let signs = [
-                if ys[0] { -1. } else { 1. },
-                if ys[1] { -1. } else { 1. },
-                if ys[2] { -1. } else { 1. },
-                if ys[3] { -1. } else { 1. },
-            ];
-            let (es, _) = S::as_simd_f64s(&e);
-            let (etas, _) = S::as_simd_f64s(&eta);
-            let (logs, _) = S::as_simd_f64s(&logs);
-            let (signs, _) = S::as_simd_f64s(&signs);
-            let (rs, rt) = S::as_mut_simd_f64s(&mut residuals);
-            for ((((r, e), eta), log), sign) in rs.iter_mut().zip(es).zip(etas).zip(logs).zip(signs)
-            {
-                let z = simd.mul_f64s(*eta, *sign);
-                likelihood.add_policy::<STANDARD>(
-                    simd,
-                    simd.neg_f64s(simd.add_f64s(simd.max_f64s(z, simd.splat_f64s(0.)), *log)),
-                );
-                let numerator = simd.select_f64s(
-                    simd.greater_than_or_equal_f64s(z, simd.splat_f64s(0.)),
-                    simd.splat_f64s(1.),
-                    *e,
-                );
-                let slope = simd.div_f64s(numerator, simd.add_f64s(simd.splat_f64s(1.), *e));
-                *r = simd.mul_f64s(simd.neg_f64s(*sign), slope);
+            let (value, residual) = regression.scalar(i, event, eta)?;
+            total.add(value);
+            if ORDERED {
+                if residual != 0. {
+                    scores.add_scaled_policy::<S, true>(simd, row, residual);
+                }
+            } else {
+                scores.add_scaled_policy::<S, STANDARD>(simd, row, residual);
             }
-            // Future SIMD widths larger than TILE retain the scalar calculation.
-            for (r, out) in rt.iter_mut().enumerate() {
-                let z = if ys[r] { -eta[r] } else { eta[r] };
-                total.add(-(z.max(0.) + e[r].ln_1p()));
-                let slope = if z >= 0. {
-                    1. / (1. + e[r])
-                } else {
-                    e[r] / (1. + e[r])
-                };
-                *out = if ys[r] { slope } else { -slope };
-            }
-            let p = data.columns;
-            let start = tile * TILE * p;
-            scores.add_tile_policy::<S, STANDARD>(
-                simd,
-                std::array::from_fn(|r| &data.design[start + r * p..start + (r + 1) * p]),
-                &residuals,
-            );
         }
-        likelihood.finish_policy(&mut total);
-        logit_rows::<S, STANDARD, false>(simd, data, x, ys.len() * TILE, tail, &mut total, scores)?;
         scores.finish(total.into_compensated(), g)
-    }
-
-    #[inline(always)]
-    pub(super) fn ordered<S: pulp::Simd>(self, simd: S) -> Result<f64, E> {
-        let mut total = Sum::<false>::default();
-        self.scores.reset();
-        logit_rows::<S, false, true>(
-            simd,
-            self.data,
-            self.x,
-            0,
-            self.data.observations(),
-            &mut total,
-            self.scores,
-        )?;
-        self.scores.finish(total.into_compensated(), self.g)
     }
 }
 
-// The affine cut uses the scalar link on every row and preserves the tensor
-// matvec's separate offset addition and ordered, zero-skipping transpose.
-#[inline(always)]
-fn logit_rows<S: pulp::Simd, const STANDARD: bool, const ORDERED: bool>(
-    simd: S,
-    data: &RegressionData<bool>,
-    beta: &[f64],
-    first: usize,
-    events: &[bool],
-    total: &mut Sum<STANDARD>,
-    scores: &mut super::Scores,
-) -> Result<(), E> {
-    for (i, &event) in (first..).zip(events) {
-        let row = &data.design[i * data.columns..(i + 1) * data.columns];
-        let eta = if ORDERED {
-            ordered_affine_predictor(row, beta, data.offsets[i]).ok_or(E::Numerical)?
-        } else {
-            data.predictor_with_arithmetic::<STANDARD>(i, beta)
-        };
-        if !eta.is_finite() {
+impl LinkKernel for BernoulliLogitRegression {
+    type Event = bool;
+
+    fn inputs(&self) -> (&RegressionData<bool>, &Design) {
+        (self.data(), &self.design)
+    }
+
+    #[inline(always)]
+    fn scalar(&self, _: usize, event: bool, eta: f64) -> Result<(f64, f64), E> {
+        super::Bernoulli::logit_log_prob_score(eta, event).map_err(super::error)
+    }
+
+    #[inline(always)]
+    fn packet<S: pulp::Simd, const STANDARD: bool>(
+        &self,
+        simd: S,
+        _: usize,
+        ys: &[bool; TILE],
+        eta: [f64; TILE],
+        likelihood: &mut LaneSum<S>,
+        total: &mut Sum<STANDARD>,
+    ) -> Result<[f64; TILE], E> {
+        let negative_abs = [-eta[0].abs(), -eta[1].abs(), -eta[2].abs(), -eta[3].abs()];
+        let e = exp_negative(simd, &negative_abs);
+        let logs = log1p_unit(simd, &e);
+        let mut residuals = [0.; TILE];
+        let signs = [
+            if ys[0] { -1. } else { 1. },
+            if ys[1] { -1. } else { 1. },
+            if ys[2] { -1. } else { 1. },
+            if ys[3] { -1. } else { 1. },
+        ];
+        let (es, _) = S::as_simd_f64s(&e);
+        let (etas, _) = S::as_simd_f64s(&eta);
+        let (logs, _) = S::as_simd_f64s(&logs);
+        let (signs, _) = S::as_simd_f64s(&signs);
+        let (rs, rt) = S::as_mut_simd_f64s(&mut residuals);
+        for ((((r, e), eta), log), sign) in rs.iter_mut().zip(es).zip(etas).zip(logs).zip(signs) {
+            let z = simd.mul_f64s(*eta, *sign);
+            likelihood.add_policy::<STANDARD>(
+                simd,
+                simd.neg_f64s(simd.add_f64s(simd.max_f64s(z, simd.splat_f64s(0.)), *log)),
+            );
+            let numerator = simd.select_f64s(
+                simd.greater_than_or_equal_f64s(z, simd.splat_f64s(0.)),
+                simd.splat_f64s(1.),
+                *e,
+            );
+            let slope = simd.div_f64s(numerator, simd.add_f64s(simd.splat_f64s(1.), *e));
+            *r = simd.mul_f64s(simd.neg_f64s(*sign), slope);
+        }
+        // Future SIMD widths larger than TILE retain the scalar calculation.
+        for (r, out) in rt.iter_mut().enumerate() {
+            let z = if ys[r] { -eta[r] } else { eta[r] };
+            total.add(-(z.max(0.) + e[r].ln_1p()));
+            let slope = if z >= 0. {
+                1. / (1. + e[r])
+            } else {
+                e[r] / (1. + e[r])
+            };
+            *out = if ys[r] { slope } else { -slope };
+        }
+        Ok(residuals)
+    }
+}
+
+impl LinkKernel for PoissonLogRegression {
+    type Event = u64;
+
+    fn inputs(&self) -> (&RegressionData<u64>, &Design) {
+        (self.data(), &self.design)
+    }
+
+    #[inline(always)]
+    fn scalar(&self, i: usize, event: u64, eta: f64) -> Result<(f64, f64), E> {
+        let (value, score) = PoissonLog::prepared_log_prob_score(eta, event, self.normalizers[i]);
+        if !value.is_finite() || !score.is_finite() {
             return Err(E::Numerical);
         }
-        let (value, residual) =
-            super::Bernoulli::logit_log_prob_score(eta, event).map_err(super::error)?;
-        total.add(value);
-        if ORDERED {
-            if residual != 0. {
-                scores.add_scaled_policy::<S, true>(simd, row, residual);
-            }
-        } else {
-            scores.add_scaled_policy::<S, STANDARD>(simd, row, residual);
-        }
+        Ok((value, score))
     }
-    Ok(())
+
+    #[inline(always)]
+    fn packet<S: pulp::Simd, const STANDARD: bool>(
+        &self,
+        simd: S,
+        first: usize,
+        ys: &[u64; TILE],
+        eta: [f64; TILE],
+        likelihood: &mut LaneSum<S>,
+        total: &mut Sum<STANDARD>,
+    ) -> Result<[f64; TILE], E> {
+        let rates = exp_packet::<S, true>(simd, &eta);
+        if rates.iter().any(|v| !v.is_finite()) {
+            return Err(E::Numerical);
+        }
+        let mut residuals = [0.; TILE];
+        let counts = ys.map(|y| y as f64);
+        let (es, et) = S::as_simd_f64s(&eta);
+        let (rates, rate_tail) = S::as_simd_f64s(&rates);
+        let (counts, count_tail) = S::as_simd_f64s(&counts);
+        let (constants, constant_tail) = S::as_simd_f64s(&self.normalizers[first..][..TILE]);
+        let (rs, rt) = S::as_mut_simd_f64s(&mut residuals);
+        for ((((r, eta), rate), count), constant) in
+            rs.iter_mut().zip(es).zip(rates).zip(counts).zip(constants)
+        {
+            likelihood.add_policy::<STANDARD>(
+                simd,
+                simd.sub_f64s(simd.sub_f64s(simd.mul_f64s(*count, *eta), *rate), *constant),
+            );
+            *r = simd.sub_f64s(*count, *rate);
+        }
+        for ((((out, eta), rate), y), constant) in rt
+            .iter_mut()
+            .zip(et)
+            .zip(rate_tail)
+            .zip(count_tail)
+            .zip(constant_tail)
+        {
+            total.add(y * eta - rate - constant);
+            *out = y - rate;
+        }
+        Ok(residuals)
+    }
 }
 
 #[inline]
@@ -714,117 +867,6 @@ pub fn source_ordered_bernoulli(
     }
     scores.copy_from_slice(&gradient);
     value
-}
-
-impl PoissonEval<'_> {
-    #[inline(always)]
-    pub(super) fn batch<S: pulp::Simd, const STANDARD: bool>(mut self, simd: S) -> Result<f64, E> {
-        let Self {
-            data,
-            design,
-            normalizers,
-            x,
-            scores,
-            ..
-        } = &mut self;
-        scores.reset();
-        let mut total = Sum::<STANDARD>::default();
-        let mut likelihood = LaneSum::new(simd);
-        let (ys, _) = data.observations.as_chunks::<TILE>();
-        let (offsets, _) = data.offsets.as_chunks::<TILE>();
-        for (tile, (ys, offset)) in ys.iter().zip(offsets).enumerate() {
-            let eta = design.predictors_policy::<S, STANDARD>(simd, tile, x, offset);
-            if eta.iter().any(|v| !v.is_finite()) {
-                return Err(E::Numerical);
-            }
-            let rates = exp_packet::<S, true>(simd, &eta);
-            if rates.iter().any(|v| !v.is_finite()) {
-                return Err(E::Numerical);
-            }
-            let mut residuals = [0.; TILE];
-            let counts = ys.map(|y| y as f64);
-            let (es, et) = S::as_simd_f64s(&eta);
-            let (rates, rate_tail) = S::as_simd_f64s(&rates);
-            let (counts, count_tail) = S::as_simd_f64s(&counts);
-            let (constants, constant_tail) = S::as_simd_f64s(&normalizers[tile * TILE..][..TILE]);
-            let (rs, rt) = S::as_mut_simd_f64s(&mut residuals);
-            for ((((r, eta), rate), count), constant) in
-                rs.iter_mut().zip(es).zip(rates).zip(counts).zip(constants)
-            {
-                likelihood.add_policy::<STANDARD>(
-                    simd,
-                    simd.sub_f64s(simd.sub_f64s(simd.mul_f64s(*count, *eta), *rate), *constant),
-                );
-                *r = simd.sub_f64s(*count, *rate);
-            }
-            for ((((out, eta), rate), y), constant) in rt
-                .iter_mut()
-                .zip(et)
-                .zip(rate_tail)
-                .zip(count_tail)
-                .zip(constant_tail)
-            {
-                total.add(y * eta - rate - constant);
-                *out = y - rate;
-            }
-            let p = data.columns;
-            let start = tile * TILE * p;
-            scores.add_tile_policy::<S, STANDARD>(
-                simd,
-                std::array::from_fn(|r| &data.design[start + r * p..start + (r + 1) * p]),
-                &residuals,
-            );
-        }
-        likelihood.finish_policy(&mut total);
-        self.rows::<S, STANDARD, false>(simd, ys.len() * TILE, &mut total)?;
-        self.scores.finish(total.into_compensated(), self.g)
-    }
-
-    #[inline(always)]
-    pub(super) fn ordered<S: pulp::Simd>(mut self, simd: S) -> Result<f64, E> {
-        let mut total = Sum::<false>::default();
-        self.scores.reset();
-        self.rows::<S, false, true>(simd, 0, &mut total)?;
-        self.scores.finish(total.into_compensated(), self.g)
-    }
-
-    #[inline(always)]
-    fn rows<S: pulp::Simd, const STANDARD: bool, const ORDERED: bool>(
-        &mut self,
-        simd: S,
-        first: usize,
-        total: &mut Sum<STANDARD>,
-    ) -> Result<(), E> {
-        let data = self.data;
-        for (i, &y) in data.observations.iter().enumerate().skip(first) {
-            let row = &data.design[i * data.columns..(i + 1) * data.columns];
-            let eta = if ORDERED {
-                ordered_affine_predictor(row, self.x, data.offsets[i]).ok_or(E::Numerical)?
-            } else {
-                data.predictor_with_arithmetic::<STANDARD>(i, self.x)
-            };
-            let rate = eta.exp();
-            if !eta.is_finite() || !rate.is_finite() {
-                return Err(E::Numerical);
-            }
-            let value = y as f64 * eta - rate - self.normalizers[i];
-            let residual = y as f64 - rate;
-            total.add(value);
-            if ORDERED {
-                if !value.is_finite() {
-                    return Err(E::Numerical);
-                }
-                if residual != 0. {
-                    self.scores
-                        .add_scaled_policy::<S, true>(simd, row, residual);
-                }
-            } else {
-                self.scores
-                    .add_scaled_policy::<S, STANDARD>(simd, row, residual);
-            }
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

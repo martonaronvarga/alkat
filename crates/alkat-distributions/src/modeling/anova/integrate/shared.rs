@@ -31,14 +31,46 @@ impl Anova {
         settings: Integration,
         execution: super::Execution<'_>,
     ) -> Result<Vec<Comparison>, Error> {
-        use rand::{SeedableRng, rngs::StdRng};
         let sets = self.model_sets(max_models)?;
+        let mut workers = None;
+        self.shared_draws(&sets, settings, |rows, estimates| {
+            let workers = workers.get_or_insert_with(|| {
+                self.workers(execution, self.capacity(&sets).min(settings.draws), true)
+            });
+            let (dims, width) = (self.effects.len(), self.effects.len() + sets.len());
+            Self::for_rows(execution, workers, rows, width, |_, work, row| {
+                let (sd, weights) = row.split_at_mut(dims);
+                self.bank(work, &sets, sd, |i, _, value| {
+                    weights[i] = value - weights[i];
+                    Ok(())
+                })
+            })?;
+            for row in rows.chunks_exact(width) {
+                accumulate(&sets, estimates, row[dims..].iter().copied())?;
+            }
+            Ok(())
+        })
+    }
+
+    fn capacity(&self, sets: &[Vec<usize>]) -> usize {
+        let width = self.effects.len() + sets.len();
+        256.min((crate::modeling::gaussian_slopes::MAX_CELLS / width).max(1))
+    }
+
+    // One driver owns tail checks, tuning, the random stream and finalization.
+    fn shared_draws(
+        &self,
+        sets: &[Vec<usize>],
+        settings: Integration,
+        mut consume: impl FnMut(&mut [f64], &mut [Estimate]) -> Result<(), Error>,
+    ) -> Result<Vec<Comparison>, Error> {
+        use rand::{SeedableRng, rngs::StdRng};
         let n = settings.draws;
         if n < 2 {
             return Err(Error::Integration);
         }
         let mut work = Work::new(self);
-        for terms in &sets {
+        for terms in sets {
             if !terms.is_empty() {
                 self.check_tails(terms, &mut work)?;
             }
@@ -49,17 +81,11 @@ impl Anova {
         let all: Vec<_> = (0..self.effects.len()).collect();
         let mut proposal = self.tune(&all, &mut work)?;
         let mut rng = StdRng::seed_from_u64(settings.seed);
-        let mut estimates = sets
-            .iter()
-            .map(|_| (Weights::default(), [0.; 4]))
-            .collect::<Vec<_>>();
         drop(work);
+        let mut estimates = estimates(sets.len());
         let dims = self.effects.len();
         let width = dims + sets.len();
-        let capacity = n
-            .min(256)
-            .min((crate::modeling::gaussian_slopes::MAX_CELLS / width).max(1));
-        let mut workers = self.workers(execution, capacity, true);
+        let capacity = n.min(self.capacity(sets));
         let mut rows = vec![0.; capacity * width];
         for start in (0..n).step_by(capacity) {
             let rows = &mut rows[..(n - start).min(capacity) * width];
@@ -69,34 +95,13 @@ impl Anova {
                 for (i, e) in self.effects.iter().enumerate() {
                     sd[i] = scale(e.scale, proposal.t[i])?;
                 }
-                for (adjustment, terms) in weights.iter_mut().zip(&sets) {
+                for (adjustment, terms) in weights.iter_mut().zip(sets) {
                     *adjustment = proposal.adjustment(terms.iter().copied());
                 }
             }
-            Self::for_rows(execution, &mut workers, rows, width, |_, work, row| {
-                let (sd, weights) = row.split_at_mut(dims);
-                self.bank(work, &sets, sd, |i, _, value| {
-                    weights[i] = value - weights[i];
-                    Ok(())
-                })
-            })?;
-            for row in rows.chunks_exact(width) {
-                let mut reference = None;
-                for (i, &log_w) in row[dims..].iter().enumerate() {
-                    if sets[i].is_empty() {
-                        continue;
-                    }
-                    let (weights, cross) = &mut estimates[i];
-                    let pair = weights.add(log_w)?;
-                    if i == 0 {
-                        reference = Some(pair);
-                    } else if let Some(den) = reference {
-                        add_pair(cross, pair, den);
-                    }
-                }
-            }
+            consume(rows, &mut estimates)?;
         }
-        let mut pairs = sets.into_iter().zip(estimates);
+        let mut pairs = sets.iter().cloned().zip(estimates);
         let (ids, (den, _)) = pairs.next().ok_or(Error::Model)?;
         let reference = den.finish(ids, n)?;
         pairs
@@ -115,6 +120,36 @@ impl Anova {
             .collect()
     }
 }
+
+type Estimate = (Weights, [f64; 4]);
+
+fn estimates(count: usize) -> Vec<Estimate> {
+    (0..count).map(|_| Estimate::default()).collect()
+}
+
+fn accumulate(
+    sets: &[Vec<usize>],
+    estimates: &mut [Estimate],
+    values: impl Iterator<Item = f64>,
+) -> Result<(), Error> {
+    let mut reference = None;
+    for (i, log_w) in values.enumerate() {
+        if sets[i].is_empty() {
+            continue;
+        }
+        let (weights, cross) = &mut estimates[i];
+        let pair = weights.add(log_w)?;
+        if i == 0 {
+            reference = Some(pair);
+        } else if let Some(den) = reference {
+            add_pair(cross, pair, den);
+        }
+    }
+    Ok(())
+}
+
+mod partition;
+pub use partition::AnovaPartition;
 
 // QR of the paired weight columns keeps the norm of their difference
 // accurate even when the two estimates are almost perfectly correlated.

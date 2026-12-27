@@ -5,7 +5,8 @@
 //! variance g = r² / χ²(1) and coefficients with variance g σ². These
 //! are the categorical ANOVA priors in Rouder et al. (2012).
 //! See the ANOVA section in the hierarchical models guide for an example.
-//! Integration errors are statistical estimates, not certified bounds.
+//! Importance sampling reports estimated Monte Carlo error. Balanced quadrature
+//! reports sensitivity to the integration order. Neither is a certified bound.
 #![deny(missing_docs)]
 
 use super::GroupedGaussianError;
@@ -18,12 +19,14 @@ use std::{
 use thiserror::Error;
 
 mod assembly;
+mod balanced;
+pub use balanced::QuadratureEvidence;
 mod batch;
 mod integrate;
 mod schedule;
 pub use schedule::{Elimination, Plan, Schedule, ScheduleDecision};
 mod repeated;
-pub use integrate::{Comparison, Evidence, Integration};
+pub use integrate::{AnovaPartition, Comparison, Evidence, Integration};
 
 /// Categorical levels, one per observation. Only equality of labels matters.
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +82,9 @@ pub enum AnovaError {
     /// An integral could not be estimated from the requested sample.
     #[error("unresolved ANOVA evidence integral")]
     Integration,
+    /// Failed or incomplete exchange of paired weight moments.
+    #[error("invalid ANOVA block exchange")]
+    Exchange,
 }
 use AnovaError as Error;
 
@@ -156,6 +162,7 @@ pub struct Anova {
     global: Arc<[usize]>,
     plan: Plan,
     baseline: f64,
+    balanced: Option<Arc<balanced::Balanced>>,
 }
 
 impl Anova {
@@ -304,6 +311,7 @@ impl Anova {
             local_columns: q,
         };
         let mut result = Self {
+            balanced: balanced::Balanced::prepare(&response, &coding, &effects).map(Arc::new),
             effects: effects.into(),
             blocks: Arc::new(blocks),
             patterns: patterns.into(),

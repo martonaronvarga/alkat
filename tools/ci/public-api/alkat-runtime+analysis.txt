@@ -1,6 +1,102 @@
 pub mod alkat_runtime
 pub mod alkat_runtime::analysis
 pub mod alkat_runtime::analysis::campaign
+pub mod alkat_runtime::analysis::campaign::placement
+#[non_exhaustive] pub enum alkat_runtime::analysis::campaign::placement::Rejection
+pub alkat_runtime::analysis::campaign::placement::Rejection::Capacity
+pub alkat_runtime::analysis::campaign::placement::Rejection::Geometry
+pub alkat_runtime::analysis::campaign::placement::Rejection::Overflow
+pub alkat_runtime::analysis::campaign::placement::Rejection::Partition
+pub alkat_runtime::analysis::campaign::placement::Rejection::Policy(alkat_core::model::assembly::likelihood::planning::SamplingRejection)
+pub alkat_runtime::analysis::campaign::placement::Rejection::Reference
+impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Rejection
+pub fn alkat_runtime::analysis::campaign::placement::Rejection::clone(&self) -> alkat_runtime::analysis::campaign::placement::Rejection
+impl core::cmp::Eq for alkat_runtime::analysis::campaign::placement::Rejection
+impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Rejection
+pub fn alkat_runtime::analysis::campaign::placement::Rejection::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Rejection) -> bool
+impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Rejection
+pub fn alkat_runtime::analysis::campaign::placement::Rejection::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Rejection
+impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Rejection
+pub struct alkat_runtime::analysis::campaign::placement::Decision
+pub alkat_runtime::analysis::campaign::placement::Decision::estimate: core::option::Option<alkat_runtime::analysis::campaign::placement::Estimate>
+pub alkat_runtime::analysis::campaign::placement::Decision::quote: alkat_runtime::analysis::campaign::placement::Quote
+pub alkat_runtime::analysis::campaign::placement::Decision::rejection: core::option::Option<alkat_runtime::analysis::campaign::placement::Rejection>
+impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Decision
+pub fn alkat_runtime::analysis::campaign::placement::Decision::clone(&self) -> alkat_runtime::analysis::campaign::placement::Decision
+impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Decision
+pub fn alkat_runtime::analysis::campaign::placement::Decision::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Decision
+pub struct alkat_runtime::analysis::campaign::placement::Estimate
+pub alkat_runtime::analysis::campaign::placement::Estimate::cpu_seconds: f64
+pub alkat_runtime::analysis::campaign::placement::Estimate::elapsed_ns: f64
+pub alkat_runtime::analysis::campaign::placement::Estimate::payload_bytes: u128
+impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Estimate
+pub fn alkat_runtime::analysis::campaign::placement::Estimate::clone(&self) -> alkat_runtime::analysis::campaign::placement::Estimate
+impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Estimate
+pub fn alkat_runtime::analysis::campaign::placement::Estimate::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Estimate) -> bool
+impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Estimate
+pub fn alkat_runtime::analysis::campaign::placement::Estimate::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Estimate
+impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Estimate
+pub struct alkat_runtime::analysis::campaign::placement::Node
+pub alkat_runtime::analysis::campaign::placement::Node::cpus: usize
+pub alkat_runtime::analysis::campaign::placement::Node::devices: usize
+impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Node
+pub fn alkat_runtime::analysis::campaign::placement::Node::clone(&self) -> alkat_runtime::analysis::campaign::placement::Node
+impl core::cmp::Eq for alkat_runtime::analysis::campaign::placement::Node
+impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Node
+pub fn alkat_runtime::analysis::campaign::placement::Node::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Node) -> bool
+impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Node
+pub fn alkat_runtime::analysis::campaign::placement::Node::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Node
+impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Node
+pub struct alkat_runtime::analysis::campaign::placement::Plan<'a>
+impl<'a> alkat_runtime::analysis::campaign::placement::Plan<'a>
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::blocks(&self) -> usize
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::choice(&self) -> core::option::Option<&alkat_runtime::analysis::campaign::placement::Decision>
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::choose(nodes: &'a [alkat_runtime::analysis::campaign::placement::Node], policy: alkat_core::model::cost::ExecutionPolicy, blocks: usize, quotes: &[alkat_runtime::analysis::campaign::placement::Quote]) -> Self
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::decisions(&self) -> &[alkat_runtime::analysis::campaign::placement::Decision]
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::launches(&self, group: usize) -> core::option::Option<usize>
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::selected(&self) -> core::option::Option<usize>
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::shard(&self, campaign: &alkat_runtime::analysis::campaign::Campaign, group: usize, launch: usize) -> std::io::error::Result<impl core::iter::traits::iterator::Iterator<Item = alkat_runtime::output::ChainId> + use<>>
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::slot(&self, group: usize, rank: usize) -> core::option::Option<alkat_runtime::analysis::campaign::placement::Slot>
+impl<'a> core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Plan<'a>
+pub fn alkat_runtime::analysis::campaign::placement::Plan<'a>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct alkat_runtime::analysis::campaign::placement::Quote
+pub alkat_runtime::analysis::campaign::placement::Quote::communication_ns: f64
+pub alkat_runtime::analysis::campaign::placement::Quote::devices: usize
+pub alkat_runtime::analysis::campaign::placement::Quote::groups: usize
+pub alkat_runtime::analysis::campaign::placement::Quote::payload_bytes: u64
+pub alkat_runtime::analysis::campaign::placement::Quote::preparation_rows: usize
+pub alkat_runtime::analysis::campaign::placement::Quote::ranks: usize
+pub alkat_runtime::analysis::campaign::placement::Quote::shutdown_ns: f64
+pub alkat_runtime::analysis::campaign::placement::Quote::startup_ns: f64
+pub alkat_runtime::analysis::campaign::placement::Quote::threads: usize
+pub alkat_runtime::analysis::campaign::placement::Quote::units_per_launch: usize
+pub alkat_runtime::analysis::campaign::placement::Quote::work: alkat_core::model::cost::ExecutionCost
+pub alkat_runtime::analysis::campaign::placement::Quote::workspace_bytes: usize
+impl alkat_runtime::analysis::campaign::placement::Quote
+pub fn alkat_runtime::analysis::campaign::placement::Quote::direct(work: alkat_core::model::cost::ExecutionCost) -> Self
+impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Quote
+pub fn alkat_runtime::analysis::campaign::placement::Quote::clone(&self) -> alkat_runtime::analysis::campaign::placement::Quote
+impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Quote
+pub fn alkat_runtime::analysis::campaign::placement::Quote::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alkat_runtime::analysis::campaign::placement::Quote
+pub struct alkat_runtime::analysis::campaign::placement::Slot
+pub alkat_runtime::analysis::campaign::placement::Slot::cpus: core::ops::range::Range<usize>
+pub alkat_runtime::analysis::campaign::placement::Slot::devices: core::ops::range::Range<usize>
+pub alkat_runtime::analysis::campaign::placement::Slot::node: usize
+impl alkat_runtime::analysis::campaign::placement::Slot
+pub fn alkat_runtime::analysis::campaign::placement::Slot::check_execution(&self, execution: alkat_core::model::Execution<'_>, threads_per_worker: usize) -> std::io::error::Result<()>
+impl core::clone::Clone for alkat_runtime::analysis::campaign::placement::Slot
+pub fn alkat_runtime::analysis::campaign::placement::Slot::clone(&self) -> alkat_runtime::analysis::campaign::placement::Slot
+impl core::cmp::Eq for alkat_runtime::analysis::campaign::placement::Slot
+impl core::cmp::PartialEq for alkat_runtime::analysis::campaign::placement::Slot
+pub fn alkat_runtime::analysis::campaign::placement::Slot::eq(&self, other: &alkat_runtime::analysis::campaign::placement::Slot) -> bool
+impl core::fmt::Debug for alkat_runtime::analysis::campaign::placement::Slot
+pub fn alkat_runtime::analysis::campaign::placement::Slot::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alkat_runtime::analysis::campaign::placement::Slot
 pub struct alkat_runtime::analysis::campaign::Campaign
 impl alkat_runtime::analysis::campaign::Campaign
 pub fn alkat_runtime::analysis::campaign::Campaign::conditional_likelihood(&self, evaluation: &alkat_runtime::analysis::campaign::ConditionalPoint<'_>) -> std::io::error::Result<impl alkat_core::model::ConstrainedModel<Error = std::io::error::Error> + use<>>
@@ -27,6 +123,7 @@ pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::new(report: &alka
 pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::units(&self) -> usize
 impl alkat_runtime::analysis::campaign::LikelihoodPartition
 pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::into_worker(self, rank: usize, workers: usize, objective: alkat_runtime::optimize::ObjectiveKind, workload: [u8; 32]) -> std::io::error::Result<alkat_runtime::analysis::campaign::ScoreWorker>
+pub fn alkat_runtime::analysis::campaign::LikelihoodPartition::score_layout(&self, workers: usize) -> std::io::error::Result<(usize, usize)>
 pub struct alkat_runtime::analysis::campaign::ScoreWorker
 impl alkat_runtime::analysis::campaign::ScoreWorker
 pub fn alkat_runtime::analysis::campaign::ScoreWorker::dimension(&self) -> usize

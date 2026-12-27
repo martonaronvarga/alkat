@@ -88,8 +88,10 @@ fn hand_count_small_sum_add_replace_and_empty_domain() {
     assert_eq!(&neg.algorithm[16..22], &[1, 1, 3, 3, 3, 0]);
     assert_eq!(&neg.schedule[12..17], &[48, 2, 0, 0, 24]);
     let rev = stage(&s, 1, "reverse");
-    assert_eq!(rev.schedule[12], 72); // x, y, seed. Replace skips old dx.
-    assert_eq!(rev.schedule[33], 48);
+    // Neg needs only the seed. Replace skips old dx and retains no primal.
+    assert_eq!(rev.schedule[12], 24);
+    assert_eq!(rev.schedule[33], 0);
+    assert_eq!(rev.algorithm[22], 0);
     // Model a page and L2 that each fit just one f64. The admission
     // pass touches x and the caller seed. The copy and negation each
     // add three fresh pages, even with repeated reads of the same slices.
@@ -108,7 +110,7 @@ fn hand_count_small_sum_add_replace_and_empty_domain() {
     let explicit = inspect(&p, &Recipe::Maps(vec![(1, 1, 128)]));
     let add = stage(&explicit, 1, "reverse");
     assert_eq!(add.algorithm, rev.algorithm);
-    assert_eq!(add.schedule[12], 96);
+    assert_eq!(add.schedule[12], 48); // seed and old dx
     assert_eq!(&add.schedule[27..31], &[128, 1, 0, 3]);
     assert_eq!(term(&explicit, 18), 32 + 48);
     let empty = inspect(&graph(0, 1), &Recipe::Materialized);
@@ -509,13 +511,15 @@ fn proposals_are_reproducible_distinct_executable_and_keep_the_guided_winner() {
 }
 
 #[test]
-fn folded_negation_eliminates_two_tiles_and_preserves_order_and_signed_zeros() {
+fn folded_negation_eliminates_one_live_adjoint_tile_and_preserves_signed_zeros() {
     for n in [4096, 4097, 4311] {
         let p = graph(n, 4);
         assert!(terminals(&p).contains(&Recipe::Folded));
         let compact = inspect(&p, &Recipe::Folded);
         let full = inspect(&p, &Recipe::Joint(256));
-        assert_eq!(full[0].schedule[31] - compact[0].schedule[31], 2 * 256 * 8);
+        // The chain alternates two primal tiles in either placement.
+        // Folding the last negation still removes its whole adjoint tile.
+        assert_eq!(full[0].schedule[31] - compact[0].schedule[31], 256 * 8);
         assert_eq!(term(&full, 16) - term(&compact, 16), 8 * n);
         assert_eq!(term(&full, 17) - term(&compact, 17), 8 * n);
         assert_eq!(term(&full, 21) - term(&compact, 21), 2 * n.div_ceil(256));
@@ -2072,6 +2076,335 @@ fn physical_features_count_each_shared_producer_and_keep_binding_identity_separa
             let region = choice.recipe == Recipe::Shared(Sharing::Region);
             assert_eq!(f.tile_rows, if region { 259 } else { 128 });
             assert_eq!(f.tail_rows, if region { 0 } else { 3 });
+        }
+    }
+}
+
+#[test]
+fn shared_loss_tree_preserves_addition_parentheses_and_reverse_writer_order() {
+    let n = 259;
+    let k = 7;
+    let v = Shape::new([n]).unwrap();
+    let mut request = row_request(1 << 20, Scope::CompactOnly);
+    request.demand.candidate_limit = 128;
+    for design in [false, true] {
+        let build = |escaped: bool, duplicate: bool, balanced: Option<bool>| {
+            let mut b = RegionBuilder::new();
+            let x = b.input("x", Shape::new([k, 1]).unwrap()).unwrap();
+            let pred = if design {
+                let matrix = b
+                    .constant(
+                        Shape::new([n, k]).unwrap(),
+                        (0..n * k).map(|i| (i % 11) as f64 / 13. - 0.5).collect(),
+                    )
+                    .unwrap();
+                let product = b.matmul(matrix, x).unwrap();
+                b.reshape(product, v.clone()).unwrap()
+            } else {
+                b.gather(x, v.clone(), (0..n).map(|i| (i * 3) % k).collect())
+                    .unwrap()
+            };
+            let mut loss = |value: f64, alias: bool| {
+                let pred = if alias {
+                    b.reshape(pred, v.clone()).unwrap()
+                } else {
+                    pred
+                };
+                let y = b.constant(v.clone(), vec![value; n]).unwrap();
+                let z = b.binary(BinaryOp::Subtract, pred, y).unwrap();
+                let z = b.binary(BinaryOp::Multiply, z, z).unwrap();
+                b.sum(z).unwrap()
+            };
+            if let Some(balanced) = balanced {
+                // At zero the ulp of A is 1024. The small losses round
+                // away in (A + B) + (C + D), but survive in A + (B + (C + D)).
+                let a = loss(134_217_728., false);
+                let b1 = loss(1., false);
+                let c = loss(-1., false);
+                let d = loss(0.875, false);
+                let cd = b.binary(BinaryOp::Add, c, d).unwrap();
+                let (left, right) = if balanced {
+                    (b.binary(BinaryOp::Add, a, b1).unwrap(), cd)
+                } else {
+                    (a, b.binary(BinaryOp::Add, b1, cd).unwrap())
+                };
+                let root = b.binary(BinaryOp::Add, left, right).unwrap();
+                return b.compile(root).unwrap().bind(&[]).unwrap();
+            }
+            let a = loss(1e16, false);
+            let d = loss(-1e16, false);
+            let c = loss(0.375, escaped);
+            // Readers write c, d, a in reverse. The scalar root adds
+            // (a + d) + c. Reversing the former can lose the small term.
+            let ab = b.binary(BinaryOp::Add, a, d).unwrap();
+            let total = b
+                .binary(BinaryOp::Add, ab, if duplicate { a } else { c })
+                .unwrap();
+            b.compile(total).unwrap().bind(&[]).unwrap()
+        };
+        assert!(Portfolio::discover(&build(true, false, None), request).is_err());
+        assert!(Portfolio::discover(&build(false, true, None), request).is_err());
+        for balanced in [None, Some(true), Some(false)] {
+            let p = build(false, false, balanced);
+            let count = if balanced.is_some() { 4 } else { 3 };
+            let plan = Portfolio::expanded(&p, request).unwrap();
+            let features = plan.physical_features().unwrap();
+            assert_eq!(features.graph.readers, count);
+            assert!(plan.alternatives().len() >= 4);
+            for (choice, placement) in plan.alternatives().iter().zip(features.placements) {
+                let mut w = plan
+                    .replay(&plan.ticket(choice).unwrap())
+                    .unwrap()
+                    .workspace;
+                assert_eq!(installed_bytes(&w), Some(choice.workspace_bytes));
+                let x = if balanced.is_some() {
+                    [0.; 7]
+                } else {
+                    [0.125; 7]
+                };
+                let work = compare_rows(&p, &mut w, &x);
+                assert_eq!(placement.work, Some(work));
+                let separate = matches!(
+                    choice.recipe,
+                    Recipe::Shared(Sharing::Separate) | Recipe::SharedLoop(Sharing::Separate, _)
+                );
+                assert_eq!(work.predictions, if separate { count * n } else { n });
+                if balanced.is_none() {
+                    let (mut value, mut gradient) = ([17.], [19.; 7]);
+                    assert!(
+                        p.value_and_vjp(&[f64::MAX; 7], &[1.], &mut value, &mut gradient, &mut w)
+                            .is_err()
+                    );
+                    assert_eq!((value, gradient), ([17.], [19.; 7]));
+                    assert_eq!(compare_rows(&p, &mut w, &x), work);
+                }
+            }
+        }
+    }
+}
+
+fn delayed_losses(n: usize, k: usize, design: bool, escape: bool) -> BoundProgram {
+    let mut b = RegionBuilder::new();
+    let x = b.input("beta", Shape::new([k, 1]).unwrap()).unwrap();
+    let shape = Shape::new([n]).unwrap();
+    let pred = if design {
+        let matrix = b.data("matrix", Shape::new([n, k]).unwrap()).unwrap();
+        let mv = b.matmul(matrix, x).unwrap();
+        b.reshape(mv, shape.clone()).unwrap()
+    } else {
+        b.gather(x, shape.clone(), (0..n).map(|i| (i * 7 + 1) % k).collect())
+            .unwrap()
+    };
+    let mut loss = |name, alias| {
+        let v = if alias {
+            b.reshape(pred, shape.clone()).unwrap()
+        } else {
+            pred
+        };
+        let d = b.data(name, shape.clone()).unwrap();
+        let z = b.binary(BinaryOp::Subtract, v, d).unwrap();
+        let sq = b.binary(BinaryOp::Multiply, z, z).unwrap();
+        b.sum(sq).unwrap()
+    };
+    let a = loss("a", false);
+    let b1 = loss("b", false);
+    let c = loss("c", escape);
+    // An unreachable reduction has no placement or retained metadata.
+    let _unused = b.sum(pred).unwrap();
+    let ac = b.binary(BinaryOp::Add, a, c).unwrap();
+    let total = b.binary(BinaryOp::Add, ac, b1).unwrap();
+    let objective = b.binary(BinaryOp::Multiply, total, total).unwrap();
+    let matrix = (0..n * k)
+        .map(|i| (i % 37) as f64 / 19. - 1.)
+        .collect::<Vec<_>>();
+    let a = (0..n)
+        .map(|i| (i % 11) as f64 / 8. - 0.5)
+        .collect::<Vec<_>>();
+    let b1 = vec![0.25; n];
+    let c = vec![-0.625; n];
+    let mut data = vec![("a", a.as_slice()), ("b", &b1), ("c", &c)];
+    if design {
+        data.push(("matrix", &matrix));
+    }
+    b.compile(objective).unwrap().bind(&data).unwrap()
+}
+
+#[test]
+fn reverse_demand_places_multi_reader_replay_prefix_and_retention() {
+    use StructuralStorage::*;
+    let (n, k) = (259, 8);
+    for design in [false, true] {
+        let p = delayed_losses(n, k, design, false);
+        let invalid = delayed_losses(n, k, design, true);
+        let data = p.rebind("b", &vec![-1.375; n]).unwrap();
+        let data = if design {
+            data.rebind("matrix", &vec![0.375; n * k]).unwrap()
+        } else {
+            data
+        };
+        let mut bad = vec![0.25; n];
+        bad[n - 1] = f64::MAX;
+        let overflow = data.rebind("b", &bad).unwrap();
+
+        // Full retention replaces the live design tile. One byte less
+        // leaves that tile live next to a saved prefix of complete rows.
+        let spare = n - if design { 128 } else { 0 };
+        for (extra, expected) in [
+            (7, Regenerate),
+            (8, Prefix(1)),
+            (8 * spare - 1, Prefix(spare - 1)),
+            (8 * spare, Retain),
+        ] {
+            let req = row_request(extra, Scope::CompactOnly);
+            let plan = Portfolio::discover(&p, req).unwrap();
+            let choice = plan.direct();
+            assert_eq!(choice.recipe, Recipe::Rows(expected, RowKernel::Fixed));
+            assert_eq!(
+                choice.workspace_bytes,
+                plan.baseline_bytes() + extra / 8 * 8
+            );
+        }
+        let mut policies = std::collections::BTreeSet::new();
+        for slots in [0, 5, n, n * k + 256] {
+            let req = row_request(slots * 8, Scope::CompactOnly);
+            assert!(Portfolio::discover(&invalid, req).is_err());
+            let portfolio = Portfolio::expanded(&p, req).unwrap();
+            let features = portfolio.physical_features().unwrap();
+            assert!(features.graph.square_sum);
+            assert_eq!(features.graph.readers, 3);
+            for (choice, placement) in portfolio.alternatives().iter().zip(features.placements) {
+                let Recipe::Rows(policy, kernel) = choice.recipe else {
+                    panic!("unexpected recipe")
+                };
+                policies.insert(policy);
+                let mut ws = portfolio
+                    .replay(&portfolio.ticket(choice).unwrap())
+                    .unwrap()
+                    .workspace;
+                // Measure the actual retained heap independently of the
+                // estimator. Packed matrix storage belongs to the binding.
+                if kernel == RowKernel::Fixed {
+                    let mut probe = None;
+                    let bytes = allocation_counter::measure(|| {
+                        probe = Some(p.workspace_for(&[true], ws.mode));
+                    });
+                    assert_eq!(
+                        size_of::<TensorWorkspace>() + bytes.bytes_current as usize,
+                        choice.workspace_bytes
+                    );
+                    assert!(probe.is_some());
+                }
+                assert_eq!(installed_bytes(&ws), Some(choice.workspace_bytes));
+                let work = compare_rows(&p, &mut ws, &[0.125; 8]);
+                assert_eq!(placement.work, Some(work));
+                let saved = match policy {
+                    Regenerate => 0,
+                    Prefix(n) => n,
+                    Retain => n,
+                    _ => panic!("delayed seed"),
+                };
+                assert_eq!(
+                    (work.predictions, work.saved, work.read, work.replayed),
+                    (2 * n - saved, saved, saved, n - saved)
+                );
+                if kernel == RowKernel::Fixed || kernel == RowKernel::Packed {
+                    assert_eq!(compare_rows(&data, &mut ws, &[0.375; 8]), work);
+                    let (mut value, mut gradient) = ([17.], [19.; 8]);
+                    assert!(
+                        overflow
+                            .value_and_vjp(&[0.5; 8], &[0.], &mut value, &mut gradient, &mut ws)
+                            .is_err()
+                    );
+                    assert_eq!((value, gradient), ([17.], [19.; 8]));
+                    assert_eq!(compare_rows(&p, &mut ws, &[0.125; 8]), work);
+                }
+            }
+        }
+        assert!(policies.is_superset(&[Regenerate, Prefix(5), Prefix(128), Retain].into()));
+    }
+}
+
+#[test]
+fn reverse_demand_joint_tiles_recycle_by_last_use_and_keep_live_aliases() {
+    let n = 4097;
+    let shape = Shape::new([n]).unwrap();
+    let mut b = RegionBuilder::new();
+    let x = b.input("x", shape.clone()).unwrap();
+    let exp = b.unary(UnaryOp::Exp, x).unwrap();
+    let alias = b.reshape(exp, shape).unwrap();
+    let mut v = exp;
+    for _ in 0..8 {
+        v = b.unary(UnaryOp::Neg, v).unwrap();
+    }
+    let product = b.binary(BinaryOp::Multiply, v, alias).unwrap();
+    let sum = b.sum(product).unwrap();
+    let p = b.compile(sum).unwrap().bind(&[]).unwrap();
+    let mut ordered = p.workspace_for(&[true], WorkspaceMode::Ordered);
+    let mut x = vec![0.125; n];
+    let (mut value, mut expected, mut dx, mut reference) = ([0.], [0.], vec![0.; n], vec![0.; n]);
+    for width in [128, 256, 512, 1024] {
+        let recipe = Recipe::Joint(width);
+        let mut ws = terminal_workspace(&p, &recipe, usize::MAX).unwrap();
+        // One saved exponential and two alternating destinations. The
+        // final multiply reads a later physical range and writes an earlier one.
+        assert_eq!(ws.values.len(), 1 + 3 * width);
+        let bytes = installed_bytes(&ws).unwrap();
+        assert_eq!(bytes, p.qualification_work(&ws).unwrap().workspace_bytes);
+        for seed in [1., -0., f64::from_bits(1), -0.75] {
+            p.value_and_vjp(&x, &[seed], &mut expected, &mut reference, &mut ordered)
+                .unwrap();
+            let calls = allocation_counter::measure(|| {
+                p.value_and_vjp(&x, &[seed], &mut value, &mut dx, &mut ws)
+                    .unwrap()
+            });
+            assert_eq!(calls.count_total, 0);
+            assert_eq!(value.map(f64::to_bits), expected.map(f64::to_bits));
+            assert!(
+                dx.iter()
+                    .zip(&reference)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            );
+            x[n - 1] = 800.;
+            assert!(
+                p.value_and_vjp(&x, &[0.], &mut value, &mut dx, &mut ws)
+                    .is_err()
+            );
+            assert_eq!(value, expected);
+            assert_eq!(dx, reference);
+            x[n - 1] = -0.5;
+        }
+    }
+}
+
+#[test]
+fn reverse_demand_linear_binary_maps_need_only_indices_even_with_aliases() {
+    let n = 4097;
+    let shape = Shape::new([n]).unwrap();
+    let mut b = RegionBuilder::new();
+    let x = b.input("x", shape.clone()).unwrap();
+    let mut v = x;
+    for _ in 0..4 {
+        let view = b.reshape(v, shape.clone()).unwrap();
+        let doubled = b.binary(BinaryOp::Add, v, view).unwrap();
+        v = b.binary(BinaryOp::Subtract, doubled, v).unwrap();
+    }
+    let sum = b.sum(v).unwrap();
+    let p = b.compile(sum).unwrap().bind(&[]).unwrap();
+    for c in p.plan.facts.lowered.calls() {
+        assert_eq!(c.transpose_primals().count(), 0);
+    }
+    let x = vec![0.5; n];
+    for recipe in [Recipe::Ordered, Recipe::Materialized, Recipe::Joint(128)] {
+        let mut ws = terminal_workspace(&p, &recipe, usize::MAX).unwrap();
+        if recipe == Recipe::Joint(128) {
+            assert_eq!(ws.values.len(), 1 + 3 * 128);
+        }
+        let mut dx = vec![f64::NAN; n];
+        let mut y = [0.];
+        for s in [1., -0., f64::from_bits(1), -0.75] {
+            p.value_and_vjp(&x, &[s], &mut y, &mut dx, &mut ws).unwrap();
+            assert_eq!(y, [n as f64 / 2.]);
+            assert!(dx.iter().all(|d| d.to_bits() == (0_f64 + s).to_bits()));
         }
     }
 }

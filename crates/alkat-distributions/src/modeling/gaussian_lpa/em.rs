@@ -36,6 +36,8 @@ macro_rules! by_width {
 
 mod diagonal;
 mod kernel;
+mod partition;
+pub use partition::LpaEmPartition;
 mod shared_full;
 mod square_root;
 
@@ -151,12 +153,30 @@ impl LpaStandardizedData {
     }
 }
 
+type Evaluate<'a> = dyn FnMut(&[f64], &mut usize) -> Result<Expectation, E> + 'a;
+
 impl LpaEm<'_> {
     fn new<'a>(
         data: &'a GaussianLpaData,
         spec: GaussianLpaSpec,
         initial: &[f64],
         map: LpaEmMap,
+    ) -> Result<LpaEm<'a>, E> {
+        Self::initialize(data, spec, initial, map, |point, shared, count| {
+            Expectation::compute(data, spec, point, map, shared, count)
+        })
+    }
+
+    fn initialize<'a>(
+        data: &'a GaussianLpaData,
+        spec: GaussianLpaSpec,
+        initial: &[f64],
+        map: LpaEmMap,
+        evaluate: impl FnOnce(
+            &[f64],
+            Option<&'a SharedFullPrepared>,
+            &mut usize,
+        ) -> Result<Expectation, E>,
     ) -> Result<LpaEm<'a>, E> {
         let leading = usize::from(spec.profiles == 1);
         let len = spec.covariance_start(spec.covariance_count());
@@ -181,14 +201,7 @@ impl LpaEm<'_> {
             None
         };
         let mut evaluations = 0;
-        let expectation = Expectation::compute(
-            data,
-            spec,
-            &point[..len],
-            map,
-            prepared_shared,
-            &mut evaluations,
-        )?;
+        let expectation = evaluate(&point[..len], prepared_shared, &mut evaluations)?;
         Ok(LpaEm {
             data,
             spec,
@@ -241,13 +254,7 @@ impl LpaEm<'_> {
     /// updates and likelihood decreases exceeding the roundoff check. Errors
     /// preserve the current fitted point, likelihood and cached moments.
     pub fn step(&mut self) -> Result<bool, E> {
-        let candidate = self.expectation.maximize(self.spec)?;
-        let current = self.log_likelihood();
-        let Some(proposal) = self.advance(candidate, current)? else {
-            return Ok(false);
-        };
-        self.accept(proposal);
-        Ok(true)
+        self.local_step(false)
     }
 
     /// Runs a safeguarded SQUAREM iteration in constrained coordinates.
@@ -259,17 +266,38 @@ impl LpaEm<'_> {
     /// Propagates an error in the ordinary EM baseline, leaving the accepted
     /// point unchanged.
     pub fn squarem_step(&mut self) -> Result<bool, E> {
+        self.local_step(true)
+    }
+
+    fn local_step(&mut self, squarem: bool) -> Result<bool, E> {
+        let Self {
+            data,
+            spec,
+            map,
+            prepared_shared,
+            ..
+        } = *self;
+        self.step_with(squarem, &mut |point, count| {
+            Expectation::compute(data, spec, point, map, prepared_shared, count)
+        })
+    }
+
+    fn step_with(&mut self, squarem: bool, evaluate: &mut Evaluate<'_>) -> Result<bool, E> {
         let first = self.expectation.maximize(self.spec)?;
-        let Some(first) = self.advance(first, self.log_likelihood())? else {
+        let Some(first) = self.advance(first, self.log_likelihood(), evaluate)? else {
             return Ok(false);
         };
+        if !squarem {
+            self.accept(first);
+            return Ok(true);
+        }
         let second = first.expectation.maximize(self.spec)?;
-        let Some(second) = self.advance(second, first.expectation.likelihood)? else {
+        let Some(second) = self.advance(second, first.expectation.likelihood, evaluate)? else {
             self.accept(first);
             return Ok(true);
         };
         let proposal = if let Some(point) = self.extrapolated(&first.point, &second.point) {
-            match self.accelerated(point, second.expectation.likelihood) {
+            match self.accelerated(point, second.expectation.likelihood, evaluate)? {
                 Some(extrapolated) => extrapolated,
                 None => {
                     self.rejected_extrapolations += 1;
@@ -283,20 +311,22 @@ impl LpaEm<'_> {
         Ok(true)
     }
 
-    fn measure(&mut self, point: [f64; MAX_POINT]) -> Result<Proposal, E> {
-        let expectation = Expectation::compute(
-            self.data,
-            self.spec,
-            &point[..self.len],
-            self.map,
-            self.prepared_shared,
-            &mut self.evaluations,
-        )?;
+    fn measure(
+        &mut self,
+        point: [f64; MAX_POINT],
+        evaluate: &mut Evaluate<'_>,
+    ) -> Result<Proposal, E> {
+        let expectation = evaluate(&point[..self.len], &mut self.evaluations)?;
         Ok(Proposal { point, expectation })
     }
 
-    fn advance(&mut self, point: [f64; MAX_POINT], current: f64) -> Result<Option<Proposal>, E> {
-        let proposal = self.measure(point)?;
+    fn advance(
+        &mut self,
+        point: [f64; MAX_POINT],
+        current: f64,
+        evaluate: &mut Evaluate<'_>,
+    ) -> Result<Option<Proposal>, E> {
+        let proposal = self.measure(point, evaluate)?;
         let gain = proposal.expectation.likelihood - current;
         let tolerance = 64. * f64::EPSILON * current.abs().max(1.);
         if gain < -tolerance {
@@ -335,17 +365,29 @@ impl LpaEm<'_> {
         Some(point)
     }
 
-    fn accelerated(&mut self, point: [f64; MAX_POINT], baseline: f64) -> Option<Proposal> {
-        let proposal = self.measure(point).ok()?;
-        if proposal.expectation.likelihood < baseline {
-            return None;
+    fn accelerated(
+        &mut self,
+        point: [f64; MAX_POINT],
+        baseline: f64,
+        evaluate: &mut Evaluate<'_>,
+    ) -> Result<Option<Proposal>, E> {
+        // An inadmissible extrapolation is recoverable. A failed exchange
+        // cannot be converted into a successful two-step update.
+        let attempt = (|| {
+            let proposal = self.measure(point, evaluate)?;
+            if proposal.expectation.likelihood < baseline {
+                return Ok(None);
+            }
+            let stabilized = proposal.expectation.maximize(self.spec)?;
+            Ok(Some(
+                self.advance(stabilized, proposal.expectation.likelihood, evaluate)?
+                    .unwrap_or(proposal),
+            ))
+        })();
+        match attempt {
+            Err(E::Numerical) => Ok(None),
+            result => result,
         }
-        let stabilized = proposal.expectation.maximize(self.spec).ok()?;
-        Some(
-            self.advance(stabilized, proposal.expectation.likelihood)
-                .ok()?
-                .unwrap_or(proposal),
-        )
     }
 }
 
@@ -665,11 +707,24 @@ impl Expectation {
         spec: GaussianLpaSpec,
         point: &[f64],
     ) -> Result<Self, E> {
+        Self::for_patterns::<FULL>(
+            data,
+            spec,
+            point,
+            data.patterns().map(|(p, a)| PackedPattern::new(p, a)),
+        )
+    }
+
+    fn for_patterns<'a, const FULL: bool>(
+        data: &GaussianLpaData,
+        spec: GaussianLpaSpec,
+        point: &[f64],
+        patterns: impl Iterator<Item = PackedPattern<'a>>,
+    ) -> Result<Self, E> {
         let prepared = PreparedPoint::new(data, spec, point)?;
         let mut profiles = [Centered::default(); MAX_PROFILES];
         let mut likelihood = CompensatedSum::default();
-        for (pattern, active) in data.patterns() {
-            let packed = PackedPattern::new(pattern, active);
+        for packed in patterns {
             by_width!(packed.columns.len(), |WIDTH| Self::conditional_pattern::<
                 WIDTH,
                 FULL,

@@ -24,7 +24,7 @@ const POINTS: [[f64; 2]; 7] = [
     [-2., 0.3],
 ];
 
-fn model(case: &str, priors: Arc<AtomicUsize>) -> TaskResult<PointwiseLikelihood> {
+pub(super) fn model(case: &str, priors: Arc<AtomicUsize>) -> TaskResult<PointwiseLikelihood> {
     let mut b = ModelBuilder::new();
     let x = b.real("x")?.expr();
     let z = b.real("z")?.expr();

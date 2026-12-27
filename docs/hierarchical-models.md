@@ -450,6 +450,48 @@ weights even when the evidence estimates are highly correlated. Compare
 effective draw counts with separate fits. A full-model proposal can
 concentrate too narrowly for a smaller model.
 
+For a shared bank spanning multiple processes, the experimental
+[MPI adapter](../adapters/alkat-mpi/README.md#reduce-lpa-and-anova-blocks)
+uses `AnovaPartition` to assign consecutive groups of draws to workers.
+It preserves the shared proposal and paired uncertainty calculation.
+Keep the block count fixed when comparing placements. Rounding can
+differ from a single pass in draw order.
+
+### Balanced two-by-two repeated measures
+
+Use `design.balanced_log_bfs(5)?` for exactly one response per
+participant and cell of two binary fixed factors. Include a participant
+intercept and optionally participant slopes for either or both main
+effects. Factor labels and input rows may be permuted. The returned
+bank includes the random-only reference first and uses the same fixed
+term hierarchy as `compare_all`. Subtract two `log_bf` values to
+compare their models. Check the term indices on both sides.
+
+The calculation rotates the four cells to an orthonormal mean,
+two main effects and an interaction. For each contrast, split the
+centered, unit-norm response into participant deviations and a common
+component. The participant intercept adds \(4g\) to its deviation
+variance. Each participant slope adds \(2g\) to its own contrast
+variance. With \(J\) participants, a fixed main effect adds \(2Jg\)
+and a fixed interaction adds \(Jg\) to the corresponding common
+component. Integrating out the flat mean removes its common component.
+
+For each term use \(g=r^2/X^2\) with standard half-normal \(X\).
+The Gamma integral for the residual sum of squares raised to
+\(-(4J-1)/2\) separates the four contrast integrals at a common
+precision. The bank reuses them across models. Gauss–Legendre rules
+cover \(X\) from 0 to 10 and log precision from −12 to 12 in panels
+of width two. The precision rules use half the half-normal order.
+The method checks the omitted tails using the interaction residual
+and determinant bounds. For each prior, both rules must sample at
+least one variance increment as large as the residual variance. This
+guards against missing narrow contributions near zero at both orders.
+The method rejects unresolved tails or a change
+above `1e-8` log units between orders 64 and 96. The reported
+`order_difference` measures sensitivity to resolution. It cannot
+certify accuracy. Use the general integration methods for incomplete
+cells, random interaction slopes or an unresolved bank.
+
 ### Reproduce the BayesFactor comparison
 
 With R and BayesFactor 0.9.12-4.8 installed, run from the repository root.
@@ -458,6 +500,8 @@ With R and BayesFactor 0.9.12-4.8 installed, run from the repository root.
 export CARGO_TARGET_DIR="$(mktemp -d)"
 cargo build --locked --release --manifest-path tools/downstream-conformance/Cargo.toml --example anova
 Rscript --vanilla tools/downstream-conformance/r/anova.R "$CARGO_TARGET_DIR/release/examples/anova"
+Rscript --vanilla tools/downstream-conformance/r/puzzles_bank.R data |
+  "$CARGO_TARGET_DIR/release/examples/anova" 17 balanced
 ```
 
 The [R check](../tools/downstream-conformance/r/anova.R) passes the package's

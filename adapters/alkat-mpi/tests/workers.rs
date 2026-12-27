@@ -1,8 +1,12 @@
 //! Run as a binary so MPI initializes on the main thread of each child.
 #[path = "workers/inference.rs"]
 mod inference;
+#[path = "workers/placement.rs"]
+mod placement;
 #[path = "workers/recovery.rs"]
 mod recovery;
+#[path = "workers/reductions.rs"]
+mod reductions;
 #[path = "workers/scores.rs"]
 mod scores;
 
@@ -21,6 +25,13 @@ fn worker(case: &str, ranks: usize, root: &Path) -> TaskResult<()> {
     };
     if matches!(case, "loss" | "exit" | "resume") {
         return recovery::worker(config, root, case);
+    }
+    if let Some(indices) = case.strip_prefix("placed-") {
+        let (group, launch) = indices.split_once('-').unwrap();
+        return placement::worker(root, group.parse()?, launch.parse()?);
+    }
+    if case.starts_with("block-") {
+        return reductions::worker(config, case);
     }
     if case.starts_with("score-") {
         return scores::worker(config, case);
@@ -135,10 +146,21 @@ fn launch(case: &str, ranks: usize, root: &Path) -> TaskResult<()> {
         "-n",
     ]);
     let count = ranks.to_string();
-    if matches!(case, "mismatch" | "score-mixed" | "infer-mixed") {
+    if matches!(
+        case,
+        "mismatch"
+            | "score-mixed"
+            | "infer-mixed"
+            | "block-mixed"
+            | "block-anova-changed"
+            | "block-lpa-changed"
+    ) {
         let other = match case {
             "mismatch" => "foreign",
             "infer-mixed" => "score-mixed",
+            "block-mixed" => "block-other",
+            "block-anova-changed" => "block-anova-foreign",
+            "block-lpa-changed" => "block-lpa-foreign",
             _ => "ordinary",
         };
         cmd.arg("1")
@@ -186,6 +208,22 @@ fn main() -> TaskResult<()> {
     }
     let dir = tempfile::tempdir()?;
     let root = dir.path();
+    placement::check(&root.join("placed"))?;
+    for ranks in [1, 2, 4] {
+        launch("block-lpa", ranks, root)?;
+        launch("block-anova", ranks, root)?;
+    }
+    for case in [
+        "block-init",
+        "block-capacity",
+        "block-mixed",
+        "block-cancel",
+        "block-panic",
+        "block-lpa-changed",
+        "block-anova-changed",
+    ] {
+        launch(case, 2, root)?;
+    }
     for case in [
         "infer-fit",
         "infer-map",

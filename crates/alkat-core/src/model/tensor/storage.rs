@@ -38,10 +38,15 @@ pub(super) fn alias_owners(p: &Plan) -> Vec<usize> {
     owners
 }
 
-/// Whole-root sharing requires two specific readers of the exact same
+/// Whole-root sharing requires the exact set of readers of the exact same
 /// SSA version. Reject extra live readers of its storage, including views.
 #[cfg(any(test, alkat_l42_joint))]
-pub(super) fn exclusive_pair(p: &Plan, value: usize, mut consumers: [usize; 2]) -> bool {
+pub(super) fn shared_loss_reads(
+    p: &Plan,
+    value: usize,
+    consumers: &mut [usize],
+    total: usize,
+) -> bool {
     let owners = alias_owners(p);
     let owner = owners[value];
     consumers.sort_unstable();
@@ -58,7 +63,20 @@ pub(super) fn exclusive_pair(p: &Plan, value: usize, mut consumers: [usize; 2]) 
             next += 1;
         }
     }
-    next == 2 && owners[p.output.node] != owner
+    if next != consumers.len() || owners[p.output.node] == owner {
+        return false;
+    }
+
+    // One saved (or replayed) producer reconstructs every residual, in
+    // its original version. The scalar total and immutable factors are
+    // available without row storage. Reject any other reverse dependency.
+    let active = p.facts.activity(&vec![true; p.inputs.len()]);
+    p.facts.demands(&active).backward_reads().all(|read| {
+        let id = read.value.node;
+        (id == total && read.reader == p.output)
+            || matches!(p.nodes[id].op, Op::Data(_) | Op::Constant(_))
+            || consumers.binary_search(&id).is_ok()
+    })
 }
 
 // One real allocation per alias class. The final forward position stands for
@@ -218,18 +236,27 @@ pub(super) struct AdjointPlacement {
 }
 
 #[cfg(any(alkat_l42_joint, test))]
-pub(super) fn tile_slots(
-    count: usize,
-    nodes: impl Iterator<Item = usize>,
+pub(super) fn tiled_primals(
+    last: &[usize],
+    maps: impl Iterator<Item = usize>,
     width: usize,
+) -> Result<(Vec<usize>, usize), E> {
+    // Use original instruction IDs, including gaps for aliases and loads.
+    // Forward checks each destination before a subsequent map may reuse it.
+    let intervals: Vec<_> = maps.map(|i| (i, last[i], i, width)).collect();
+    if intervals.iter().any(|&(first, end, _, _)| first > end) {
+        return Err(E::Shape);
+    }
+    // Preserve the scalar publication slot.
+    tile_slots(last.len(), intervals, 1)
+}
+
+#[cfg(any(alkat_l42_joint, test))]
+fn tile_slots(
+    count: usize,
+    intervals: Vec<Interval>,
     prefix: usize,
 ) -> Result<(Vec<usize>, usize), E> {
-    // The current tile kernels check the whole arena at tile retirement. Treat
-    // all slots as live until then, including a seed still read by its VJP.
-    let intervals: Vec<_> = nodes
-        .enumerate()
-        .map(|(birth, node)| (birth, count, node, width))
-        .collect();
     let (mut starts, slots) = assign_intervals(&intervals, count)?;
     verify_intervals(&intervals, &starts, slots)?;
     let slots = add(prefix, slots)?;
@@ -248,7 +275,14 @@ pub(super) fn tiled_adjoints(
     width: usize,
     writes: Option<&lowering::AdjointWrites>,
 ) -> Result<AdjointPlacement, E> {
-    let (mut starts, slots) = tile_slots(p.nodes.len(), nodes, width, 0)?;
+    // Every adjoint, including padding, stays live until the tile's
+    // final finite check. Primal retirement does not apply to these slots.
+    let count = p.nodes.len();
+    let intervals = nodes
+        .enumerate()
+        .map(|(i, node)| (i, count, node, width))
+        .collect();
+    let (mut starts, slots) = tile_slots(count, intervals, 0)?;
     let clear = initial_adjoint_ranges(p, active, &starts, writes, |i| {
         if i == p.output.node { 0 } else { width }
     });

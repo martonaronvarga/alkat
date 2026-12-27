@@ -146,6 +146,26 @@ pub struct PoissonLog {
     log_rate: f64,
 }
 impl PoissonLog {
+    pub(crate) fn log_factorial(count: u64) -> Result<f64, E> {
+        if count > 1 << 53 {
+            return Err(E::Numerical);
+        }
+        Ok(ln_gamma(count as f64 + 1.))
+    }
+
+    // The normalizer belongs to the validated count. Batch descriptors
+    // prepare it once, while single observations compute it on demand.
+    #[inline]
+    pub(crate) fn prepared_log_prob_score(
+        log_rate: f64,
+        count: u64,
+        log_factorial: f64,
+    ) -> (f64, f64) {
+        let rate = log_rate.exp();
+        let count = count as f64;
+        (count * log_rate - rate - log_factorial, count - rate)
+    }
+
     pub(crate) fn curvature_weight(log_rate: f64) -> f64 {
         log_rate.exp()
     }
@@ -171,15 +191,23 @@ impl Distribution for PoissonLog {
         alkat_core::distribution::ReferenceMeasure::Counting
     }
     fn log_prob(&self, k: &u64) -> Result<f64, E> {
-        if *k > 1 << 53 {
-            return Err(E::Numerical);
-        }
-        super::checked(*k as f64 * self.log_rate - self.log_rate.exp() - ln_gamma(*k as f64 + 1.0))
+        let normalizer = Self::log_factorial(*k)?;
+        super::checked(Self::prepared_log_prob_score(self.log_rate, *k, normalizer).0)
     }
 }
 impl ParameterScore for PoissonLog {
     fn parameter_count(&self) -> usize {
         1
+    }
+    fn log_prob_parameter_score(&self, k: &u64, out: &mut [f64]) -> Result<f64, E> {
+        if out.len() != 1 {
+            return Err(E::Shape);
+        }
+        let normalizer = Self::log_factorial(*k)?;
+        let (value, residual) = Self::prepared_log_prob_score(self.log_rate, *k, normalizer);
+        let value = super::checked(value)?;
+        score(out, &[residual])?;
+        Ok(value)
     }
     fn parameter_score(&self, k: &u64, out: &mut [f64]) -> Result<(), E> {
         if *k > 1 << 53 {

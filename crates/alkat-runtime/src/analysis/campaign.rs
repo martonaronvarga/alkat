@@ -3,6 +3,7 @@
 //! The caller launches workers. Changing the worker count never renumbers units.
 //! Coupled warmup or paired draws must stay within one unit.
 mod partition;
+pub mod placement;
 mod reduction;
 
 pub use partition::{ConditionalPoint, LikelihoodPartition, ScoreWorker};

@@ -96,21 +96,27 @@ enum Residuals {
     Opaque,
 }
 // This is the executor's slice access contract, not a sparsity claim about
-// mathematical derivatives. In particular the existing unary and binary
-// kernels receive entire operand views.
+// mathematical derivatives. The same native layout supports first and second derivatives.
+// Nonlinear binary kernels still receive entire operand views.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NativeResiduals {
     None,
     Inputs,
-    Unary,
+    Output,
+    InputAndCurvatureOutput,
     ScanReplay,
     Callback,
 }
 
 fn native_residuals(node: &Node) -> NativeResiduals {
     match &node.op {
-        Op::Unary(..) => NativeResiduals::Unary,
-        Op::Binary(_) => NativeResiduals::Inputs,
+        // The differentiated transpose uses -sin(x) and -cos(x)
+        // from the admitted output in addition to the first-order input.
+        Op::Unary(UnaryOp::Sin | UnaryOp::Cos, _) => NativeResiduals::InputAndCurvatureOutput,
+        Op::Unary(kind, _) => kind
+            .slope_read(NativeResiduals::Inputs, NativeResiduals::Output)
+            .unwrap_or(NativeResiduals::None),
+        Op::Binary(b) if b.kind.reads_primals() => NativeResiduals::Inputs,
         Op::Matmul { .. } if node.shape.elements != 0 => NativeResiduals::Inputs,
         Op::Scan(scan) if scan.replay.is_some() => NativeResiduals::ScanReplay,
         _ if node.native_block().is_some() => NativeResiduals::Callback,
@@ -169,6 +175,19 @@ pub(super) struct PrimalInputs<'a> {
     values: PrimalView<'a>,
 }
 impl<'a> PrimalInputs<'a> {
+    // A linear binary transpose needs only the two index maps. Empty views
+    // ensure even a tiled call cannot read a retired operand by accident.
+    #[inline]
+    pub(super) fn pair(self) -> (&'a [f64], &'a [f64]) {
+        if self.reads.is_empty() {
+            return (&[], &[]);
+        }
+        (
+            self.get(0).expect("checked left residual"),
+            self.get(1).expect("checked right residual"),
+        )
+    }
+
     #[inline]
     pub(super) fn get(self, index: usize) -> Option<&'a [f64]> {
         self.values.get(self.reads.get(index)?.region.range.clone())
@@ -371,7 +390,7 @@ impl Call {
     }
     fn retained_inputs(&self) -> &[Read] {
         match self.native_residuals {
-            NativeResiduals::None => &[],
+            NativeResiduals::None | NativeResiduals::Output => &[],
             NativeResiduals::ScanReplay => &self.reads[1..],
             _ => &self.reads,
         }
@@ -380,7 +399,9 @@ impl Call {
     fn retains_output(&self) -> bool {
         matches!(
             self.native_residuals,
-            NativeResiduals::Unary | NativeResiduals::Callback
+            NativeResiduals::InputAndCurvatureOutput
+                | NativeResiduals::Output
+                | NativeResiduals::Callback
         )
     }
 
@@ -389,6 +410,16 @@ impl Call {
             .iter()
             .map(|read| read.value)
             .chain(self.retains_output().then_some(self.origin))
+    }
+
+    // A joint tile runs the first-order transpose only. A reusable
+    // ordinary frame must also support a subsequent curvature request.
+    #[cfg(any(test, alkat_l42_joint))]
+    pub(super) fn transpose_primals(&self) -> impl Iterator<Item = Value> {
+        self.retained_primals().filter(|&value| {
+            value != self.origin
+                || self.native_residuals != NativeResiduals::InputAndCurvatureOutput
+        })
     }
 
     #[inline]
@@ -1061,10 +1092,8 @@ mod tests {
             assert!(std::ptr::eq(left, right));
             assert!(pair.output.is_none());
             let unary = primals(initial);
-            assert_eq!(
-                unary.inputs.get(0),
-                Some(&values[plan.nodes[square.node].range()])
-            );
+            // Both the slope and its directional derivative use tanh(x).
+            assert!(unary.inputs.get(0).is_none());
             assert_eq!(
                 unary.output,
                 Some(&values[plan.nodes[initial.node].range()])

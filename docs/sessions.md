@@ -84,6 +84,79 @@ The [two-process test](../crates/alkat-runtime/tests/session.rs) checks draws
 and pooled diagnostics against one local run. Repeat the interruption test
 on the filesystem and hosts where you intend to run.
 
+### Plan where to run independent units
+
+With the `analysis` feature, `campaign::placement::Plan` compares
+explicitly priced choices before you launch workers. A group handles
+one unit at a time. Use one unit per independent chain, bootstrap fit
+or replicate. Keep a coupled ensemble or paired model bank inside one
+unit. Only offer a multi-rank group if the calculation has a checked
+reduction. Use one logical block for indivisible work.
+
+Suppose four CPUs are available for five independent banks. Each bank
+can also use a previously checked eight-block reduction. These invented
+prices in nanoseconds illustrate how the fastest single bank can lose
+on the full campaign.
+
+```rust
+use alkat::{
+    analysis::campaign::placement::{Node, Plan, Quote},
+    model::{Execution, ExecutionCost, ExecutionPolicy},
+};
+
+let allocation = [Node { cpus: 4, devices: 0 }];
+let policy = ExecutionPolicy { contexts: 5, ..ExecutionPolicy::new(1) };
+let direct = Quote::direct(ExecutionCost {
+    accepted: 100_000_000., ..Default::default()
+});
+let workers = Quote { groups: 4, startup_ns: 10_000_000., ..direct };
+let split = Quote {
+    ranks: 4, startup_ns: 15_000_000., shutdown_ns: 5_000_000.,
+    work: ExecutionCost { accepted: 50_000_000., ..Default::default() },
+    communication_ns: 10_000_000., payload_bytes: 4096,
+    ..direct
+};
+let plan = Plan::choose(&allocation, policy, 8, &[direct, workers, split]);
+for decision in plan.decisions() {
+    println!("{decision:?}");
+}
+assert_eq!(plan.selected(), Some(1));
+let cost = plan.choice().unwrap().estimate.unwrap();
+assert_eq!(cost.elapsed_ns, 210_000_000.);
+assert!((cost.cpu_seconds - 0.84).abs() < 1e-12);
+assert_eq!(plan.slot(3, 0).unwrap().cpus, 3..4);
+plan.slot(3, 0).unwrap().check_execution(Execution::Sequential, 1)?;
+# Ok::<(), std::io::Error>(())
+```
+
+Each context is one independent unit. The policy sets evaluations and
+reports per unit. For a complete fit quote, use one evaluation and
+include its stopping and verification work. Supply estimates measured
+at the proposed concurrency and include retries. Charge shared setup,
+startup and shutdown once per launch, context setup once per unit and
+only additional communication time. The longest assignment determines
+elapsed time. The estimate reserves all chosen CPUs through that time.
+Here the first worker handles IDs 0 and 4, so the four workers need
+210 ms. The single four-rank group needs 320 ms. Set
+`units_per_launch` to one if every unit needs fresh processes.
+
+The first quote is the sequential reference. An unpriced comparison
+keeps a feasible reference. A quote exceeding a hard limit cannot run.
+Check for `None` before launching. For each group, run its
+`plan.launches(group)` invocations in order. Only its driver iterates
+`plan.shard(&campaign, group, launch)?` and claims the resulting IDs.
+An independent chain uses the same `claim.session` as above.
+
+Map the ranges from `plan.slot(group, rank)` to the actual allocated
+CPU and device IDs on that node. Each rank needs enough slots on a
+single node. The caller owns binding, worker startup and device access.
+Check a supplied pool with `slot.check_execution`. Its second argument
+is the maximum thread count per worker, including nested BLAS or
+OpenMP calls. Enforce that limit in the provider. Reserve one binding per
+rank. The planner makes no device capability or memory-fit guarantee.
+See the [MPI adapter](../adapters/alkat-mpi/README.md#plan-a-rank-group)
+for message sizes and launching groups.
+
 ### Test recovery across hosts
 
 Build the session test executable once with

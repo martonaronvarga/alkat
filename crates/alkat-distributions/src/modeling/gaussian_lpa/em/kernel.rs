@@ -22,6 +22,27 @@ impl<'a> PackedPattern<'a> {
         }
     }
 
+    pub(super) fn len(self) -> usize {
+        self.active
+            .map_or_else(|| self.rows.len() / self.columns.len(), <[_]>::len)
+    }
+
+    pub(super) fn slice(self, start: usize, end: usize) -> Self {
+        match self.active {
+            Some(active) => Self {
+                active: Some(&active[start..end]),
+                ..self
+            },
+            None => {
+                let width = self.columns.len();
+                Self {
+                    rows: &self.rows[start * width..end * width],
+                    ..self
+                }
+            }
+        }
+    }
+
     #[inline]
     pub(super) fn for_rows<const WIDTH: usize>(
         &self,

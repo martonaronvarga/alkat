@@ -1,5 +1,9 @@
-//! Two independently certified affine likelihood cuts in one sampling query.
+//! Closed selections of affine likelihood cuts in one sampling query.
+#[cfg(alkat_l42_joint)]
+mod shared;
 use super::*;
+#[cfg(alkat_l42_joint)]
+pub(super) use shared::SharedExecution;
 
 type ScoreWrites = Box<[Vec<Write>]>;
 
@@ -217,12 +221,7 @@ impl PairExecution {
                     densities[piece] = Enclosure::from_error(center, error)?;
                     values[piece] = center;
                 }
-                if model.active_nodes.is_some() {
-                    model.forward_with_cut::<true, true>(point, work, &self.removed)
-                } else {
-                    model.forward_with_cut::<false, true>(point, work, &self.removed)
-                }
-                .ok()?;
+                model.forward_retained(point, work, &self.removed)?;
                 for (root, value) in self.roots.into_iter().zip(values) {
                     work.values[root] = value;
                 }

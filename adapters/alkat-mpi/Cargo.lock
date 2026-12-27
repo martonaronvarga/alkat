@@ -54,6 +54,7 @@ dependencies = [
  "pulp",
  "rand",
  "rayon",
+ "sha2",
  "spec_math",
  "statrs",
  "tempfile",
@@ -97,6 +98,7 @@ version = "0.1.0"
 dependencies = [
  "alkat",
  "mpi",
+ "rayon",
  "serde_json",
  "sha2",
  "tempfile",

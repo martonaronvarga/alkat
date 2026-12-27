@@ -30,6 +30,32 @@ pub struct ScoreWorker {
 }
 
 impl LikelihoodPartition {
+    /// Constrained request bytes and fixed reply bytes per worker, including
+    /// the identity, status and padding. No score workspaces are allocated.
+    /// # Errors
+    /// Rejects zero workers or a buffer too large for this address space.
+    pub fn score_layout(&self, workers: usize) -> io::Result<(usize, usize)> {
+        if workers == 0 {
+            return Err(invalid("invalid worker count"));
+        }
+        let request = self
+            .model
+            .layout()
+            .constrained_dimension()
+            .checked_mul(size_of::<f64>())
+            .ok_or_else(|| invalid("score request size overflow"))?;
+        let packet = request
+            .checked_add(size_of::<f64>())
+            .and_then(|n| n.checked_mul(self.units().div_ceil(workers)))
+            .and_then(|n| n.checked_add(HEADER))
+            .filter(|&n| {
+                n.checked_mul(workers)
+                    .is_some_and(|total| total <= isize::MAX as usize)
+            })
+            .ok_or_else(|| invalid("score buffer size overflow"))?;
+        Ok((request, packet))
+    }
+
     /// Prepare a strided worker once. Supply the same workload digest on all
     /// ranks, including the build, inputs and any opaque callback captures.
     /// Rank zero participates and owns the global terms.
@@ -51,16 +77,7 @@ impl LikelihoodPartition {
         let units = self.units();
         let assigned = super::super::assignment(units, rank, workers)?;
         let dimension = self.model.layout().constrained_dimension();
-        let packet = units
-            .div_ceil(workers)
-            .checked_mul(dimension + 1)
-            .and_then(|n| n.checked_mul(size_of::<f64>()))
-            .and_then(|n| n.checked_add(HEADER))
-            .filter(|&n| {
-                n.checked_mul(workers)
-                    .is_some_and(|total| total <= isize::MAX as usize)
-            })
-            .ok_or_else(|| invalid("score buffer size overflow"))?;
+        let (_, packet) = self.score_layout(workers)?;
         let kind = match objective {
             ObjectiveKind::Likelihood => 0,
             ObjectiveKind::Posterior => {

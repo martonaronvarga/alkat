@@ -1,5 +1,6 @@
 use alkat_distributions::modeling::gaussian_lpa::{
-    FittedGaussianLpa, GaussianLpaData, GaussianLpaSpec, LpaCovariance, LpaEmMap,
+    FittedGaussianLpa, GaussianLpaData, GaussianLpaSpec, LpaConstrainedPoint, LpaCovariance,
+    LpaEmMap, LpaEmPartition,
 };
 
 const D: usize = 4;
@@ -245,6 +246,66 @@ fn aggregated_em_matches_row_by_row_conditional_moments_and_expanded_frequencies
             .collect();
         let initial = encode(family, [0.35, 0.65], &[[0.1; D], [1.4; D]], &covariances);
         let spec = GaussianLpaSpec::new(2, family).unwrap();
+        let start = LpaConstrainedPoint::new(spec, initial.clone()).unwrap();
+        for blocks in [1, 7, 90] {
+            let plan = LpaEmPartition::new(&weighted, spec, blocks).unwrap();
+            let fit = plan
+                .fit(
+                    &start,
+                    false,
+                    |em| em.evaluations() <= 3,
+                    |request, replies| {
+                        for (id, reply) in
+                            replies.chunks_exact_mut(plan.layout().2).enumerate().rev()
+                        {
+                            plan.evaluate(id, request, reply).unwrap();
+                        }
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            let mut reference = initial.clone();
+            for _ in 0..3 {
+                reference = reference_step(&expanded_rows, family, &reference);
+            }
+            assert_eq!(fit.evaluations(), 4);
+            for (a, b) in fit.point().iter().zip(reference) {
+                assert!((a - b).abs() < 2e-12, "{family:?} {blocks}: {a} vs {b}");
+            }
+            let ll = fit
+                .constrained_point()
+                .unwrap()
+                .fitted()
+                .unwrap()
+                .log_likelihood(&weighted)
+                .unwrap();
+            assert!((ll - fit.log_likelihood()).abs() < 1e-10);
+        }
+
+        // First extrapolation follows initialization and two plain steps.
+        // A worker loss cannot serve as a numerical SQUAREM rejection.
+        let plan = LpaEmPartition::new(&weighted, spec, 3).unwrap();
+        let mut calls = 0;
+        let error = plan.fit(
+            &start,
+            true,
+            |em| em.evaluations() < 8,
+            |request, replies| {
+                calls += 1;
+                if calls == 4 {
+                    return Err(std::io::Error::other("lost worker"));
+                }
+                for (id, reply) in replies.chunks_exact_mut(plan.layout().2).enumerate() {
+                    plan.evaluate(id, request, reply).unwrap();
+                }
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            error,
+            Err(alkat_core::model::assembly::AssemblyError::Factor(_))
+        ));
+        assert_eq!(calls, 4);
         let mut em = weighted.em(spec, &initial).unwrap();
         let mut expanded_em = expanded.em(spec, &initial).unwrap();
         let mut pooled = [LpaEmMap::SharedFullPooled, LpaEmMap::SharedFullPooledAffine]
@@ -366,6 +427,24 @@ fn conditional_em_keeps_small_scatter_at_large_absolute_locations() {
         10.,
         10.,
     ];
+    let plan = LpaEmPartition::new(&data, spec, 2).unwrap();
+    let partitioned = plan
+        .fit(
+            &LpaConstrainedPoint::new(spec, start.to_vec()).unwrap(),
+            false,
+            |em| em.evaluations() == 1,
+            |request, replies| {
+                for (id, reply) in replies.chunks_exact_mut(plan.layout().2).enumerate() {
+                    plan.evaluate(id, request, reply).unwrap();
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(partitioned.point()[..D], [origin + 2.; D]);
+    for value in &partitioned.point()[D..] {
+        assert!((value - 8. / 3.).abs() < 2e-15);
+    }
     let mut conditional = data.em(spec, &start).unwrap();
     let mut observed = data
         .em_with_map(spec, &start, LpaEmMap::ObservedDiagonal)
@@ -582,5 +661,81 @@ fn shared_full_pooling_recovers_small_scatter_between_well_separated_profiles() 
     let expected = encode(family, [0.5; 2], &expected_means, &[expected_cov]);
     for (&actual, expected) in em.point().iter().zip(expected) {
         assert!((actual - expected).abs() <= 2e-12);
+    }
+}
+
+#[test]
+fn conditional_partition_rejects_missing_or_foreign_blocks_and_wrong_candidates() {
+    let sample = GaussianLpaData::new(&[[Some(0.); D], [Some(1.); D], [Some(2.); D]]).unwrap();
+    let data = sample.with_frequencies(&[2, 0, 3]).unwrap();
+    let spec = GaussianLpaSpec::new(1, LpaCovariance::EqualDiagonal).unwrap();
+    for count in [0, 3, usize::MAX] {
+        assert!(LpaEmPartition::new(&data, spec, count).is_err());
+    }
+    let partition = LpaEmPartition::new(&data, spec, 2).unwrap();
+    assert_ne!(
+        partition.identity(),
+        LpaEmPartition::new(&sample, spec, 2).unwrap().identity()
+    );
+    let start = LpaConstrainedPoint::new(spec, vec![1.; 8]).unwrap();
+    let mut out = vec![0.; partition.layout().2];
+    assert!(partition.evaluate(0, &[1.; 9], &mut out).is_err());
+    assert!(partition.evaluate(2, start.as_slice(), &mut out).is_err());
+    assert!(
+        partition
+            .evaluate(0, start.as_slice(), &mut out[1..])
+            .is_err()
+    );
+    let other = LpaConstrainedPoint::new(
+        GaussianLpaSpec::new(1, LpaCovariance::VaryingDiagonal).unwrap(),
+        vec![1.; 8],
+    )
+    .unwrap();
+    assert!(
+        partition
+            .fit(&other, false, |_| false, |_, _| unreachable!())
+            .is_err()
+    );
+    for stale in [false, true] {
+        let other = LpaEmPartition::new(&sample, spec, 2).unwrap();
+        let mut previous = Vec::new();
+        let result = partition.fit(
+            &start,
+            false,
+            |em| em.evaluations() < 3,
+            |request, replies| {
+                if stale && !previous.is_empty() {
+                    replies.copy_from_slice(&previous);
+                } else {
+                    let worker = if stale { &partition } else { &other };
+                    for (id, slot) in replies.chunks_exact_mut(out.len()).enumerate() {
+                        worker.evaluate(id, request, slot).unwrap();
+                    }
+                    previous.extend_from_slice(replies);
+                }
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(alkat_core::model::assembly::AssemblyError::Factor(_))
+        ));
+    }
+    for copies in 1..=2 {
+        assert!(
+            partition
+                .fit(
+                    &start,
+                    false,
+                    |_| false,
+                    |req, replies| {
+                        for reply in replies.chunks_exact_mut(out.len()).take(copies) {
+                            partition.evaluate(0, req, reply).unwrap();
+                        }
+                        Ok(())
+                    }
+                )
+                .is_err()
+        );
     }
 }

@@ -17,6 +17,10 @@ const CANCEL: u64 = 3;
 const DIAGNOSTIC: usize = 512;
 static STARTED: AtomicBool = AtomicBool::new(false);
 
+mod placement;
+pub use placement::{CollectiveCost, Reduction};
+mod reductions;
+pub use reductions::{AnovaBanks, LpaFits, run_anova, run_lpa};
 mod scores;
 pub use scores::inference::{Inference, ScoreError, run_inference};
 pub use scores::{Proposal, Score, run_scores};
@@ -211,8 +215,17 @@ pub fn run<S>(
 
 // Only the adapter may extend the protocol. Never pass an MPI handle to
 // user code or start gathering before every rank has completed local work.
+#[derive(Clone, Copy)]
+#[repr(u64)]
+enum Protocol {
+    Scores = 1,
+    Inference = 2,
+    Lpa = 3,
+    Anova = 4,
+}
+
 struct Exchange<S> {
-    protocol: u64,
+    protocol: Protocol,
     identity: fn(&S) -> [u8; 32],
     collect: fn(&mut S, u64, &SimpleCommunicator) -> TaskResult<()>,
 }
@@ -266,8 +279,8 @@ fn with_stream<S>(
     };
     let root = world.process_at_rank(0);
     // Keep the original fixed-width handshake. The upper word identifies
-    // campaign, proposal or synchronous inference protocols.
-    let mode = exchange.as_ref().map_or(0, |e| e.protocol) << 32;
+    // the protocol before ranks enter different collective sequences.
+    let mode = exchange.as_ref().map_or(0, |e| e.protocol as u64) << 32;
     let mut hello = config.hello();
     hello[0] |= mode;
     root.broadcast_into(&mut hello);
@@ -282,8 +295,12 @@ fn with_stream<S>(
         root.broadcast_into(&mut expected);
         let matching = (local == expected)
             .then_some(())
-            .ok_or_else(|| "different score partitions or objectives".into());
-        agree(&world, "score setup", 0, matching)?;
+            .ok_or_else(|| "different partitions or objectives".into());
+        let phase = match exchange.protocol {
+            Protocol::Scores | Protocol::Inference => "score setup",
+            Protocol::Lpa | Protocol::Anova => "block setup",
+        };
+        agree(&world, phase, 0, matching)?;
     }
 
     body(
@@ -298,6 +315,41 @@ fn with_stream<S>(
 }
 
 impl<S> Stream<S> {
+    // Peers follow the driver's synchronous requests until a terminal
+    // decision or a collective failure. Only rank zero issues commands.
+    fn serve(
+        mut self,
+        world: &SimpleCommunicator,
+        mut work: impl FnMut(&mut S, u64, &[u8]) -> TaskResult<ControlFlow<()>>,
+    ) -> io::Result<Exit> {
+        loop {
+            if let ControlFlow::Break(exit) = self.step(world, Ok(Command::Stop), &mut work)? {
+                return Ok(exit);
+            }
+        }
+    }
+
+    fn finish(
+        mut self,
+        world: &SimpleCommunicator,
+        decision: Result<ControlFlow<()>, String>,
+        failed: Option<io::Error>,
+        work: impl FnOnce(&mut S, u64, &[u8]) -> TaskResult<ControlFlow<()>>,
+    ) -> io::Result<Exit> {
+        // A failed collective has already released the other ranks.
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        let command = decision.map(|flow| match flow {
+            ControlFlow::Continue(()) => Command::Stop,
+            ControlFlow::Break(()) => Command::Cancel,
+        });
+        match self.step(world, command, work)? {
+            ControlFlow::Break(exit) => Ok(exit),
+            ControlFlow::Continue(()) => unreachable!("terminal control command"),
+        }
+    }
+
     fn step(
         &mut self,
         world: &SimpleCommunicator,
@@ -332,7 +384,11 @@ impl<S> Stream<S> {
         }
         if let Some(exchange) = &self.exchange {
             let result = invoke(|| (exchange.collect)(&mut self.state, epoch, world));
-            agree(world, "score reduction", epoch, result)?;
+            let phase = match exchange.protocol {
+                Protocol::Scores | Protocol::Inference => "score reduction",
+                Protocol::Lpa | Protocol::Anova => "block reduction",
+            };
+            agree(world, phase, epoch, result)?;
         }
         self.epoch += 1;
         Ok(ControlFlow::Continue(()))

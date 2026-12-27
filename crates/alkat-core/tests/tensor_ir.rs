@@ -2359,3 +2359,70 @@ fn map_replay_keeps_matrix_policy_and_aliases_and_rechecks_constant_bits() {
         assert_eq!(g, [-7., -10.]);
     }
 }
+
+#[test]
+fn reverse_demand_recycles_discarded_unary_versions_after_last_alias_read() {
+    use alkat_core::capability::evaluate_hvp;
+    const N: usize = 257;
+    fn chain(op: U) -> alkat_core::model::tensor::BoundProgram {
+        let mut b = ModelBuilder::new().region();
+        let x = b.input("x", shape(&[N])).unwrap();
+        let mut v = x;
+        // Keep these as distinct, unfused calls. Every gather breaks the
+        // map span, so the scalar target exercises native lifetime placement.
+        for _ in 0..8 {
+            v = b.gather(v, shape(&[N]), (0..N).rev().collect()).unwrap();
+            v = b.unary(op, v).unwrap();
+        }
+        let alias = b.reshape(v, shape(&[1, N])).unwrap();
+        let log = b.unary(U::Log, v).unwrap();
+        let tanh = b.unary(U::Tanh, log).unwrap();
+        let late = b.sum(alias).unwrap();
+        let tanh = b.sum(tanh).unwrap();
+        let out = b.binary(B::Add, late, tanh).unwrap();
+        b.compile(out).unwrap().bind(&[]).unwrap()
+    }
+    let p = chain(U::Neg);
+    // Sin needs both primal versions for the slope and its derivative.
+    let both = chain(U::Sin);
+    assert!(p.workspace_bytes() + 10 * N * size_of::<f64>() < both.workspace_bytes());
+    assert!(p.workspace_with_limit(p.workspace_bytes() - 1).is_err());
+    let mut w = p.workspace_with_limit(p.workspace_bytes()).unwrap();
+    let mut jvp = p.jvp(&[true]).unwrap();
+    let h = p.potential_hvp_target().unwrap();
+    let x = std::array::from_fn::<_, N, _>(|i| 0.5 + (i % 11) as f64 / 8.);
+    let direction = [0.25; N];
+    let (mut value, mut gradient, mut tangent, mut curvature) = ([0.], [0.; N], [0.], [0.; N]);
+    p.value_and_vjp(&x, &[1.], &mut value, &mut gradient, &mut w)
+        .unwrap();
+    let lp = value[0];
+    jvp.value_and_jvp(&x, &[Some(&direction)], &mut value, &mut tangent)
+        .unwrap();
+    assert_eq!(lp.to_bits(), value[0].to_bits());
+    evaluate_hvp(&h, &x, &direction, &mut curvature).unwrap();
+    let mut expected = 0.;
+    for i in 0..N {
+        let y = x[i].ln().tanh();
+        let slope = 1. + (1. - y * y) / x[i];
+        let hvp = direction[i] * (1. + 2. * y) * (1. - y * y) / (x[i] * x[i]);
+        assert!((gradient[i] - slope).abs() < 2e-15);
+        assert!((curvature[i] - hvp).abs() < 2e-15);
+        expected += slope * direction[i];
+    }
+    assert!((tangent[0] - expected).abs() < 1e-12);
+    let mut bad = x;
+    bad[N - 1] = 0.;
+    let previous = gradient;
+    assert!(
+        p.value_and_vjp(&bad, &[0.], &mut value, &mut gradient, &mut w)
+            .is_err()
+    );
+    assert_eq!(gradient, previous);
+    assert_eq!(value[0].to_bits(), lp.to_bits());
+    let calls = allocation_counter::measure(|| {
+        p.value_and_vjp(&x, &[1.], &mut value, &mut gradient, &mut w)
+            .unwrap()
+    });
+    assert_eq!(calls.count_total, 0);
+    assert_eq!(gradient, previous);
+}

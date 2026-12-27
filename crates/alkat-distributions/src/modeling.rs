@@ -16,6 +16,7 @@ macro_rules! batch_rules {
     }};
 }
 pub mod anova;
+mod blocks;
 mod builder;
 mod cholesky_normal;
 mod gaussian_effect;

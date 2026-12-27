@@ -1097,12 +1097,12 @@ def compiled_inputs(files):
             if Path(name).suffix in ('.rs','.toml','.cpp','.c','.h','.stan') or Path(name).name=='Cargo.lock'}
 
 
-def child(command, folder, env, timeout=300):
+def child(command, folder, env, timeout=300, stdin=None):
     folder.mkdir(parents=True, exist_ok=False)
     start = time.perf_counter()
     with (folder/'stdout.txt').open('x') as out, (folder/'stderr.txt').open('x') as err:
         try:
-            process = subprocess.Popen(list(map(str, command)), env=env, stdout=out, stderr=err)
+            process = subprocess.Popen(list(map(str, command)), env=env, stdin=stdin, stdout=out, stderr=err)
             expired = threading.Event()
             def expire():
                 if process.poll() is None:
@@ -1312,8 +1312,27 @@ def preflight(out,manifest,env):
     if not all(c['passed'] for c in checks): raise ValueError('cross-engine correctness failed; no timing admission')
 
 
-def report(out):
+def replay_free_diagnostics(out, row, reader):
+    """Recompute diagnostics from the four sealed JAX CSVs, outside the timer."""
+    folder = out/row['folder']
+    chains = [folder/'jax'/f'chain-{i}.csv' for i in range(4)]
+    if (row['metrics']['csv_paths'] != list(map(str, chains))
+            or any(str(p.relative_to(out)) not in row['files'] for p in chains)):
+        raise ValueError('unsealed free-coordinate chains')
+    case = row['case']
+    command = [reader, CASES[case], out/'data'/f'{case}.txt']
+    env = {k:v for k,v in os.environ.items() if not k.startswith('ALKAT_BENCH_')}
+    env['ALKAT_BENCH_STAN_CSVS'] = ':'.join(map(str, chains))
+    result = subprocess.run(command, env=env, text=True, capture_output=True, check=True)
+    diagnostics = read_metrics(result.stdout)
+    # Completion, divergences and timings always come from the original run.
+    for key in ('diagnostics', 'constrained_diagnostics', 'scientific_quantities'):
+        row['metrics'][key] = diagnostics[key]
+
+
+def report(out, diagnostic_reader=None):
     manifest=read_metrics((out/'manifest.json').read_text());verify(out,manifest)
+    reader_sha = sha(diagnostic_reader) if diagnostic_reader else None
     checks=json.loads((out/'checks.json').read_text())
     if not checks or not all(c.get('passed') is True for c in checks): raise ValueError('failed preflight')
     rows=[]; seen=set()
@@ -1323,7 +1342,11 @@ def report(out):
         seen.add(key)
         for name,digest in row['files'].items():
             if sha(out/name)!=digest: raise ValueError('changed raw output')
-        rows.append(rederive(out,row))
+        recovered = rederive(out,row)
+        if (diagnostic_reader and recovered['success'] and row['phase']=='sampling'
+                and row['engine']=='jax'):
+            replay_free_diagnostics(out, recovered, diagnostic_reader)
+        rows.append(recovered)
     summary=[]
     for phase in manifest.get('phases',('evaluate','sampling')):
         for case in manifest['cases']:
@@ -1361,7 +1384,12 @@ def report(out):
                 eligible.append((a['wall_seconds']/b['wall_seconds'],ess(a)/ess(b)))
             pairs.append(dict(case=case,reference=engine,qualified=len(eligible),withheld_reasons=reasons,
                               alkat_over_reference_process=describe([x for x,y in eligible]),alkat_over_reference_ess_per_process_second=describe([y for x,y in eligible])))
-    return dict(schema_version=1,scope='one-host CPU/f64; full posterior kernel versus full fresh-process workflows; no equivalent adaptation claim',summary=summary,pairs=pairs)
+    result = dict(schema_version=1,scope='one-host CPU/f64; full posterior kernel versus full fresh-process workflows; no equivalent adaptation claim',summary=summary,pairs=pairs)
+    if diagnostic_reader:
+        if sha(diagnostic_reader) != reader_sha:
+            raise ValueError('diagnostic reader changed during replay')
+        result['free_diagnostics'] = dict(reader_sha256=reader_sha, journal_sha256=sha(out/'records.jsonl'))
+    return result
 
 
 def run(args):
@@ -1393,6 +1421,7 @@ def main():
     parser.add_argument('--python',type=Path)
     parser.add_argument('--cxx',type=Path)
     parser.add_argument('--reuse-build',type=Path,help='reuse sealed executables only when every compiled source and toolchain identity matches')
+    parser.add_argument('--diagnostic-reader', type=Path, help='report only, re-evaluate saved JAX free-coordinate CSVs with this Alkat binary')
     parser.add_argument('--matrix-plan',type=Path,help='saved feature builds and compiler/test receipts; no concurrent builds')
     parser.add_argument('--enzyme',action='store_true',help='matrix-build under the pinned autodiff toolchain')
     parser.add_argument('--feature-axes',nargs='*',default=['simd','faer','openblas','enzyme','branch-hints','tracing','analysis'],
@@ -1424,6 +1453,8 @@ def main():
     parser.add_argument('--kernel-reps',type=int,default=7)
     parser.add_argument('--evaluations',type=int,default=10000)
     args=parser.parse_args()
+    if args.diagnostic_reader and args.action != 'report':
+        parser.error('--diagnostic-reader is only valid for a separate report')
     if args.cases is None:
         args.cases=[case for case in CASES if case!='radon'] if args.action in ('matrix-plan','matrix-stan-build','suite') else DEFAULT_CASES
     if len(args.phases)!=len(set(args.phases)): parser.error('duplicate phases')
@@ -1456,7 +1487,7 @@ def main():
             parser.error('prepare requires pinned paths, positive repetitions and a positive multiple-of-ten evaluation count')
         prepare(args)
     elif args.action=='run': run(args)
-    else: print(json.dumps(report(args.output.resolve()),indent=2,allow_nan=False))
+    else: print(json.dumps(report(args.output.resolve(), args.diagnostic_reader),indent=2,allow_nan=False))
 
 
 if __name__=='__main__': main()

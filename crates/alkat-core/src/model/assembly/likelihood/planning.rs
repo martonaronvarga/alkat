@@ -22,9 +22,18 @@ pub enum SamplingStrategy {
     /// Ordered registered row tiles with reference matrix calls.
     #[cfg(alkat_l42_joint)]
     AffineTilesV1,
-    /// Ordered registered row tiles with two-column CPU loops.
+    /// Ordered registered row tiles with fixed-width CPU loops.
     #[cfg(alkat_l42_joint)]
     NarrowTilesV1,
+    /// Recompute the affine predictor for each selected registered row law.
+    #[cfg(alkat_l42_joint)]
+    SeparateRowsV1,
+    /// Reuse each tile of predictions across registered row laws.
+    #[cfg(alkat_l42_joint)]
+    SharedTilesV1,
+    /// Retain the complete common predictor for the duration of one call.
+    #[cfg(alkat_l42_joint)]
+    RetainedRowsV1,
     /// Evaluate distinct fixed logit rows and replay terms in observation order.
     #[cfg(alkat_l42_joint)]
     RepeatedRowsV1,
@@ -32,6 +41,10 @@ pub enum SamplingStrategy {
     /// floor(rows / 8) predictors with a repeated outcome. Evaluate the rest directly.
     #[cfg(alkat_l42_joint)]
     PartialRowsV1,
+    /// Replay fixed predictors during their live ranges, sharing the
+    /// nonlinear calculation between observed Boolean outcomes.
+    #[cfg(alkat_l42_joint)]
+    LiveRowsV1,
     /// Prefer exact repeated rows, then narrow tiles, then ordered law rows.
     /// With costs, rank only priced members of this set. The decision records
     /// the concrete implementation selected by the law.
@@ -42,16 +55,29 @@ pub enum SamplingStrategy {
     /// observations. With costs, rank only priced members of this set.
     #[cfg(alkat_l42_joint)]
     OrderedPortfolioV2,
+    /// Try live replay, narrow tiles and ordered rows. Without prices,
+    /// live replay must avoid at least one link evaluation per eight rows.
+    #[cfg(alkat_l42_joint)]
+    OrderedPortfolioV3,
 }
 
 impl SamplingStrategy {
     #[cfg(alkat_l42_joint)]
     fn ordered_portfolio(self) -> bool {
-        matches!(self, Self::OrderedPortfolioV1 | Self::OrderedPortfolioV2)
+        matches!(
+            self,
+            Self::OrderedPortfolioV1 | Self::OrderedPortfolioV2 | Self::OrderedPortfolioV3
+        )
     }
 
     #[cfg(alkat_l42_joint)]
     fn includes_ordered(self, strategy: Self) -> bool {
+        if self == Self::OrderedPortfolioV3 {
+            return matches!(
+                strategy,
+                Self::LiveRowsV1 | Self::NarrowTilesV1 | Self::Rows
+            );
+        }
         matches!(
             strategy,
             Self::RepeatedRowsV1 | Self::NarrowTilesV1 | Self::Rows
@@ -86,15 +112,28 @@ pub struct SamplingCosts {
     /// Complete registered row-tile costs, with reference matrix calls.
     #[cfg(alkat_l42_joint)]
     pub affine_tiles_v1: Option<ExecutionCost>,
-    /// Complete registered row-tile costs, with two-column loops.
+    /// Complete registered row-tile costs, with fixed-width loops.
     #[cfg(alkat_l42_joint)]
     pub narrow_tiles_v1: Option<ExecutionCost>,
+    /// Whole selection measured with `SamplingStrategy::SeparateRowsV1`.
+    #[cfg(alkat_l42_joint)]
+    pub separate_rows_v1: Option<ExecutionCost>,
+    /// Whole selection measured with `SamplingStrategy::SharedTilesV1`.
+    #[cfg(alkat_l42_joint)]
+    pub shared_tiles_v1: Option<ExecutionCost>,
+    /// Whole selection measured with `SamplingStrategy::RetainedRowsV1`.
+    #[cfg(alkat_l42_joint)]
+    pub retained_rows_v1: Option<ExecutionCost>,
     /// Complete ordered evaluation with reuse across repeated predictors.
     #[cfg(alkat_l42_joint)]
     pub repeated_rows_v1: Option<ExecutionCost>,
     /// Complete ordered evaluation with a bounded cache and direct remainder.
     #[cfg(alkat_l42_joint)]
     pub partial_rows_v1: Option<ExecutionCost>,
+    /// Live replay measured with the standard full cache allowance. A
+    /// reduced allowance can change the recipe and requires explicit dispatch.
+    #[cfg(alkat_l42_joint)]
+    pub live_rows_v1: Option<ExecutionCost>,
     /// Number of private contexts sharing this binding. Defaults to one.
     pub contexts: usize,
     /// Expected report calls per context. Defaults to zero.
@@ -122,7 +161,15 @@ impl SamplingCosts {
             #[cfg(alkat_l42_joint)]
             repeated_rows_v1: None,
             #[cfg(alkat_l42_joint)]
+            separate_rows_v1: None,
+            #[cfg(alkat_l42_joint)]
+            shared_tiles_v1: None,
+            #[cfg(alkat_l42_joint)]
+            retained_rows_v1: None,
+            #[cfg(alkat_l42_joint)]
             partial_rows_v1: None,
+            #[cfg(alkat_l42_joint)]
+            live_rows_v1: None,
             contexts: 1,
             reports: 0,
             minimum_gain: 0.,
@@ -142,9 +189,19 @@ impl SamplingCosts {
             #[cfg(alkat_l42_joint)]
             SamplingStrategy::RepeatedRowsV1 => self.repeated_rows_v1?,
             #[cfg(alkat_l42_joint)]
+            SamplingStrategy::SeparateRowsV1 => self.separate_rows_v1?,
+            #[cfg(alkat_l42_joint)]
+            SamplingStrategy::SharedTilesV1 => self.shared_tiles_v1?,
+            #[cfg(alkat_l42_joint)]
+            SamplingStrategy::RetainedRowsV1 => self.retained_rows_v1?,
+            #[cfg(alkat_l42_joint)]
             SamplingStrategy::PartialRowsV1 => self.partial_rows_v1?,
             #[cfg(alkat_l42_joint)]
-            SamplingStrategy::OrderedPortfolioV1 | SamplingStrategy::OrderedPortfolioV2 => {
+            SamplingStrategy::LiveRowsV1 => self.live_rows_v1?,
+            #[cfg(alkat_l42_joint)]
+            SamplingStrategy::OrderedPortfolioV1
+            | SamplingStrategy::OrderedPortfolioV2
+            | SamplingStrategy::OrderedPortfolioV3 => {
                 return None;
             }
             SamplingStrategy::Automatic => return None,
@@ -284,6 +341,17 @@ pub struct SamplingDecision {
     /// context, immutable data, metadata, callback internals and stack.
     /// Structural rejections before a proposal have zero rows and bytes.
     pub workspace_bytes: usize,
+    /// Row dot products per successful shared-predictor call, including
+    /// the repeats in the separate control.
+    #[cfg(alkat_l42_joint)]
+    pub predictor_rows: Option<usize>,
+    /// Immutable group and instruction arrays for a prepared live replay.
+    /// Excludes original inputs, temporary grouping and allocation headers.
+    #[cfg(alkat_l42_joint)]
+    pub replay_index_bytes: usize,
+    /// Ordered link evaluations per successful call for a prepared live replay.
+    #[cfg(alkat_l42_joint)]
+    pub replay_evaluations: Option<usize>,
     /// Estimated total nanoseconds for the whole alternative, when ranked.
     pub estimated_ns: Option<f64>,
     /// Absent only for kernels installed in the returned target.
@@ -375,7 +443,16 @@ impl<'a> Inspection<'a> {
                         .iter()
                         .find(|d| d.strategy == decision.strategy && d.root == decision.root);
                     decision.rejection = match (prepared.is_some(), actual) {
-                        (true, Some(d)) => d.rejection,
+                        (true, Some(d)) => {
+                            #[cfg(alkat_l42_joint)]
+                            {
+                                decision.workspace_bytes = d.workspace_bytes;
+                                decision.predictor_rows = d.predictor_rows;
+                                decision.replay_index_bytes = d.replay_index_bytes;
+                                decision.replay_evaluations = d.replay_evaluations;
+                            }
+                            d.rejection
+                        }
                         (_, Some(d)) => Some(d.rejection.unwrap_or(SamplingRejection::Boundary)),
                         _ => Some(SamplingRejection::Boundary),
                     };
@@ -399,6 +476,17 @@ impl<'a> Inspection<'a> {
             .saturating_mul(2)
             .saturating_add(self.request.budget.len() - 1);
         let cut = match rule.route {
+            #[cfg(alkat_l42_joint)]
+            LikelihoodRoute::Ordered
+                if matches!(
+                    rule.strategy,
+                    SamplingStrategy::SeparateRowsV1
+                        | SamplingStrategy::SharedTilesV1
+                        | SamplingStrategy::RetainedRowsV1
+                ) =>
+            {
+                self.replay_slots
+            }
             LikelihoodRoute::Isolated => 0,
             LikelihoodRoute::Pair => self
                 .replay_slots
@@ -423,6 +511,12 @@ impl LikelihoodSamplingRequest<'_> {
                 root: self.root,
                 preparation_rows: 0,
                 workspace_bytes: 0,
+                #[cfg(alkat_l42_joint)]
+                predictor_rows: None,
+                #[cfg(alkat_l42_joint)]
+                replay_index_bytes: 0,
+                #[cfg(alkat_l42_joint)]
+                replay_evaluations: None,
                 estimated_ns: None,
                 rejection: Some(reason),
             });
@@ -498,16 +592,74 @@ impl LikelihoodSamplingRequest<'_> {
             return request.strategy.includes_ordered(strategy);
         }
         let priced = match strategy {
+            SamplingStrategy::Rows => request.costs.and_then(|c| c.rows),
             SamplingStrategy::AffineTilesV1 => request.costs.and_then(|c| c.affine_tiles_v1),
             SamplingStrategy::NarrowTilesV1 => request.costs.and_then(|c| c.narrow_tiles_v1),
             SamplingStrategy::RepeatedRowsV1 => request.costs.and_then(|c| c.repeated_rows_v1),
+            SamplingStrategy::SeparateRowsV1 => request.costs.and_then(|c| c.separate_rows_v1),
+            SamplingStrategy::SharedTilesV1 => request.costs.and_then(|c| c.shared_tiles_v1),
+            SamplingStrategy::RetainedRowsV1 => request.costs.and_then(|c| c.retained_rows_v1),
             SamplingStrategy::PartialRowsV1 => request.costs.and_then(|c| c.partial_rows_v1),
+            SamplingStrategy::LiveRowsV1 => request.costs.and_then(|c| c.live_rows_v1),
             _ => return false,
         };
         request.strategy == strategy || priced.is_some()
     }
 
-    /// Offer a registered two-column tile only for an explicit request
+    /// An explicit law-owned batch can share the registered matvec site's
+    /// width and ownership checks without constructing a second tensor frame.
+    #[cfg(alkat_l42_joint)]
+    #[doc(hidden)]
+    pub fn registered_rows(self, columns: usize) -> bool {
+        !self.ordered_portfolio()
+            && self.requests_ordered_rule(SamplingStrategy::Rows)
+            && self
+                .ordered_rows
+                .is_some_and(|(program, row)| program.ordered_tile_slots(row, columns).is_some())
+    }
+
+    /// Admit the smallest useful cache before inspecting data. The law
+    /// receives the remaining numeric allowance after common replay storage.
+    /// A price for the full recipe cannot rank a reduced cache.
+    #[doc(hidden)]
+    #[cfg(alkat_l42_joint)]
+    pub fn try_live_rows<T>(
+        self,
+        mut rule: SamplingRule,
+        minimum: usize,
+        qualify: impl FnOnce() -> Result<(), SamplingRejection>,
+        prepare: impl FnOnce(usize) -> Result<(T, (usize, usize, usize)), SamplingRejection>,
+    ) -> Option<T> {
+        let inspection = self.inspection?;
+        let ceiling = rule.scratch_bytes;
+        rule.scratch_bytes = 0;
+        let base = inspection.workspace_bytes(self.constrained_dimension, &rule);
+        let available = inspection
+            .request
+            .workspace_limit
+            .map_or(ceiling, |total| ceiling.min(total.saturating_sub(base)));
+        rule.scratch_bytes = if inspection.request.costs.is_some() {
+            ceiling
+        } else {
+            minimum
+        };
+        let (kernel, (bytes, index, evaluations)) = self.try_rule(rule, qualify, || {
+            let (kernel, storage @ (bytes, _, _)) = prepare(available)?;
+            if bytes > available {
+                return Err(SamplingRejection::WorkspaceLimit);
+            }
+            Ok((kernel, storage))
+        })?;
+        // try_rule appends its own decision last, after preparation.
+        let mut decisions = inspection.decisions.borrow_mut();
+        let decision = decisions.last_mut()?;
+        decision.workspace_bytes = base.checked_add(bytes)?;
+        decision.replay_index_bytes = index;
+        decision.replay_evaluations = Some(evaluations);
+        Some(kernel)
+    }
+
+    /// Offer a registered fixed-width tile only for an explicit request
     /// or a priced alternative. The owner of the law qualifies the score
     /// contract and the retained scalar primitives as for its row rule.
     #[cfg(alkat_l42_joint)]
@@ -526,9 +678,10 @@ impl LikelihoodSamplingRequest<'_> {
         {
             return None;
         }
-        let tile = self
-            .ordered_rows
-            .and_then(|(program, row)| Some((program, row, program.ordered_tile_slots(row)?)));
+        let tile = self.ordered_rows.and_then(|(program, row)| {
+            let slots = program.ordered_tile_slots(row, predictor.coefficients.len())?;
+            Some((program, row, slots))
+        });
         self.try_rule(
             SamplingRule {
                 kernel,
@@ -604,6 +757,12 @@ impl LikelihoodSamplingRequest<'_> {
             root: self.root,
             preparation_rows,
             workspace_bytes,
+            #[cfg(alkat_l42_joint)]
+            predictor_rows: None,
+            #[cfg(alkat_l42_joint)]
+            replay_index_bytes: 0,
+            #[cfg(alkat_l42_joint)]
+            replay_evaluations: None,
             estimated_ns,
             rejection: result.as_ref().err().copied(),
         });
