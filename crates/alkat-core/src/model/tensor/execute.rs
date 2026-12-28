@@ -3,6 +3,8 @@ use super::*;
 
 use super::analysis::{FrameInstance, ResidualGuard};
 mod batching;
+#[cfg(any(test, alkat_l42_joint))]
+pub(super) mod indexed;
 pub use batching::TensorBatch;
 pub(super) mod linear;
 use linear::curvature::{Frame, ReversePair, ScanPair};
@@ -554,6 +556,37 @@ impl WorkspaceMode {
         self == Self::Materialized
     }
 }
+#[cfg(any(test, alkat_l42_joint))]
+enum Specialized {
+    Rows(fusion::structural::Reduction),
+    Indexed(Arc<indexed::Traversal>),
+}
+
+#[cfg(any(test, alkat_l42_joint))]
+impl TensorWorkspace {
+    fn reduction(&self) -> Option<&fusion::structural::Reduction> {
+        match self.specialized.as_deref()? {
+            Specialized::Rows(rows) => Some(rows),
+            _ => None,
+        }
+    }
+
+    fn reduction_mut(&mut self) -> Option<&mut fusion::structural::Reduction> {
+        match self.specialized.as_deref_mut()? {
+            Specialized::Rows(rows) => Some(rows),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(any(test, alkat_l42_joint))]
+fn traversal(special: &Option<Box<Specialized>>, node: usize) -> Option<&indexed::Traversal> {
+    match special.as_deref()? {
+        Specialized::Indexed(index) if index.node == node => Some(index),
+        _ => None,
+    }
+}
+
 /// Execution-local values, planned adjoints and structured-control-flow frames.
 /// Reusable for same-plan immutable data bindings. Outputs are scratch on failure;
 /// public evaluation methods stage caller-visible values and gradients.
@@ -561,7 +594,7 @@ pub struct TensorWorkspace {
     owner: u64,
     mode: WorkspaceMode,
     #[cfg(any(test, alkat_l42_joint))]
-    structural: Option<Box<fusion::structural::Reduction>>,
+    specialized: Option<Box<Specialized>>,
     // A residual is usable only after a complete admitted forward. Clear this
     // before any fallible entry, including shape checks and callback unwinds.
     prepared: bool,
@@ -944,7 +977,7 @@ impl BoundProgram {
             owner: p.owner,
             mode,
             #[cfg(any(test, alkat_l42_joint))]
-            structural: matches!(mode, WorkspaceMode::Structural(_)).then(|| {
+            specialized: matches!(mode, WorkspaceMode::Structural(_)).then(|| {
                 use fusion::structural::{Reduction, RowStorage};
                 let r = match mode {
                     WorkspaceMode::Structural(RowStorage::Shared(..)) => Reduction::check_shared(p),
@@ -953,7 +986,7 @@ impl BoundProgram {
                     }
                     _ => Reduction::check(p),
                 };
-                Box::new(r.expect("checked structural loss"))
+                Box::new(Specialized::Rows(r.expect("checked structural loss")))
             }),
             prepared: false,
             values,
@@ -1172,7 +1205,10 @@ impl BoundProgram {
             let ForwardInputs::Flat(x) = x else {
                 return Err(E::Shape);
             };
-            w.values[0] = w.structural.as_mut().ok_or(E::Shape)?.run(
+            let Some(Specialized::Rows(rows)) = w.specialized.as_deref_mut() else {
+                return Err(E::Shape);
+            };
+            w.values[0] = rows.run(
                 self,
                 x,
                 _seed.map(|s| s[0]),
@@ -1327,8 +1363,9 @@ impl BoundProgram {
                 Op::Registered(op) => match &**op {
                     registration::Operation::Data(_) => continue,
                     registration::Operation::Native(call) => call.forward(
-                        &p.nodes,
-                        node,
+                        (&p.nodes, node),
+                        #[cfg(any(test, alkat_l42_joint))]
+                        traversal(&w.specialized, i),
                         &mut w.values,
                         w.blocks[i].as_mut().expect("registered block workspace"),
                         self.preparation(i),
@@ -1382,11 +1419,16 @@ impl BoundProgram {
                 Op::Gather(a, indices) => {
                     let (inputs, output) =
                         lowering::PrimalView::split(&mut w.values, node.primal_range());
-                    kernels::gather_forward(
-                        inputs.read(p.nodes[a.node].primal_range()),
-                        indices,
-                        output,
-                    );
+                    let source = inputs.read(p.nodes[a.node].primal_range());
+                    #[cfg(any(test, alkat_l42_joint))]
+                    if let Some(index) = traversal(&w.specialized, i).filter(|s| s.order.grouped())
+                    {
+                        index.gather(source, output);
+                    } else {
+                        kernels::gather_forward(source, indices, output);
+                    }
+                    #[cfg(not(any(test, alkat_l42_joint)))]
+                    kernels::gather_forward(source, indices, output);
                 }
                 Op::Matmul { a, b, .. } => {
                     if node.shape.elements == 0 {
@@ -1661,7 +1703,15 @@ impl BoundProgram {
                         .call(i)
                         .expect("checked callback")
                         .native_primals(&w.values);
-                    call.reverse(&p.nodes, residuals, seed, work, self.preparation(i))?;
+                    call.reverse(
+                        &p.nodes,
+                        residuals,
+                        seed,
+                        work,
+                        self.preparation(i),
+                        #[cfg(any(test, alkat_l42_joint))]
+                        traversal(&w.specialized, i),
+                    )?;
                     call.accumulate(work, |input, scores| {
                         if w.differential[input.node] {
                             let base = adjoint_start::<PLANNED>(p, starts, input.node);
@@ -1758,6 +1808,18 @@ impl BoundProgram {
                         (starts, &w.differential),
                         scan_pair,
                     )?;
+                }
+                #[cfg(any(test, alkat_l42_joint))]
+                Rule::Gather(v, _)
+                    if !CURVATURE
+                        && let Some(index) =
+                            traversal(&w.specialized, i).filter(|s| s.order.segmented()) =>
+                {
+                    index.scatter(
+                        &mut w.adjoints,
+                        adjoint_start::<PLANNED>(p, starts, v.node),
+                        base,
+                    );
                 }
                 builtin => {
                     if let Some(pair) = curvature {

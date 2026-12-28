@@ -52,3 +52,7 @@ faer = ["alkat-mcmc/faer"]
 [[bench]]
 name = "workflow"
 harness = false
+
+[[bench]]
+name = "point_fits"
+harness = false

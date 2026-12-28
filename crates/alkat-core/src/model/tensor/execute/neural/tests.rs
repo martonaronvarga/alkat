@@ -1,3 +1,5 @@
+mod cache;
+mod indexed_rows;
 use super::*;
 use network::artifact;
 
@@ -733,7 +735,7 @@ fn check_storage(p: &BoundProgram, x: &[f64], label: &str, save: bool) {
     assert!(build(p, retained - 1).is_err());
     assert!(build(p, retained.max(p.workspace_bytes())).is_ok());
     if save {
-        assert_eq!(w.adjoints.len(), w.structural.as_ref().unwrap().rows);
+        assert_eq!(w.adjoints.len(), w.reduction().unwrap().rows);
         assert!(matches!(
             checked_workspace(p, w.mode, retained - 1),
             Err("workspace over budget")
@@ -1815,8 +1817,14 @@ fn row_kernels_preserve_dot_order_tails_rebind_and_packing() {
                 if choice.packing_bytes != 0 {
                     let again = plan.install(choice, "warm").unwrap();
                     assert!(Arc::ptr_eq(
-                        again.workspace.structural.unwrap().packed.as_ref().unwrap(),
-                        ws.structural.unwrap().packed.as_ref().unwrap()
+                        again
+                            .workspace
+                            .reduction()
+                            .unwrap()
+                            .packed
+                            .as_ref()
+                            .unwrap(),
+                        ws.reduction().unwrap().packed.as_ref().unwrap()
                     ));
                     let low = Portfolio::discover(
                         &p,

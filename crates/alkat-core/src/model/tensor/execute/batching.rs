@@ -12,6 +12,86 @@ struct Lane {
     error: Option<E>,
 }
 
+// One shared design, four independent input vectors. Reuse the checked
+// L7 frames, including admission, reverse and any subsequent JVP.
+#[cfg(alkat_l42_joint)]
+struct PointMatrix {
+    node: usize,
+    matrix: usize,
+    coefficients: usize,
+}
+
+#[cfg(alkat_l42_joint)]
+impl PointMatrix {
+    // Limit stack packing to the measured narrow-design regime.
+    const COLUMNS: usize = 16;
+
+    fn find(p: &Plan) -> Option<Self> {
+        if p.facts.plan_views || p.execution.as_ref().is_some_and(|s| !s.requests.is_empty()) {
+            return None;
+        }
+        p.nodes.iter().enumerate().find_map(|(i, node)| {
+            let Op::Matmul {
+                a, b, m, k, n: 1, ..
+            } = node.op
+            else {
+                return None;
+            };
+            (p.active[i]
+                && m > 0
+                && (1..=Self::COLUMNS).contains(&k)
+                && p.facts.lowered.matrix(i).kernel == ResolvedMatrix::COMPENSATED
+                && matches!(p.nodes[a.node].op, Op::Constant(_) | Op::Data(_))
+                && matches!(p.nodes[b.node].op, Op::Input(_)))
+            .then_some(Self {
+                node: i,
+                matrix: a.node,
+                coefficients: b.node,
+            })
+        })
+    }
+
+    fn forward(&self, binding: &BoundProgram, lanes: &mut [Lane]) -> bool {
+        let Ok(packet) = <&mut [Lane; 4]>::try_from(lanes) else {
+            return false;
+        };
+        if packet.iter().any(|lane| lane.error.is_some()) {
+            return false;
+        }
+        let nodes = &binding.plan.nodes;
+        let matrix = match &nodes[self.matrix].op {
+            Op::Constant(data) => data,
+            Op::Data(slot) => &binding.data[*slot],
+            _ => unreachable!("checked design"),
+        };
+        let mut beta = [[0.; 4]; Self::COLUMNS];
+        let beta = &mut beta[..nodes[self.coefficients].shape.elements];
+        for (j, lane) in packet.iter().enumerate() {
+            for (column, &x) in beta
+                .iter_mut()
+                .zip(&lane.work.values[nodes[self.coefficients].primal_range()])
+            {
+                column[j] = x;
+            }
+        }
+        let node = &nodes[self.node];
+        let out = packet
+            .each_mut()
+            .map(|lane| &mut lane.work.values[node.primal_range()]);
+        if !alkat_math::numeric::compensated_point_products(matrix, beta, out) {
+            return false;
+        }
+        for lane in packet {
+            if alkat_math::numeric::first_nonfinite(&lane.work.values[node.primal_range()])
+                .is_some()
+            {
+                lane.error = Some(E::Numerical);
+            }
+        }
+        true
+    }
+}
+
 /// Fixed-lane native evaluator for a deterministic bound region.
 /// Inputs, results, tangents and seeds use lane-major order, with each lane
 /// flattened in the region's usual row-major order.
@@ -19,6 +99,8 @@ pub struct TensorBatch<'a> {
     binding: &'a BoundProgram,
     linear: linear::Program<'a>,
     lanes: Vec<Lane>,
+    #[cfg(alkat_l42_joint)]
+    matrix: Option<PointMatrix>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -30,20 +112,20 @@ struct MissingBatchRule {
 impl BoundProgram {
     // Both branches can run in one batch. Admission is structural, while
     // forward_nodes selects and records just one branch per live lane.
-    fn check_lane_rules(&self) -> Result<(), E> {
+    fn check_lane_rules(&self, bounded: bool) -> Result<(), E> {
         for index in 0..self.plan.nodes.len() {
             if !self.plan.facts.admission(index) {
                 continue;
             }
             let supported = match linear::Rule::at(&self.plan, index) {
                 linear::Rule::Cond(c) => {
-                    c.yes.check_lane_rules()?;
-                    c.no.check_lane_rules()?;
+                    c.yes.check_lane_rules(bounded)?;
+                    c.no.check_lane_rules(bounded)?;
                     true
                 }
                 linear::Rule::Scan(s) => {
                     if s.steps != 0 {
-                        s.body.check_lane_rules()?;
+                        s.body.check_lane_rules(bounded)?;
                     }
                     true
                 }
@@ -54,8 +136,10 @@ impl BoundProgram {
                 | linear::Rule::Unary(..)
                 | linear::Rule::Binary(_)
                 | linear::Rule::Gather(..)
-                | linear::Rule::Sum(_)
-                | linear::Rule::Matrix { .. } => true,
+                | linear::Rule::Sum(_) => true,
+                linear::Rule::Matrix { calls, .. } => {
+                    !bounded || calls.kernel.threads() == MatrixThreads::Sequential
+                }
             };
             if !supported {
                 return Err(E::Factor(Box::new(MissingBatchRule { node: index })));
@@ -75,7 +159,7 @@ impl BoundProgram {
     /// Rejects unaddressable storage, scans without JVP support and registered
     /// calls without independent first-order rules.
     pub fn batch(&self, lanes: usize) -> Result<TensorBatch<'_>, E> {
-        self.check_lane_rules()?;
+        self.check_lane_rules(false)?;
         for width in [self.dimension(), self.output_shape().elements()] {
             BatchShape::new(width, lanes, BatchLayout::ChainMajor).map_err(|_| E::Shape)?;
         }
@@ -91,6 +175,8 @@ impl BoundProgram {
             .ok_or(E::Shape)?;
         Ok(TensorBatch {
             binding: self,
+            #[cfg(alkat_l42_joint)]
+            matrix: None,
             lanes: (0..lanes)
                 .map(|_| Lane {
                     work: self.workspace_for(&activity, WorkspaceMode::Ordered),
@@ -108,6 +194,18 @@ fn lane_range(lane: usize, width: usize) -> Range<usize> {
 }
 
 impl<'a> TensorBatch<'a> {
+    /// Opt in to SIMD across four independent inputs of the first eligible
+    /// fixed-design product. Short packets, failed lanes and unsupported
+    /// host widths retain the checked scalar operations.
+    /// # Errors
+    /// Rejects graphs without an eligible product.
+    #[cfg(alkat_l42_joint)]
+    #[doc(hidden)]
+    pub fn with_point_simd(mut self) -> Result<Self, E> {
+        self.matrix = Some(PointMatrix::find(&self.binding.plan).ok_or(E::Shape)?);
+        Ok(self)
+    }
+
     fn validate(&self, positions: &[f64], output: &[f64]) -> Result<(), E> {
         if positions.len() != self.lanes.len() * self.binding.dimension()
             || output.len() != self.lanes.len() * self.binding.output_shape().elements()
@@ -122,7 +220,7 @@ impl<'a> TensorBatch<'a> {
     /// Shape or numerical errors leave the entire output untouched.
     pub fn evaluate(&mut self, positions: &[f64], output: &mut [f64]) -> Result<(), E> {
         self.validate(positions, output)?;
-        self.forward(positions, |_| Ok(()));
+        self.forward(positions, self.lanes.len(), |_| Ok(()));
         self.finish_forward(output)
     }
 
@@ -141,7 +239,7 @@ impl<'a> TensorBatch<'a> {
             return Err(E::Shape);
         }
         let plan = &self.binding.plan;
-        self.forward(positions, |lane| {
+        self.forward(positions, self.lanes.len(), |lane| {
             if directions[lane_range(lane, plan.dimension)]
                 .iter()
                 .any(|v| !v.is_finite())
@@ -198,7 +296,9 @@ impl<'a> TensorBatch<'a> {
             return Err(E::Shape);
         }
         let width = self.binding.output_shape().elements();
-        self.vjp(positions, |lane| &seeds[lane_range(lane, width)]);
+        self.vjp(positions, self.lanes.len(), |lane| {
+            &seeds[lane_range(lane, width)]
+        });
         self.finish_forward(output)?;
         for (index, lane) in self.lanes.iter().enumerate() {
             gradient[lane_range(index, self.binding.dimension())]
@@ -207,10 +307,11 @@ impl<'a> TensorBatch<'a> {
         Ok(())
     }
 
-    fn forward(&mut self, positions: &[f64], admit: impl Fn(usize) -> Result<(), E>) {
+    fn forward(&mut self, positions: &[f64], count: usize, admit: impl Fn(usize) -> Result<(), E>) {
         let binding = self.binding;
+        let lanes = &mut self.lanes[..count];
         let dimension = binding.dimension();
-        for (index, lane) in self.lanes.iter_mut().enumerate() {
+        for (index, lane) in lanes.iter_mut().enumerate() {
             lane.work.prepared = false;
             lane.error = binding
                 .validate(&positions[lane_range(index, dimension)], &lane.work)
@@ -227,19 +328,30 @@ impl<'a> TensorBatch<'a> {
             if !active {
                 continue;
             }
-            for (index, lane) in self
-                .lanes
-                .iter_mut()
-                .enumerate()
-                .filter(|(_, lane)| lane.error.is_none())
-            {
-                let input = ForwardInputs::Flat(&positions[lane_range(index, dimension)]);
-                lane.error = binding
-                    .forward_nodes::<false, true>(input, &mut lane.work, i..i + 1, None)
-                    .err();
+            let scalar = |index, lane: &mut Lane| {
+                if lane.error.is_none() {
+                    let input = ForwardInputs::Flat(&positions[lane_range(index, dimension)]);
+                    lane.error = binding
+                        .forward_nodes::<false, true>(input, &mut lane.work, i..i + 1, None)
+                        .err();
+                }
+            };
+            #[cfg(alkat_l42_joint)]
+            if let Some(matrix) = self.matrix.as_ref().filter(|m| m.node == i) {
+                for (j, group) in lanes.chunks_mut(4).enumerate() {
+                    if !matrix.forward(binding, group) {
+                        for (k, lane) in group.iter_mut().enumerate() {
+                            scalar(4 * j + k, lane);
+                        }
+                    }
+                }
+                continue;
+            }
+            for (index, lane) in lanes.iter_mut().enumerate() {
+                scalar(index, lane);
             }
         }
-        for lane in &mut self.lanes {
+        for lane in lanes {
             lane.work.prepared = lane.error.is_none();
         }
     }
@@ -256,16 +368,21 @@ impl<'a> TensorBatch<'a> {
         Ok(())
     }
 
-    fn vjp<'seed>(&mut self, positions: &[f64], seed: impl Fn(usize) -> &'seed [f64]) {
-        self.forward(positions, |lane| {
+    fn vjp<'seed>(
+        &mut self,
+        positions: &[f64],
+        count: usize,
+        seed: impl Fn(usize) -> &'seed [f64],
+    ) {
+        self.forward(positions, count, |lane| {
             if seed(lane).iter().any(|v| !v.is_finite()) {
                 return Err(E::Numerical);
             }
             Ok(())
         });
         let binding = self.binding;
-        for (index, lane) in self
-            .lanes
+        let lanes = &mut self.lanes[..count];
+        for (index, lane) in lanes
             .iter_mut()
             .enumerate()
             .filter(|(_, lane)| lane.error.is_none())
@@ -273,11 +390,11 @@ impl<'a> TensorBatch<'a> {
             lane.error = binding.seed_reverse(seed(index), &mut lane.work).err();
         }
         for i in (0..binding.plan.nodes.len()).rev() {
-            for lane in self.lanes.iter_mut().filter(|lane| lane.error.is_none()) {
+            for lane in lanes.iter_mut().filter(|lane| lane.error.is_none()) {
                 lane.error = binding.reverse_ordered(&mut lane.work, i..i + 1).err();
             }
         }
-        for lane in self.lanes.iter_mut().filter(|lane| lane.error.is_none()) {
+        for lane in lanes.iter_mut().filter(|lane| lane.error.is_none()) {
             lane.error = binding.check_reverse(&lane.work).err();
         }
     }
@@ -288,6 +405,22 @@ impl<'a> TensorBatch<'a> {
     /// # Errors
     /// Rejects tensor outputs with any axes.
     pub fn into_target(self) -> Result<impl BatchLogDensityGradient<Error = E> + 'a, E> {
+        self.target::<false>()
+    }
+
+    /// Prepare a scalar target for compacted batches of up to the reserved
+    /// lane count. Unused frames execute no operations. Layouts and errors
+    /// refer to the current request, including after a shorter request.
+    /// # Errors
+    /// Rejects nonscalar regions and matrices with host-controlled threads.
+    #[cfg(alkat_l42_joint)]
+    #[doc(hidden)]
+    pub fn into_point_target(self) -> Result<impl BatchLogDensityGradient<Error = E> + 'a, E> {
+        self.binding.check_lane_rules(true)?;
+        self.target::<true>()
+    }
+
+    fn target<const PREFIX: bool>(self) -> Result<BatchTarget<'a, PREFIX>, E> {
         if !self.binding.output_shape().axes().is_empty() {
             return Err(E::Shape);
         }
@@ -308,14 +441,14 @@ impl<'a> TensorBatch<'a> {
     }
 }
 
-struct BatchTarget<'a> {
+struct BatchTarget<'a, const PREFIX: bool> {
     binding: &'a BoundProgram,
     single: RefCell<TensorWorkspace>,
     batch: RefCell<(TensorBatch<'a>, Vec<f64>)>,
     packed: BatchShape,
 }
 
-impl TargetSpace for BatchTarget<'_> {
+impl<const PREFIX: bool> TargetSpace for BatchTarget<'_, PREFIX> {
     type Error = E;
 
     fn dimension(&self) -> usize {
@@ -323,7 +456,7 @@ impl TargetSpace for BatchTarget<'_> {
     }
 }
 
-impl LogDensityGradient for BatchTarget<'_> {
+impl<const PREFIX: bool> LogDensityGradient for BatchTarget<'_, PREFIX> {
     fn is_numerical_error(&self, error: &E) -> bool {
         matches!(error, E::Numerical)
     }
@@ -337,7 +470,7 @@ impl LogDensityGradient for BatchTarget<'_> {
     }
 }
 
-impl BatchLogDensityGradient for BatchTarget<'_> {
+impl<const PREFIX: bool> BatchLogDensityGradient for BatchTarget<'_, PREFIX> {
     fn batch_logp_grad(
         &self,
         shape: BatchShape,
@@ -355,21 +488,34 @@ impl BatchLogDensityGradient for BatchTarget<'_> {
             return;
         };
         let (batch, staging) = &mut *storage;
-        if shape.chains() != self.packed.chains() || shape.dimension() != self.packed.dimension() {
+        if shape.chains() > self.packed.chains()
+            || (!PREFIX && shape.chains() != self.packed.chains())
+            || shape.dimension() != self.packed.dimension()
+            || shape.storage_len() != positions.len()
+            || positions.len() != gradients.len()
+            || shape.chains() != results.len()
+        {
             fail(results, || E::Shape);
             return;
         }
         let input = match shape.layout() {
             BatchLayout::ChainMajor => positions,
             BatchLayout::CoordinateMajor => {
-                if copy_batch_layout(shape, positions, self.packed, staging).is_err() {
+                let Ok(packed) =
+                    BatchShape::new(shape.dimension(), shape.chains(), BatchLayout::ChainMajor)
+                else {
+                    fail(results, || E::Shape);
+                    return;
+                };
+                let staging = &mut staging[..packed.storage_len()];
+                if copy_batch_layout(shape, positions, packed, staging).is_err() {
                     fail(results, || E::Shape);
                     return;
                 }
                 staging
             }
         };
-        batch.vjp(input, |_| &[1.]);
+        batch.vjp(input, shape.chains(), |_| &[1.]);
         let result_index = self.binding.result_range(WorkspaceMode::Ordered).start;
         for (i, (lane, result)) in batch.lanes.iter_mut().zip(results).enumerate() {
             *result = BatchLane::Complete(match lane.error.take() {

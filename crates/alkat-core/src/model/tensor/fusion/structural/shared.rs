@@ -347,7 +347,14 @@ impl Reduction {
                         );
                         apply_tile(bound, slots, start, readers, policy, &mut lane)?;
                         if transpose {
-                            self.kernel.transpose(rows, slots, &mut g[..k]);
+                            self.kernel.transpose(
+                                self.packed.as_deref(),
+                                design,
+                                start,
+                                rows,
+                                slots,
+                                &mut g[..k],
+                            );
                         }
                     }
                     Source::Direct => unreachable!("no shared producer"),

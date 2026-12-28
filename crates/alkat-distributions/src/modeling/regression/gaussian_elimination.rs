@@ -17,6 +17,8 @@ use alkat_core::{
 };
 use alkat_math::numeric::CompensatedSum;
 use std::{ops::Range, sync::Arc};
+#[cfg(alkat_l42_joint)]
+pub mod planning;
 mod recovery;
 pub use recovery::{GroupedNormalRecovery, PredictionGroup};
 // A constant unit column admits the linear-time Helmert transform.
@@ -147,6 +149,28 @@ pub fn plan_grouped_normal_elimination(
     if request.objective != GroupedNormalObjective::Posterior {
         return Err(E::EliminationObjective);
     }
+    let (likelihood, name, predictor) = grouped_normal_root(executable)?;
+    let (AffineOffset::Grouped { effects, .. } | AffineOffset::GroupedSlopes { effects, .. }) =
+        &predictor.offset
+    else {
+        return Err(E::Shape);
+    };
+    let effect_priors = executable
+        .grouped_elimination_roots()?
+        .filter(|(prior, metadata)| {
+            metadata.role() == FactorRole::Prior
+                && executable
+                    .direct_prior_event(*prior)
+                    .is_some_and(|slot| effects.contains(&slot))
+        })
+        .map(|(prior, _)| prior)
+        .collect::<Vec<_>>();
+    lower_grouped_normal(executable, likelihood, name, &effect_priors, request)
+}
+
+fn grouped_normal_root(
+    executable: &Executable,
+) -> Result<(Value, &str, &alkat_core::model::assembly::AffinePredictor), E> {
     let mut matched = None;
     for (factor, metadata) in executable.grouped_elimination_roots()? {
         if metadata.role() != FactorRole::Likelihood {
@@ -164,23 +188,7 @@ pub fn plan_grouped_normal_elimination(
             matched = Some((factor, metadata.name().ok_or(E::Name)?, predictor));
         }
     }
-    let (likelihood, name, predictor) = matched.ok_or(E::Shape)?;
-    let (AffineOffset::Grouped { effects, .. } | AffineOffset::GroupedSlopes { effects, .. }) =
-        &predictor.offset
-    else {
-        return Err(E::Shape);
-    };
-    let effect_priors = executable
-        .grouped_elimination_roots()?
-        .filter(|(prior, metadata)| {
-            metadata.role() == FactorRole::Prior
-                && executable
-                    .direct_prior_event(*prior)
-                    .is_some_and(|slot| effects.contains(&slot))
-        })
-        .map(|(prior, _)| prior)
-        .collect::<Vec<_>>();
-    lower_grouped_normal(executable, likelihood, name, &effect_priors, request)
+    matched.ok_or(E::Shape)
 }
 
 /// Integrates a declared vector of centered Normal random coefficients.

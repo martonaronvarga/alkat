@@ -17,6 +17,9 @@ pub enum SamplingStrategy {
     Rows,
     /// Prepare sufficient statistics, repeated groups or native block reuse.
     Summary,
+    /// Explicit bounded grouped Normal roots, including uncalibrated shapes.
+    #[cfg(alkat_l42_joint)]
+    GroupedNormalV1,
     /// Combine conditional likelihoods into one joint law.
     Joint,
     /// Ordered registered row tiles with reference matrix calls.
@@ -107,6 +110,9 @@ pub struct SamplingCosts {
     pub rows: Option<ExecutionCost>,
     /// Sufficient statistics or repeated-group implementation, if measured.
     pub summary: Option<ExecutionCost>,
+    /// Complete grouped Normal target with explicit square-root preparation.
+    #[cfg(alkat_l42_joint)]
+    pub grouped_normal_v1: Option<ExecutionCost>,
     /// Joint implementation, if measured.
     pub joint: Option<ExecutionCost>,
     /// Complete registered row-tile costs, with reference matrix calls.
@@ -153,6 +159,8 @@ impl SamplingCosts {
             authored,
             rows: None,
             summary: None,
+            #[cfg(alkat_l42_joint)]
+            grouped_normal_v1: None,
             joint: None,
             #[cfg(alkat_l42_joint)]
             affine_tiles_v1: None,
@@ -181,6 +189,8 @@ impl SamplingCosts {
             SamplingStrategy::Authored => self.authored,
             SamplingStrategy::Rows => self.rows?,
             SamplingStrategy::Summary => self.summary?,
+            #[cfg(alkat_l42_joint)]
+            SamplingStrategy::GroupedNormalV1 => self.grouped_normal_v1?,
             SamplingStrategy::Joint => self.joint?,
             #[cfg(alkat_l42_joint)]
             SamplingStrategy::AffineTilesV1 => self.affine_tiles_v1?,
@@ -592,6 +602,8 @@ impl LikelihoodSamplingRequest<'_> {
             return request.strategy.includes_ordered(strategy);
         }
         let priced = match strategy {
+            // A price alone cannot expand the automatic Gaussian shape gate.
+            SamplingStrategy::GroupedNormalV1 => return request.strategy == strategy,
             SamplingStrategy::Rows => request.costs.and_then(|c| c.rows),
             SamplingStrategy::AffineTilesV1 => request.costs.and_then(|c| c.affine_tiles_v1),
             SamplingStrategy::NarrowTilesV1 => request.costs.and_then(|c| c.narrow_tiles_v1),

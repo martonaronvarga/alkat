@@ -16,6 +16,13 @@ use thiserror::Error;
 #[cfg(feature = "faer")]
 pub mod information;
 mod progress;
+mod search;
+#[cfg(alkat_l42_joint)]
+mod starts;
+use search::Search;
+#[cfg(alkat_l42_joint)]
+#[doc(hidden)]
+pub use starts::{PointSchedule, maximize_tensor_starts};
 
 /// Caller-declared statistical interpretation; not verified by the optimizer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,215 +346,27 @@ fn maximize_with_cancel_inner<T: LogDensityGradient + ?Sized>(
     mut observe: impl FnMut(&OptimizationResult),
 ) -> Result<OptimizationResult, MaximizeError<T::Error>> {
     let n = target.dimension();
-    if n != initial.len()
-        || initial.iter().any(|x| !x.is_finite())
-        || [
-            &objective.measure,
-            &objective.model,
-            &objective.data,
-            &objective.source,
-        ]
-        .iter()
-        .any(|x| x.is_empty())
-        || options
-            .history
-            .checked_mul(n)
-            .and_then(|size| size.checked_mul(2 * size_of::<f64>()))
-            .is_none()
-    {
-        return Err(InvalidOptimization.into());
-    }
-    let scales = options.scales.clone().unwrap_or_else(|| vec![1.; n]);
-    if scales.len() != n {
-        return Err(InvalidOptimization.into());
-    }
-    let mut result = OptimizationResult {
-        dimension: n,
-        options: options.clone(),
-        objective,
-        candidate: None,
-        termination: OptimizationTermination::Cancelled,
-        line_search_failure: None,
-        iterations: 0,
-        evaluations: 0,
-        domain_trials: 0,
-        skipped_updates: 0,
-    };
-    observe(&result);
+    let mut search = Search::new(n, initial, objective, options)?;
+    observe(&search.result);
     if cancelled() {
-        return Ok(result);
+        return Ok(search.result);
     }
-    let mut gradient = vec![f64::NAN; n];
-    let value = match trial(target, initial, &mut gradient, n, &mut result.evaluations) {
-        Ok(Some(value)) => value,
-        Ok(None) => return Err(failed(result, EvaluationError::NonFiniteLogDensity)),
-        Err(error) => return Err(failed(result, error)),
-    };
-    result.candidate = Some(OptimizationCandidate {
-        position: initial.to_vec(),
-        value,
-        gradient,
-    });
-    observe(&result);
-    let mut s_history = Vec::new();
-    let mut y_history = Vec::new();
-    let mut alphas = Vec::new();
-    let mut direction = vec![0.; n];
-    let mut score = vec![0.; n];
-    let mut trial_position = vec![0.; n];
-    let mut trial_gradient = vec![f64::NAN; n];
     loop {
-        let current = result
-            .candidate
-            .as_ref()
-            .expect("initial candidate admitted");
-        for ((out, g), scale) in score.iter_mut().zip(&current.gradient).zip(&scales) {
-            *out = g * scale;
+        let value = trial(
+            target,
+            &search.point,
+            &mut search.gradient,
+            n,
+            &mut search.result.evaluations,
+        );
+        match value.and_then(|v| search.advance(v, &mut cancelled, &mut observe)) {
+            Ok(true) => {}
+            Ok(false) => return Ok(search.result),
+            Err(error) => return Err(failed(search.result, error)),
         }
-        let norm = score.iter().fold(0_f64, |m, x| m.max(x.abs()));
-        if norm.is_finite() && norm <= options.score_tolerance {
-            result.termination = OptimizationTermination::ScoreTolerance;
-            break;
-        }
-        if cancelled() {
-            result.termination = OptimizationTermination::Cancelled;
-            break;
-        }
-        if result.iterations == options.iterations {
-            result.termination = OptimizationTermination::IterationLimit;
-            break;
-        }
-        if result.evaluations == options.evaluations {
-            result.termination = OptimizationTermination::EvaluationLimit;
-            break;
-        }
-        alphas.resize(s_history.len(), 0.);
-        if lbfgs_inverse_product_with_scratch(
-            &score,
-            &s_history,
-            &y_history,
-            &mut direction,
-            &mut alphas,
-        )
-        .is_err()
-            || dot(&score, &direction) <= 0.
-            || !dot(&score, &direction).is_finite()
-        {
-            direction.copy_from_slice(&score);
-            s_history.clear();
-            y_history.clear();
-        }
-        let slope = dot(&score, &direction);
-        if !slope.is_finite() || slope <= 0. {
-            result.termination = OptimizationTermination::NumericalDirection;
-            break;
-        }
-        let maximum = direction.iter().fold(0_f64, |m, x| m.max(x.abs()));
-        let mut step = if result.iterations == 0 && maximum > 1. {
-            maximum.recip()
-        } else {
-            1.
-        };
-        let mut accepted = None;
-        let mut search_failure = LineSearchFailure::BacktrackLimit;
-        for _ in 0..options.backtracks {
-            if cancelled() {
-                result.termination = OptimizationTermination::Cancelled;
-                return Ok(result);
-            }
-            if result.evaluations == options.evaluations {
-                result.termination = OptimizationTermination::EvaluationLimit;
-                return Ok(result);
-            }
-            for (((out, q), d), scale) in trial_position
-                .iter_mut()
-                .zip(&current.position)
-                .zip(&direction)
-                .zip(&scales)
-            {
-                *out = q + step * d * scale;
-            }
-            if trial_position == current.position {
-                search_failure = LineSearchFailure::NoRepresentableStep;
-                break;
-            }
-            if trial_position.iter().all(|x| x.is_finite()) {
-                let value = match trial(
-                    target,
-                    &trial_position,
-                    &mut trial_gradient,
-                    n,
-                    &mut result.evaluations,
-                ) {
-                    Ok(value) => value,
-                    Err(error) => return Err(failed(result, error)),
-                };
-                if let Some(value) = value {
-                    let improvement = score
-                        .iter()
-                        .zip(&direction)
-                        .map(|(g, d)| g * (step * d))
-                        .sum::<f64>();
-                    if value > current.value && value >= current.value + 1e-4 * improvement {
-                        accepted = Some(value);
-                        break;
-                    }
-                } else {
-                    result.domain_trials += 1;
-                }
-            } else {
-                result.domain_trials += 1;
-            }
-            observe(&result);
-            step *= 0.5;
-        }
-        let Some(value) = accepted else {
-            result.termination = OptimizationTermination::LineSearchFailed;
-            result.line_search_failure = Some(search_failure);
-            break;
-        };
-        let s: Vec<_> = trial_position
-            .iter()
-            .zip(&current.position)
-            .zip(&scales)
-            .map(|((a, b), scale)| (a - b) / scale)
-            .collect();
-        // Curvature is for the minimized negative objective in z coordinates.
-        let y: Vec<_> = current
-            .gradient
-            .iter()
-            .zip(&trial_gradient)
-            .zip(&scales)
-            .map(|((old, new), scale)| (old - new) * scale)
-            .collect();
-        let curvature = dot(&s, &y);
-        let scale = dot(&s, &s).sqrt() * dot(&y, &y).sqrt();
-        if curvature.is_finite() && scale.is_finite() && curvature > f64::EPSILON.sqrt() * scale {
-            if s_history.len() == options.history {
-                s_history.remove(0);
-                y_history.remove(0);
-            }
-            s_history.push(s);
-            y_history.push(y);
-        } else {
-            result.skipped_updates += 1;
-        }
-        // Publish only the accepted trial. Old candidate buffers become the
-        // next trial workspace; failures above retain the original candidate.
-        let current = result
-            .candidate
-            .as_mut()
-            .expect("initial candidate admitted");
-        std::mem::swap(&mut current.position, &mut trial_position);
-        std::mem::swap(&mut current.gradient, &mut trial_gradient);
-        current.value = value;
-        result.iterations += 1;
-        observe(&result);
-        #[cfg(feature = "tracing")]
-        tracing::debug!(target: "alkat::optimization", schema_version = 1_u64, event = "iteration_completed", iterations = result.iterations, evaluations = result.evaluations, domain_trials = result.domain_trials, skipped_updates = result.skipped_updates);
     }
-    Ok(result)
 }
+
 fn failed<E: Error + 'static>(
     mut result: OptimizationResult,
     source: EvaluationError<E>,

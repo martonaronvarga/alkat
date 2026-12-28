@@ -40,6 +40,15 @@ impl BoundProgram {
     /// The first schema admits dense real builtins and compensated reference
     /// matrices. It declines opaque blocks, nested scopes and external providers.
     pub fn schedule_identity(&self) -> Result<ScheduleIdentity, E> {
+        self.identity(false)
+    }
+
+    #[cfg(any(test, alkat_l42_joint))]
+    pub(super) fn portfolio_identity(&self) -> Result<ScheduleIdentity, E> {
+        self.identity(true)
+    }
+
+    fn identity(&self, _indexed: bool) -> Result<ScheduleIdentity, E> {
         let p = &self.plan;
         // Bump this domain on changes to primitive rules, layout or lowering.
         let mut graph = Sha256::new_with_prefix(b"alkat/maps/1/real64/row-major/ordered");
@@ -105,6 +114,21 @@ impl BoundProgram {
                         kernel.provider() as u8,
                     ]);
                 }
+                #[cfg(any(test, alkat_l42_joint))]
+                Op::Registered(op) if _indexed => match op.as_ref() {
+                    registration::Operation::Data(registration::Data::Index(ids)) => {
+                        graph.update([9]);
+                        word(&mut structure, i);
+                        word(&mut structure, ids.len());
+                        for &index in ids.iter() {
+                            word(&mut structure, index);
+                        }
+                    }
+                    registration::Operation::Native(_) if sparse::is_csr(self, i) => {
+                        graph.update([10])
+                    }
+                    _ => return Err(rejected(i, "unsupported indexed operation")),
+                },
                 Op::Registered(_) | Op::Cond(_) | Op::Scan(_) => {
                     return Err(rejected(
                         i,

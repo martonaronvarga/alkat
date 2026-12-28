@@ -659,7 +659,7 @@ fn broadcast_maps(c: &mut Criterion) {
         }
     }
 }
-criterion_group! {name=benches; config=benchmark_support::criterion().sample_size(30).warm_up_time(Duration::from_millis(500)).measurement_time(Duration::from_secs(2)); targets=benchmark,matrix_kernels,broadcast_maps,joint_tiles,affine_rows,immutable_views,map_schedules}
+criterion_group! {name=benches; config=benchmark_support::criterion().sample_size(30).warm_up_time(Duration::from_millis(500)).measurement_time(Duration::from_secs(2)); targets=benchmark,matrix_kernels,broadcast_maps,joint_tiles,affine_rows,portfolio_rows,immutable_views,map_schedules}
 #[path = "../../benches/support.rs"]
 mod benchmark_support;
 criterion_main!(benches);
@@ -786,6 +786,195 @@ fn affine_rows(c: &mut Criterion) {
                 });
                 group.finish();
             }
+        }
+    }
+}
+
+/// Three squared losses on one product. Squaring their sum delays the
+/// reverse seed until all rows have been read.
+#[cfg(alkat_l42_joint)]
+fn cache_design(n: usize, k: usize) -> BoundProgram {
+    let mut r = ModelBuilder::new().region();
+    let x = r.input("beta", Shape::new([k, 1]).unwrap()).unwrap();
+    let matrix = r.data("X", Shape::new([n, k]).unwrap()).unwrap();
+    let shape = Shape::new([n]).unwrap();
+    let mv = r.matmul(matrix, x).unwrap();
+    let prediction = r.reshape(mv, shape.clone()).unwrap();
+    let [a, b, d] = ["a", "b", "d"].map(|name| {
+        let offset = r.data(name, shape.clone()).unwrap();
+        let delta = r.binary(B::Subtract, prediction, offset).unwrap();
+        let sq = r.binary(B::Multiply, delta, delta).unwrap();
+        r.sum(sq).unwrap()
+    });
+    let ad = r.binary(B::Add, a, d).unwrap();
+    let total = r.binary(B::Add, ad, b).unwrap();
+    let y = r.binary(B::Multiply, total, total).unwrap();
+    let matrix: Vec<_> = (0..n * k).map(|i| (i % 37) as f64 / 19. - 1.).collect();
+    let offset: Vec<_> = (0..n).map(|i| (i % 11) as f64 / 8. - 0.5).collect();
+    r.compile(y)
+        .unwrap()
+        .bind(&[
+            ("X", &matrix),
+            ("a", &offset),
+            ("b", &vec![0.25; n]),
+            ("d", &vec![-0.625; n]),
+        ])
+        .unwrap()
+}
+
+/// Repeated indices with a long tail, or repeated sparse masks with
+/// row-specific weights. Both use the same sum-of-squares consumer.
+#[cfg(alkat_l42_joint)]
+fn indexed_design(n: usize, k: usize, sparse: bool) -> BoundProgram {
+    let mut r = ModelBuilder::new().region();
+    let x = r.input("beta", Shape::new([k]).unwrap()).unwrap();
+    let row = Shape::new([n]).unwrap();
+    let prediction = if sparse {
+        let mut offsets = vec![0];
+        let mut indices = Vec::new();
+        let mut weights = Vec::new();
+        for i in 0..n {
+            if i % 19 != 0 {
+                for j in 0..8 {
+                    if (i % 7 + j) % 5 != 0 {
+                        indices.push(j * (k / 8) + i % 7);
+                        weights.push((i % 11 + j) as f64 / 17. - 0.5);
+                    }
+                }
+            }
+            offsets.push(indices.len());
+        }
+        let nnz = indices.len();
+        let offsets = r
+            .indices(Shape::new([n + 1]).unwrap(), offsets, nnz + 1)
+            .unwrap();
+        let columns = r.indices(Shape::new([nnz]).unwrap(), indices, k).unwrap();
+        let weights = r.constant(Shape::new([nnz]).unwrap(), weights).unwrap();
+        r.csr_matvec(offsets, columns, weights, x).unwrap()
+    } else {
+        let ids = (0..n)
+            .map(|i| if i % 5 != 0 { i % 3 } else { (i * 313) % k })
+            .collect();
+        r.gather(x, row, ids).unwrap()
+    };
+    let loss = r.binary(B::Multiply, prediction, prediction).unwrap();
+    let obj = r.sum(loss).unwrap();
+    r.compile(obj).unwrap().bind(&[]).unwrap()
+}
+
+fn portfolio_rows(c: &mut Criterion) {
+    #[cfg(not(alkat_l42_joint))]
+    let _ = c;
+    #[cfg(alkat_l42_joint)]
+    {
+        use alkat_core::model::tensor::{
+            QualificationDemand, QualificationQuery,
+            neural::{
+                self, Portfolio, Recipe, Request, RowKernel::*, Scope, StructuralStorage::Retain,
+                Target,
+            },
+        };
+        use criterion::BatchSize::PerIteration;
+        for (case, n, k) in [
+            ("cache", 4097, 8),
+            ("cache", 4097, 32),
+            ("cache", 2049, 128),
+            ("skew", 1025, 128),
+            ("skew", 16385, 128),
+            ("masks", 1025, 128),
+            ("masks", 16385, 128),
+        ] {
+            let (p, label, period, scale) = if case == "cache" {
+                (
+                    cache_design(n, k),
+                    format!("tensor_cache_rows/{n}x{k}"),
+                    9,
+                    8.,
+                )
+            } else {
+                (
+                    indexed_design(n, k, case == "masks"),
+                    format!("tensor_indexed_rows/{case}-{n}x{k}"),
+                    13,
+                    11.,
+                )
+            };
+            let beta: Vec<_> = (0..k).map(|i| (i % period) as f64 / scale - 0.5).collect();
+            let req = Request {
+                demand: QualificationDemand {
+                    query: QualificationQuery::ValueAndVjp,
+                    evaluations: 100,
+                    contexts: 1,
+                    reports: 0,
+                    minimum_gain: 0.,
+                    workspace_limit: Some(1 << 26),
+                    candidate_limit: 512,
+                },
+                target: Target {
+                    build: [7; 32],
+                    page_bytes: 4096,
+                    l2_bytes: 256 * 1024,
+                },
+                extra_limit: 1 << 25,
+                scope: Scope::WithIncumbent,
+            };
+            let discover = || Portfolio::lattice(&p, req).unwrap();
+            let plan = discover();
+            let mut reference = [0.];
+            let mut expected = vec![0.; k];
+            p.value_and_vjp(
+                &beta,
+                &[-0.75],
+                &mut reference,
+                &mut expected,
+                &mut p.workspace(),
+            )
+            .unwrap();
+            let mut group = c.benchmark_group(label);
+            for choice in plan.alternatives() {
+                let name = match choice.recipe {
+                    Recipe::Indexed { order, .. } => order.name(),
+                    Recipe::Rows(neural::StructuralStorage::Direct, Fixed) if case == "skew" => {
+                        "compact"
+                    }
+                    Recipe::Rows(
+                        Retain,
+                        kernel @ (Fixed | Packed | Dots8 | CacheRows(_) | CachePredict(_)
+                        | CacheTranspose(_) | CacheBoth(_)),
+                    ) => kernel.name(),
+                    _ if choice.recipe == neural::reference(&p) => "ordinary",
+                    _ => continue,
+                };
+                let install = |q: &Portfolio<'_>| q.install(choice, "benchmark").unwrap();
+                let mut w = install(&plan).workspace;
+                let mut value = [0.];
+                let mut score = vec![0.; k];
+                let mut evaluate = |value: &mut [f64; 1], score: &mut [f64]| {
+                    p.value_and_vjp(black_box(&beta), &[-0.75], value, score, &mut w)
+                        .unwrap();
+                    black_box((value, score));
+                };
+                evaluate(&mut value, &mut score);
+                assert_eq!(reference.map(f64::to_bits), value.map(f64::to_bits));
+                assert!(
+                    expected
+                        .iter()
+                        .zip(&score)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+                // A fresh portfolio has no packed design or index table. Keep discovery and
+                // destruction out of both installation measurements.
+                group.bench_function(format!("{name}/first"), |b| {
+                    b.iter_batched_ref(discover, |q| install(q), PerIteration)
+                });
+                group.bench_function(format!("{name}/repeat"), |b| {
+                    b.iter_batched(|| (), |()| install(&plan), PerIteration)
+                });
+                group.bench_function(format!("{name}/evaluate"), |b| {
+                    b.iter(|| evaluate(&mut value, &mut score))
+                });
+            }
+            group.finish();
         }
     }
 }

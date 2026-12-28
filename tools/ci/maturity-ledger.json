@@ -287,6 +287,12 @@
       "promotion_gate": "Qualify wider registered-rule and replay combinations before promotion."
     },
     {
+      "path": "crates/alkat-core/src/model/tensor/execute/indexed.rs",
+      "profile": "research_component",
+      "summary": "Opt-in grouped reads and ordered segmented transposes for fixed gathers and checked CSR patterns.",
+      "promotion_gate": "Require held-out gains over direct traversal including preparation, private scratch and changes of binding."
+    },
+    {
       "path": "crates/alkat-core/src/model/tensor/execute/neural.rs",
       "profile": "research_component",
       "summary": "Opt-in bounded search over checked retained CPU value and VJP placements.",
@@ -633,6 +639,18 @@
       "profile": "research_component",
       "summary": "Grouped Gaussian intercept and slope elimination with a normalized native target, reduced charts and identity-bound reconstruction metadata.",
       "promotion_gate": "Qualify supported marginal models and conditional recovery before promotion."
+    },
+    {
+      "path": "crates/alkat-distributions/src/modeling/regression/gaussian_elimination/planning.rs",
+      "profile": "research_component",
+      "summary": "Explicit grouped Normal posterior planning at matched original-coordinate moment precision, with conditional recovery costs and physical execution reports.",
+      "promotion_gate": "Validate pilot transfer, full session timing and recovery across independent workloads before automatic selection."
+    },
+    {
+      "path": "crates/alkat-distributions/src/modeling/regression/gaussian_elimination/planning/identity.rs",
+      "profile": "research_component",
+      "summary": "Same-build replay digest for grouped intercept data, implementation, coordinate mapping and named estimators, including a caller-supplied source identity.",
+      "promotion_gate": "Qualify wider prior and chart coverage and version compatibility for durable plans."
     },
     {
       "path": "crates/alkat-distributions/src/modeling/regression/gaussian_elimination/recovery.rs",
@@ -1233,6 +1251,12 @@
       "promotion_gate": "Qualify application regularity, independent curvature and coordinate conditioning before uncertainty promotion."
     },
     {
+      "path": "crates/alkat-runtime/src/optimize/starts.rs",
+      "profile": "research_component",
+      "summary": "Independent tensor L-BFGS starts with per-start history, checked SIMD packets and caller-owned CPU pools.",
+      "promotion_gate": "Confirm accepted fits, individual latency, memory and throughput on held-out workloads before automatic dispatch."
+    },
+    {
       "path": "crates/alkat-runtime/src/output.rs",
       "profile": "validated_component_reference",
       "summary": "Runtime output and sink contracts."
@@ -1262,6 +1286,18 @@
       "profile": "design_contract",
       "summary": "Particle-system traits without a complete inference implementation.",
       "promotion_gate": "Implement resampling, filtering, estimation, and PMCMC verticals before exposure."
+    },
+    {
+      "path": "crates/alkat/src/grouped_session.rs",
+      "profile": "research_component",
+      "summary": "Explicit frozen grouped Gaussian HMC session with checkpoint replay and named posterior reporting.",
+      "promotion_gate": "Validate a broader set of estimands, samplers and independent scientific workflows."
+    },
+    {
+      "path": "crates/alkat/src/grouped_session/pilot.rs",
+      "profile": "research_component",
+      "summary": "Sequential grouped Gaussian HMC pilots with evaluation and duration limits, estimator-specific error forecasts and complete calibration charges.",
+      "promotion_gate": "Demonstrate reliable time to precision on held-out workloads and machines under the declared diagnostic gates."
     },
     {
       "path": "crates/alkat/src/lib.rs",

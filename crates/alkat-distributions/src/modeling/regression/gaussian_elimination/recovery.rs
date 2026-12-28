@@ -210,6 +210,12 @@ impl GroupedNormalReconstruction {
 }
 
 impl GroupedNormalRecovery<'_> {
+    // The reporter reads this only after a successful moments call.
+    #[cfg(alkat_l42_joint)]
+    pub(super) fn constrained_point(&self) -> &[f64] {
+        &self.point
+    }
+
     fn prepare(&mut self, q: &[f64]) -> Result<f64, E> {
         self.layout
             .constrain_values(q, &mut self.point, &mut self.chart)?;
@@ -442,14 +448,18 @@ impl GroupedNormalRecovery<'_> {
                     location.add_product(z, u);
                 }
             }
-            for (&x, &coefficient) in row.iter().zip(beta) {
-                location.add_product(x, coefficient);
-            }
-            *value = sample(location.total(), sigma, rng)?;
+            *value = sample(add_fixed(location, row, beta), sigma, rng)?;
         }
         output.copy_from_slice(&self.predictions);
         Ok(())
     }
+}
+
+pub(super) fn add_fixed(mut location: CompensatedSum, row: &[f64], beta: &[f64]) -> f64 {
+    for (&x, &coefficient) in row.iter().zip(beta) {
+        location.add_product(x, coefficient);
+    }
+    location.total()
 }
 
 fn draw_group<R: Rng + ?Sized>(

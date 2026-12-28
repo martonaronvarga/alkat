@@ -377,9 +377,17 @@ pub(super) fn prepare_automatic_normal(
     let p = predictor.coefficients.len();
     let pair = request.likelihood_factors == 2;
     if !pair && let AffineOffset::Grouped { effects, .. } = &predictor.offset {
+        #[cfg(alkat_l42_joint)]
+        let strategy = if request.requests_ordered_rule(SamplingStrategy::GroupedNormalV1) {
+            SamplingStrategy::GroupedNormalV1
+        } else {
+            SamplingStrategy::Summary
+        };
+        #[cfg(not(alkat_l42_joint))]
+        let strategy = SamplingStrategy::Summary;
         let rule = SamplingRule {
             kernel: "normal.grouped-square-root",
-            strategy: SamplingStrategy::Summary,
+            strategy,
             route: LikelihoodRoute::Ordered,
             rows: predictor.rows,
             scratch_bytes: PreparedGroupedNormal::sampling_scratch_bytes(p, effects.len()),
@@ -387,21 +395,27 @@ pub(super) fn prepare_automatic_normal(
         return request.try_rule(
             rule,
             || {
-                if (p, effects.len(), predictor.rows) != (2, 4, 8_192)
-                    || request.constrained_dimension != 7
-                    || request.retained_nodes > 64
-                    || request.retained_factors > 5
-                {
-                    return Err(Reject::Shape);
-                }
-                if !matches!(rows.scale, Some(LikelihoodScalar::Parameter { .. })) {
-                    return Err(Reject::Parameters);
+                // Only an explicit experiment can request the existing bounded
+                // evaluator outside the measured automatic portfolio.
+                if strategy == SamplingStrategy::Summary {
+                    if (p, effects.len(), predictor.rows) != (2, 4, 8_192)
+                        || request.constrained_dimension != 7
+                        || request.retained_nodes > 64
+                        || request.retained_factors > 5
+                    {
+                        return Err(Reject::Shape);
+                    }
+                    if !matches!(rows.scale, Some(LikelihoodScalar::Parameter { .. })) {
+                        return Err(Reject::Parameters);
+                    }
                 }
                 if predictor.matrix.is_accelerated() {
                     return Err(Reject::MatrixPolicy);
                 }
                 normal_budget(request)?;
-                reuse(request, 1_024)?;
+                if strategy == SamplingStrategy::Summary {
+                    reuse(request, 1_024)?;
+                }
                 Ok(())
             },
             || {

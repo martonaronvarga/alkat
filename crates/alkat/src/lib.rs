@@ -2,6 +2,11 @@
 #![forbid(unsafe_code)]
 mod model_macros;
 
+/// Measured selection and replay for grouped Gaussian HMC sessions.
+#[cfg(all(alkat_l42_joint, feature = "distributions"))]
+#[doc(hidden)]
+pub mod grouped_session;
+
 #[doc(inline)]
 pub use alkat_core::{
     capability, density, distribution, model, state_space, target, transform, transport,

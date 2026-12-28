@@ -231,7 +231,7 @@ pub(super) fn execute(
     let start = timed.then(Instant::now);
     let discover_plan = || {
         if scale {
-            Portfolio::lattice(bound, request)
+            Portfolio::grid(bound, request)
         } else {
             Portfolio::expanded(bound, request)
         }

@@ -1,12 +1,13 @@
-//! Qualification-only, retained CPU scalar value and VJP search.
+//! Qualification-only, retained CPU value and VJP search.
 //! No scoring, timing, or model state survives in the returned workspace.
 use super::*;
 use fusion::structural::RowStorage;
 pub use fusion::structural::RowWork;
+pub use indexed::IndexOrder;
 
 /// Counters for a completed structural call. Only inspect after success.
 pub fn row_work(work: &TensorWorkspace) -> Option<RowWork> {
-    work.structural.as_ref().map(|r| r.work)
+    work.reduction().map(|r| r.work)
 }
 use rand::{RngExt, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,6 +85,11 @@ pub enum Recipe {
     Folded,
     Structural,
     Rows(StructuralStorage, RowKernel),
+    /// Change one checked native producer without moving its graph edges.
+    Indexed {
+        node: usize,
+        order: IndexOrder,
+    },
     Shared(Sharing),
     SharedLoop(Sharing, RowKernel),
     Traversal {
@@ -425,13 +431,20 @@ impl Strategy {
 }
 
 fn supported(bound: &BoundProgram, demand: QualificationDemand) -> bool {
+    demand.contexts == 1 && supported_query(bound, demand)
+}
+
+fn supported_query(bound: &BoundProgram, demand: QualificationDemand) -> bool {
+    bound.output_shape() == &Shape::scalar() && supported_vjp(bound, demand)
+}
+
+fn supported_vjp(bound: &BoundProgram, demand: QualificationDemand) -> bool {
     !(demand.query != QualificationQuery::ValueAndVjp
-        || demand.contexts != 1
+        || demand.contexts == 0
         || demand.reports != 0
         || demand.evaluations == 0
         || demand.candidate_limit == 0
         || !(0.0..1.0).contains(&demand.minimum_gain)
-        || bound.output_shape() != &Shape::scalar()
         || bound
             .plan
             .execution

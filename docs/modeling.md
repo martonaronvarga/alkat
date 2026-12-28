@@ -1155,6 +1155,136 @@ report conditions on the coefficients, any parameterized residual scale
 and the row's effect. These reports have different predictive units and
 answer different leave-out questions.
 
+#### Choose a grouped Gaussian posterior by precision
+
+The experimental joint build (`RUSTFLAGS="--cfg alkat_l42_joint"` and
+the `distributions` feature on `alkat`) offers
+`modeling::regression::grouped_plan::select`. It accepts a posterior
+with one grouped Gaussian random-intercept likelihood. Supply a
+`Request` with the original coordinate names, the desired mean, raw
+second moment or predictive mean, and a positive Monte Carlo standard error goal
+in that quantity's units. The integration request still checks the
+priors, protected outputs, model dependencies and preparation limits.
+
+| Method | Sampled coordinates | One contribution for an effect's second moment |
+| --- | --- | --- |
+| `Authored` | All original free parameters | Squared sampled effect |
+| `SquareRoot` | Same full parameterization with bounded grouped sufficient statistics | Squared sampled effect |
+| `Marginal` | Surviving free parameters after integrating the intercepts | Squared conditional mean plus conditional variance |
+
+For `Moment::PredictiveMean { row }`, name the intercept of the group
+that supplied that zero-based design row. This estimates the expected
+response for a replicate at the same covariates in the same group.
+The integrated model adds the conditional mean of the intercept to the
+fixed part. Use the recovery API for a new group or a predictive draw.
+
+The price callback supplies a matched `Forecast` for each method, or
+`None` if its pilot was inconclusive. Use the same binding, sampler,
+output list, arithmetic budget, host and concurrency throughout. The
+variance input is the asymptotic variance of the actual series that
+will be averaged. For instance, the marginal second-moment series is
+`mean² + variance` at each retained point. Substituting the variance of
+individual conditional draws would price a different estimator.
+Zero pilot variance can indicate a stuck chain. The planner accepts
+zero only for a proven constant after integration. An unobserved
+group's conditional mean is zero, and its conditional second moment
+is constant only when the prior scale is fixed.
+
+For `C` independent equal-length chains, the planner forecasts at least
+`ceil(V / (C * mcse²))` retained draws per chain for each estimand with
+asymptotic variance `V`. It takes the largest requirement and the supplied
+draw floor. It charges shared preparation once, then prices
+`ceil(C / parallel_chains)` waves of private setup, warmup, sampling,
+whole-call retries and reports. Include the installation check in shared
+setup, and each chain's target preparation in context setup. Price all
+requested conditional moments together once per draw in `recovery_ns`.
+Use zero when no conditional solve is needed. A missing reference price,
+invalid forecast or insufficient saving cannot promote an alternative.
+For supplied prices, check achieved precision and convergence after
+sampling. The [measured comparison](#measure-and-resume-a-grouped-hmc-session)
+below can collect pilots and check the reported estimator series.
+
+```rust,ignore
+use alkat::distributions::modeling::regression::grouped_plan;
+
+let plan = grouped_plan::select(&original, request, forecast)?;
+let initial = plan.initial(&authored_free_position)?;
+let (target, physical) = plan.target_with_plan()?;
+let mut report = plan.reporter()?;
+// For each retained draw in the selected sampling coordinates
+let contributions = report.evaluate(&draw.position)?;
+```
+
+`initial` validates the complete authored free point before discarding
+any integrated intercepts. Keep one reporter per chain. In a session use
+`|_| plan.target()` as the target factory. Inspect `plan.decisions()`
+for prices and rejections. The physical report identifies the installed
+graph and counts accepted replacements and retries. The marginal graph
+uses its own reference evaluator. The choice is fixed for this binding.
+Replan after rebinding.
+
+The explicit full-model `SamplingStrategy::GroupedNormalV1` uses the
+existing bounded evaluator on additional shapes. All graph, numerical,
+matrix, workspace and fallback checks remain active. Providing a price
+alone leaves the automatic shape and reuse thresholds unchanged.
+The [facade test](../crates/alkat/tests/grouped_plan.rs) exercises all
+three targets and the original-coordinate reports in HMC sessions.
+
+#### Measure and resume a grouped HMC session
+
+The joint build offers `alkat::grouped_session` for fixed-trajectory
+HMC without adaptation. Supply initial positions in the original free
+layout, fixed kernel options, a root seed and a content digest covering
+the whole model, data and build. Include opaque factors and chart settings
+in the digest. The planner also checks the grouped design and data,
+recognized Normal priors, coordinate ranges, report order, moments and
+numerical tolerances. Process-local executable IDs never enter the
+checkpoint key.
+
+```rust,ignore
+use alkat::{ensemble::Execution, grouped_session::{Arm, Frozen, measure}};
+
+let choice = measure(&original, request, protocol, Arm::Joint, budget)?;
+let frozen = &choice.frozen;
+let draws = frozen.plan().selected().estimate
+    .map_or(request.minimum_draws, |estimate| estimate.draws);
+let run = frozen.run(draws, None, Execution::Sequential)?;
+let report = frozen.report(&run)?;
+if !report.precise {
+    // Keep the checkpoints and report that the precision goal was missed.
+}
+
+// After reading one native checkpoint per chain in logical chain order
+let replay = Frozen::restore(&original, request, protocol, &checkpoints[0])?;
+let continuation = replay.run(larger_end, Some(checkpoints), Execution::Sequential)?;
+```
+
+Set `parallel_chains = 1` for the measured path. A pilot needs at least
+two independent chains. Its budget limits the evaluations for all
+candidates, the draws per chain and the cooperative elapsed time.
+The pilot and production streams are separate. Each pilot uses the
+same reporting operations as production. The variance forecast is
+`chains × draws × (inflation × MCSE)²`, using the mean ESS of each
+reported series. The inflation factor is a planning choice, with a
+minimum of one. An inconclusive reference retains the authored model.
+Inspect `choice.pilots` for failures and `plan.decisions()` for prices.
+
+All priced options include the time already spent on pilots once, including
+the option to retain the original graph. Compare against `Arm::Authored`
+separately to find out whether running the pilots paid off. The measured
+cost includes whole-target retries and session diagnostics. The forecast
+extrapolates those costs from the pilot, so always check the final
+diagnostics and `report.precise`.
+
+Save every chain's [native checkpoint](sessions.md) for a restart.
+`Frozen::restore` reads the method from one checkpoint and reinstalls it
+without timing or selection. The session validates the complete set on
+`run`. A restart targets an absolute draw count. Its diagnostics and
+reports cover the new aligned segment only. For conditional draws,
+use `chain_rng(frozen.recovery_seed(draw.index), draw.chain)` once per
+retained draw and reuse that generator for all its predictions. This
+preserves the production transitions across changes in prediction count.
+
 #### Include group-specific slopes
 
 Use the same `plan_grouped_normal_elimination` request for independent

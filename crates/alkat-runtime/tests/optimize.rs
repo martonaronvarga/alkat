@@ -723,3 +723,231 @@ fn assembled_fit_derives_kind_from_the_selected_factors() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn independent_starts_keep_scalar_histories_failures_and_logical_ids() {
+    use alkat_core::model::{
+        Execution,
+        assembly::ModelBuilder,
+        tensor::{BinaryOp, Shape},
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let mut b = ModelBuilder::new().region();
+    let x = b.input("x", Shape::new([2, 1]).unwrap()).unwrap();
+    let a = b
+        .constant(
+            Shape::new([3, 2]).unwrap(),
+            vec![2., 1., -0.25, 2., 0.75, -1.],
+        )
+        .unwrap();
+    let p = b.matmul(a, x).unwrap();
+    let squares = b.binary(BinaryOp::Multiply, p, p).unwrap();
+    let sum = b.sum(squares).unwrap();
+    let scale = b.constant(Shape::scalar(), vec![-0.5]).unwrap();
+    let y = b.binary(BinaryOp::Multiply, scale, sum).unwrap();
+    let bound = b.compile(y).unwrap().bind(&[]).unwrap();
+    let target = bound.batch(0).unwrap().into_target().unwrap();
+    let bank: &[&[f64]] = &[
+        &[0., 0.],
+        &[0.01, 0.], // An unnormalized first step overshoots, forcing backtracking.
+        &[f64::MAX, 0.],
+        &[1e-4, -3.],
+        &[1.],
+        &[-1., 2.],
+        &[f64::NAN, 0.],
+        &[1e-12, 0.],
+        &[4., -3.],
+        &[2., -3.],
+        &[-2., 4.],
+        &[1., 0.],
+        &[2., 2.],
+    ];
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(3)
+        .build()
+        .unwrap();
+    for budget in [1, 3, 200] {
+        let options = LbfgsOptions::new(50, budget)
+            .unwrap()
+            .with_scales(vec![2., 0.75])
+            .unwrap()
+            .with_history(2)
+            .unwrap();
+        let expected: Vec<_> = bank
+            .iter()
+            .map(|x| maximize(&target, x, identity(), options.clone()))
+            .collect();
+        if budget == 200 {
+            let r = expected[1].as_ref().unwrap();
+            assert_eq!(r.termination, OptimizationTermination::ScoreTolerance);
+            assert!(r.evaluations > r.iterations + 1);
+        }
+        for policy in [
+            PointSchedule::Single,
+            PointSchedule::Ordered(5.try_into().unwrap()),
+            PointSchedule::Simd(4.try_into().unwrap()),
+            PointSchedule::Simd(8.try_into().unwrap()),
+        ] {
+            for execution in [Execution::Sequential, Execution::Parallel(&pool)] {
+                let seen: Vec<_> = bank.iter().map(|_| AtomicUsize::new(0)).collect();
+                let actual = maximize_tensor_starts(
+                    &bound,
+                    bank,
+                    identity(),
+                    options.clone(),
+                    policy,
+                    execution,
+                    |id| {
+                        if let Execution::Parallel(pool) = execution {
+                            assert!(pool.current_thread_index().is_some());
+                        }
+                        seen[id].fetch_add(1, Ordering::Relaxed);
+                    },
+                )
+                .unwrap();
+                assert!(seen.iter().all(|n| n.load(Ordering::Relaxed) == 1));
+                assert_eq!(expected.len(), actual.len());
+                for (e, a) in expected.iter().zip(actual) {
+                    match (e, a) {
+                        (Ok(e), Ok(a)) => {
+                            assert_eq!(
+                                (
+                                    e.termination,
+                                    e.line_search_failure,
+                                    e.iterations,
+                                    e.evaluations,
+                                    e.skipped_updates,
+                                    e.domain_trials
+                                ),
+                                (
+                                    a.termination,
+                                    a.line_search_failure,
+                                    a.iterations,
+                                    a.evaluations,
+                                    a.skipped_updates,
+                                    a.domain_trials
+                                )
+                            );
+                            let e = e.candidate.as_ref().unwrap();
+                            let a = a.candidate.as_ref().unwrap();
+                            assert_eq!(e.value.to_bits(), a.value.to_bits());
+                            assert!(
+                                e.position
+                                    .iter()
+                                    .chain(&e.gradient)
+                                    .zip(a.position.iter().chain(&a.gradient))
+                                    .all(|(l, r)| l.to_bits() == r.to_bits())
+                            );
+                        }
+                        (Err(MaximizeError::Invalid(_)), Err(MaximizeError::Invalid(_))) => {}
+                        (Err(MaximizeError::Evaluation(e)), Err(MaximizeError::Evaluation(a))) => {
+                            assert_eq!(e.source.to_string(), a.source.to_string());
+                            assert_eq!(a.result.evaluations, 1);
+                            assert!(a.result.candidate.is_none());
+                        }
+                        pair => panic!("different start outcomes {pair:?}"),
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        maximize_tensor_starts(
+            &bound,
+            &bank[..0],
+            identity(),
+            LbfgsOptions::new(1, 1).unwrap(),
+            PointSchedule::Single,
+            Execution::Parallel(&pool),
+            |_| panic!()
+        )
+        .unwrap()
+        .is_empty()
+    );
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn independent_starts_retire_lanes_and_preserve_the_last_valid_candidate() {
+    use alkat_core::model::{
+        Execution,
+        assembly::{AssemblyError, ModelBuilder},
+        tensor::{BlockRules, BlockType, ElementType, Shape},
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut b = ModelBuilder::new().region();
+    let x = b.input("x", Shape::scalar()).unwrap();
+    let y = b
+        .register_block_with_jvp(
+            &[x],
+            Arc::clone(&calls),
+            BlockRules {
+                inputs: vec![BlockType {
+                    dtype: ElementType::Real,
+                    shape: Shape::scalar(),
+                }],
+                output: Shape::scalar(),
+                workspace: |_| 0.,
+                heap_bytes: 0,
+                preparation: None,
+                forward: |calls, inputs, out, saved| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    *saved = inputs.real(0)?[0];
+                    if *saved == 0.25 {
+                        return Err(AssemblyError::Numerical);
+                    }
+                    out[0] = -0.5 * *saved * *saved;
+                    Ok(())
+                },
+                vjp: Some(|_, _, _, seed, score, saved| {
+                    score[0] = -seed[0] * *saved;
+                    Ok(())
+                }),
+            },
+            |_, _, direction, _, out, saved| {
+                out[0] = -direction.real(0)?.unwrap()[0] * *saved;
+                Ok(())
+            },
+        )
+        .unwrap();
+    b.allow_independent_lanes(y).unwrap();
+    let binding = b.compile(y).unwrap().bind(&[]).unwrap();
+    let results = maximize_tensor_starts(
+        &binding,
+        &[[2.25], [1e-10], [1.25], [f64::NAN]],
+        identity(),
+        LbfgsOptions::new(10, 10)
+            .unwrap()
+            .with_score_tolerance(1e-8)
+            .unwrap(),
+        PointSchedule::Ordered(4.try_into().unwrap()),
+        Execution::Sequential,
+        |_| {},
+    )
+    .unwrap();
+    // One fit takes two steps, one is already stationary, one fails on
+    // its first proposal, and the invalid start never reaches the model.
+    let converged = results[0].as_ref().unwrap();
+    assert_eq!(
+        converged.termination,
+        OptimizationTermination::ScoreTolerance
+    );
+    assert_eq!(converged.evaluations, 3);
+    assert_eq!(results[1].as_ref().unwrap().evaluations, 1);
+    let Err(MaximizeError::Evaluation(failure)) = &results[2] else {
+        panic!("trial error should affect its own start");
+    };
+    assert_eq!(failure.result.evaluations, 2);
+    let last = failure.result.candidate.as_ref().unwrap();
+    assert_eq!(last.position, [1.25]);
+    assert_eq!(last.gradient, [-1.25]);
+    assert_eq!(last.value, -0.78125);
+    assert!(matches!(results[3], Err(MaximizeError::Invalid(_))));
+    assert_eq!(calls.load(Ordering::Relaxed), 6);
+}

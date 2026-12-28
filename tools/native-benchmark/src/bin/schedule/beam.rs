@@ -20,6 +20,9 @@ pub(super) fn recipe(r: &neural::Recipe) -> serde_json::Value {
         Joint(width) => json!({"placement":"joint","width":width}),
         Folded => json!({"placement":"folded"}),
         Structural => json!({"placement":"structural"}),
+        Indexed { node, order } => {
+            json!({"placement":"indexed","node":node,"order":order.name()})
+        }
         Shared(policy) => json!({"placement":"shared","policy":policy.name()}),
         SharedLoop(policy, kernel) => {
             json!({"placement":"shared","policy":policy.name(),"kernel":name(kernel)})

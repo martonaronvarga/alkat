@@ -1777,6 +1777,100 @@ limit. That control may exceed a smaller extra allowance. The ordinary
 executor and stock build provide separate baselines. Compare results
 per target and pass. These measurements do not authorize deployment.
 
+## Measuring cache tiles and pack reuse
+
+Run the joint Criterion benchmark from the repository root.
+
+```sh
+RUSTFLAGS="--cfg alkat_l42_joint" cargo bench --locked --manifest-path crates/Cargo.toml \
+  -p alkat-core --bench tensor_tape -- tensor_cache_rows
+```
+
+The benchmark squares the sum of three residual sums of squares sharing a
+design product. It checks the value and every gradient component against
+ordinary evaluation before timing. The 4,097 × 8, 4,097 × 32 and 2,049 × 128
+designs use a declared 256 KiB L2. Each compact choice retains the full
+prediction vector. Compare `cache-both`, `cache-predict` and `cache-transpose`
+with `dots8` for the two 128-row tiles and `cache-rows` for the 120-row tile.
+Keep `fixed`, `packed4` and `ordinary` as additional controls.
+
+`first` measures installation on a newly discovered portfolio, including
+any packing. `repeat` measures a new private workspace on the warm portfolio.
+`evaluate` measures one value and VJP in an installed workspace. For each
+choice estimate the cost of `C` contexts with `E` evaluations apiece as
+`first + (C - 1) * repeat + C * E * evaluate`. Compare at equal counts and
+retain the fixed rule on a tie. A higher setup cost with no steady saving
+has no crossover. Discovery, sampling and reporting are outside this
+comparison. These [cache layouts](../../docs/tensor-ir.md#cache-tiles-and-shared-packs)
+are separate from the version 2 training corpus.
+
+## Measuring indexed rows
+
+Run the joint benchmark for [indexed reads and ordered reductions](../../docs/tensor-ir.md#indexed-reads-and-ordered-reductions).
+
+```sh
+RUSTFLAGS="--cfg alkat_l42_joint" cargo bench --locked --manifest-path crates/Cargo.toml \
+  -p alkat-core --bench tensor_tape -- tensor_indexed_rows
+```
+
+Both fixtures use 128 coefficients and 1,025 or 16,385 predictions.
+In `skew`, four of every five indices target the first three coefficients.
+In `masks`, seven sparse column patterns recur with row-specific
+weights and every nineteenth row is empty. The loss is the sum of
+squared predictions. Before timing, the benchmark checks the scalar
+and every component of its VJP bit for bit against ordinary evaluation.
+
+Compare `ordinary`, `grouped`, `segmented` and `both`. The gather also
+has a `compact` row loop. Use the same `first`, `repeat` and `evaluate`
+costs as for the cache benchmark. The first installation includes
+building the index table. Repeated installations share it. A faster
+transpose alone need not pay for preparation or for extra reads in
+the complete call. This benchmark excludes sampling and model fitting.
+
+## Measuring independent fits
+
+The [independent starts](../../docs/tensor-ir.md#independent-optimization-starts)
+benchmark fits a Gaussian regression with mean `tanh(X beta)` and fixed
+unit variance. It maximizes the mean log likelihood up to a constant.
+Eight orthogonal columns, deterministic noise and logical start IDs give
+each policy identical inputs. The fixture varies the number of rows
+(16, 256, 4096) and starts (1, 2, 4, 8, 16).
+
+Run the timing and allocation checks separately. Choose a CPU allocation
+with four physical cores for the timing run.
+
+```sh
+RUSTFLAGS="--cfg alkat_l42_joint" cargo bench --locked --manifest-path crates/Cargo.toml \
+  -p alkat-runtime --bench point_fits -- --measure > fits.csv
+RUSTFLAGS="--cfg alkat_l42_joint" cargo test --locked --manifest-path crates/Cargo.toml \
+  -p alkat-runtime --bench point_fits -- --memory > heap.csv
+```
+
+The benchmark checks every fit against ordinary L-BFGS, including the
+stopping rule, trial counts and bits of the objective, coefficients and
+gradient. It also checks coefficient recovery and a score tolerance of
+`1e-8`. The hash is a compact cross-run check. After a warmup, nine
+rounds rotate and reverse the policy order. Compare `single` with
+`ordered` and `simd` at width four on one worker. Compare `single`
+and `simd` with two and four workers as well.
+
+`bank_ns` includes target and workspace setup, submission, all trials,
+completion hooks and ordered result collection. The binding, starts and
+pools already exist. Correctness checks run outside the timer. Divide
+the number of starts by the bank time in seconds for throughput.
+`completion_ns` lists individual times from submission in start order,
+including queueing. Compare times within the same round and report the
+median ratio, win count and individual latency distribution over repeated
+processes. Check against the fastest scalar worker count before attributing
+a win to SIMD.
+
+`worker_peak_bytes` is the peak live heap measured on one calling thread
+in the debug run, including retained fit results. Divide by one for
+`single` or by `min(4, starts)` for the other policies to estimate heap
+per simultaneous slot. Shared inputs, pool storage, stacks and allocator
+overhead are excluded. Process RSS and parallel peaks require separate
+measurements.
+
 ## Checking the CPU portfolio
 
 The [checked CPU recipes](../../docs/tensor-ir.md#partial-retention-and-checked-cpu-recipes)
@@ -2755,7 +2849,7 @@ corpus verifier uses the Python standard library on Linux. Use
 `--workers 1` for serial replay. The policy verifier additionally
 needs NumPy. Neither replay requires a GPU or a new timing run.
 
-**What gets measured.** The opt-in `Portfolio::lattice` preserves
+**What gets measured.** The frozen `Portfolio::grid` preserves
 the expanded portfolio and direct choice. It combines row tiles of
 16, 32, 64, 96 or 128 with one, two, four or eight independent dot
 products and reverse panels of two, four or eight coefficients.
@@ -3239,3 +3333,65 @@ The validation report includes forecast costs and the measured costs of
 the selected, direct and best observed recipes at each reuse horizon.
 These development results cannot authorize a production schedule or
 change inference defaults.
+
+## Measuring grouped posterior selection
+
+The joint build can compare four policies on an eight-group Gaussian
+random-intercept posterior. Use a fresh output directory and a single
+pinned CPU for the comparison. From the repository root run
+
+```sh
+out=$(mktemp -d)
+export CARGO_TARGET_DIR="$out/build"
+RUSTFLAGS='--cfg alkat_l42_joint' cargo build --locked --release \
+    --manifest-path tools/native-benchmark/Cargo.toml --bin schedule
+script=tools/native-benchmark/scripts/grouped_session.py
+python3 -B "$script" "$out/pairs" --binary "$out/build/release/schedule"
+python3 -B "$script" "$out/confirmation" --binary "$out/build/release/schedule" --confirm
+python3 -B "$script" "$out/confirmation"
+```
+
+The last command checks and summarizes existing records without sampling.
+The [model](src/bin/schedule/grouped_session.rs) uses a proper coefficient
+prior, independent unit-scale intercept priors and a known residual scale.
+The two designs use 16 and 512 interleaved rows. Scaling the residual
+variance with the rows per group fixes the likelihood precision matrix
+across sizes. The mean can differ. The response arrays are synthetic.
+
+| Arm | Available methods | Pilot work |
+| --- | --- | --- |
+| Authored | Original graph | None |
+| Physical | Original graph and square-root summaries | Two full models |
+| Statistical | Original graph and integrated intercepts | Full and reduced models |
+| Joint | All three | Both full models and the reduced model |
+
+Each seed rotates the arm order. Seeds 41 through 44 form the first
+series. Seeds 61 through 64 form the separate confirmation series.
+Within a block, four sequential HMC chains share starting positions,
+step size 0.23 and three steps per trajectory. There is no adaptive
+warmup. The [grouped session](../../docs/modeling.md#measure-and-resume-a-grouped-hmc-session)
+uses separate pilot and production streams. Pilots retain 256 draws per
+chain and have 60 seconds in aggregate per arm. The evaluation ceiling is
+9,228 calls. A failed baseline pilot retains the original graph. Inflate
+pilot MCSE by 1.15 for planning and require a 5% forecast saving. Every
+candidate price includes the whole arm's calibration time once. Production
+uses at least 1,024 draws per chain and declines requests above 8,192.
+
+Require rank and folded split R-hat below 1.01, bulk and tail ESS at
+least 200, no numerical rejections or divergences, and mean ESS at least
+200 for the reported estimators. For the coefficient mean, group b mean,
+group b raw second moment and expected replicated response at the first
+row, require MCSE at most 0.01, 0.01, 0.016 and 0.01 respectively. Each
+estimate must agree with the Gaussian normal equations within six MCSEs.
+The runner also checks dimensions and live replacement counts. A timeout
+after 180 seconds invalidates the entire paired block.
+
+The elapsed interval includes data and graph construction, pilots, target
+setup, sampling, recovery, diagnostics and reporting. Compilation, process
+launch, independent reference calculations and a separate 64-call gradient
+probe are outside it. Each raw record includes pilot outcomes, forecasts,
+the chosen method, setup and sampling times, and the final admission
+decision. The summary retains failures and reports the median of paired
+authored time divided by candidate time over mutually accepted fits.
+Interpret four seeds as a local comparison. This experiment neither
+changes automatic dispatch nor qualifies adaptive sampling.

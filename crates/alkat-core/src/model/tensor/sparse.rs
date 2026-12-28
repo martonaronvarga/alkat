@@ -9,6 +9,15 @@ struct Csr {
     columns: usize,
 }
 
+// A private zero-sized witness. Only this registration can return it on a
+// successful binding. No user callback is identified by its shape or name.
+pub(super) struct Validated;
+
+#[cfg(any(test, alkat_l42_joint))]
+pub(super) fn is_csr(bound: &super::BoundProgram, node: usize) -> bool {
+    bound.preparation(node).is_some_and(|p| p.is::<Validated>())
+}
+
 impl RegionBuilder {
     /// Multiplies an immutable CSR design by a rank-one dense coefficient value.
     ///
@@ -59,7 +68,7 @@ impl RegionBuilder {
             BlockRules {
                 inputs: vec![offsets, indices, weights_type, vector],
                 output: Shape::new(vec![rows])?,
-                workspace: |_| (),
+                workspace: |_| Validated,
                 heap_bytes: 0,
                 preparation: Some(BlockPreparation::new(vec![0, 1, 2], |csr: &Csr, args| {
                     let offsets = args.indices(0)?;
@@ -77,7 +86,7 @@ impl RegionBuilder {
                             return Err(E::Shape);
                         }
                     }
-                    Ok(())
+                    Ok(Validated)
                 })),
                 forward: |_, inputs, out, _| matvec(&inputs, inputs.real(3)?, out),
                 vjp: Some(|_, inputs, _, seed, scores, _| transpose(&inputs, seed, scores)),
@@ -94,18 +103,51 @@ impl RegionBuilder {
     }
 }
 
+fn add_product(sum: &mut CompensatedSum, weight: f64, value: f64) {
+    #[cfg(test)]
+    PRODUCTS.set(PRODUCTS.get() + 1);
+    sum.add_product(weight, value);
+}
+
+fn add_score(total: &mut f64, seed: f64, weight: f64) {
+    #[cfg(test)]
+    PRODUCTS.set(PRODUCTS.get() + 1);
+    *total += seed * weight;
+}
+
 fn matvec(inputs: &BlockInputs<'_>, coefficients: &[f64], out: &mut [f64]) -> Result<(), E> {
-    inputs.prepared::<()>()?;
+    inputs.prepared::<Validated>()?;
     let offsets = inputs.indices(0)?;
     let indices = inputs.indices(1)?;
     let weights = inputs.real(2)?;
+    #[cfg(any(test, alkat_l42_joint))]
+    if let Some(plan) = inputs.traversal.filter(|plan| plan.order.grouped()) {
+        // Equal patterns share coefficient reads only. A row retains its
+        // own stored weights, compensated sum and original output position.
+        const WIDTH: usize = 8;
+        for group in plan.groups() {
+            let first = group[0].0 as usize;
+            let mask = &indices[offsets[first]..offsets[first + 1]];
+            for panel in group.chunks(WIDTH) {
+                let mut sums = [CompensatedSum::default(); WIDTH];
+                for (j, &column) in mask.iter().enumerate() {
+                    let beta = coefficients[column];
+                    for (sum, &(_, row)) in sums.iter_mut().zip(panel) {
+                        add_product(sum, weights[offsets[row as usize] + j], beta);
+                    }
+                }
+                for (sum, &(_, row)) in sums.into_iter().zip(panel) {
+                    out[row as usize] = sum.total();
+                }
+            }
+        }
+        return Ok(());
+    }
     for (row, result) in offsets.windows(2).zip(out) {
         let entries = row[0]..row[1];
         let mut sum = CompensatedSum::default();
         for (&column, &weight) in indices[entries.clone()].iter().zip(&weights[entries]) {
-            #[cfg(test)]
-            PRODUCTS.set(PRODUCTS.get() + 1);
-            sum.add_product(weight, coefficients[column]);
+            add_product(&mut sum, weight, coefficients[column]);
         }
         *result = sum.total();
     }
@@ -113,7 +155,7 @@ fn matvec(inputs: &BlockInputs<'_>, coefficients: &[f64], out: &mut [f64]) -> Re
 }
 
 fn transpose(inputs: &BlockInputs<'_>, seed: &[f64], scores: &mut [f64]) -> Result<(), E> {
-    inputs.prepared::<()>()?;
+    inputs.prepared::<Validated>()?;
     let offsets = inputs.indices(0)?;
     let indices = inputs.indices(1)?;
     let weights = inputs.real(2)?;
@@ -121,15 +163,27 @@ fn transpose(inputs: &BlockInputs<'_>, seed: &[f64], scores: &mut [f64]) -> Resu
     // The native block's flattened score ABI has a slot for each real input.
     // The weight leaf is immutable and its slots have no active destinations.
     let coefficients = &mut scores[weights.len()..];
+    #[cfg(any(test, alkat_l42_joint))]
+    if let Some(plan) = inputs.traversal.filter(|plan| plan.order.segmented()) {
+        for (column, segment) in plan.segments() {
+            let mut total = coefficients[column];
+            for &(row, entry) in segment {
+                let s = seed[row as usize];
+                if s != 0. {
+                    add_score(&mut total, s, weights[entry as usize]);
+                }
+            }
+            coefficients[column] = total;
+        }
+        return Ok(());
+    }
     for (row, &seed) in offsets.windows(2).zip(seed) {
         if seed == 0. {
             continue;
         }
         let entries = row[0]..row[1];
         for (&column, &weight) in indices[entries.clone()].iter().zip(&weights[entries]) {
-            #[cfg(test)]
-            PRODUCTS.set(PRODUCTS.get() + 1);
-            coefficients[column] += seed * weight;
+            add_score(&mut coefficients[column], seed, weight);
         }
     }
     Ok(())

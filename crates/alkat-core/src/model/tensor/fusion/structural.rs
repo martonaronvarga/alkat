@@ -242,9 +242,16 @@ impl Reduction {
             }
             Source::Design { matrix, columns: k } => {
                 tile.fill(seed);
-                for rows in leaf(bound, matrix).chunks(tile.len() * k) {
-                    self.kernel
-                        .transpose(rows, &tile[..rows.len() / k], &mut g[..k]);
+                let design = leaf(bound, matrix);
+                for (i, rows) in design.chunks(tile.len() * k).enumerate() {
+                    self.kernel.transpose(
+                        self.packed.as_deref(),
+                        design,
+                        i * tile.len(),
+                        rows,
+                        &tile[..rows.len() / k],
+                        &mut g[..k],
+                    );
                 }
             }
         }
@@ -553,7 +560,14 @@ impl<const MANY: bool> Lanes<'_, MANY> {
                             }
                         }
                         if reverse {
-                            self.loss.kernel.transpose(rows, scores, &mut g[..k]);
+                            self.loss.kernel.transpose(
+                                self.loss.packed.as_deref(),
+                                design,
+                                start,
+                                rows,
+                                scores,
+                                &mut g[..k],
+                            );
                         }
                     }
                 }

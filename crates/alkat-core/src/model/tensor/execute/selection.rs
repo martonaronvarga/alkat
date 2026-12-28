@@ -162,7 +162,7 @@ impl BoundProgram {
         self.placed_work(w.mode, &w.differential, QualificationQuery::ValueAndVjp)
     }
 
-    // Dense retained CPU workspaces only. No callback buffers or child frames.
+    // Native CPU frames, including the built-in CSR scratch. Opaque blocks and child frames are excluded.
     pub(super) fn retained_bytes(
         &self,
         mode: WorkspaceMode,
@@ -183,12 +183,27 @@ impl BoundProgram {
             .checked_add(differential.len())?;
         if let WorkspaceMode::Structural(storage) = mode {
             use fusion::structural::{Reduction, RowStorage};
-            workspace_bytes = workspace_bytes.checked_add(size_of::<Reduction>())?;
+            workspace_bytes = workspace_bytes.checked_add(size_of::<Specialized>())?;
             if matches!(storage, RowStorage::Shared(..) | RowStorage::Delayed { .. }) {
                 workspace_bytes = workspace_bytes.checked_add(Reduction::tree_bytes(p)?)?;
             }
         }
         if !mode.joint() {
+            if let Some(last) = p.last_native_block() {
+                workspace_bytes = workspace_bytes.checked_add(
+                    (last + 1).checked_mul(size_of::<Option<registration::Work>>())?,
+                )?;
+                for (i, node) in p.nodes[..=last].iter().enumerate() {
+                    if p.active[i]
+                        && let Some(call) = node.native_block()
+                    {
+                        if !sparse::is_csr(self, i) {
+                            return None;
+                        }
+                        workspace_bytes = workspace_bytes.checked_add(call.workspace_bytes())?;
+                    }
+                }
+            }
             workspace_bytes = workspace_bytes
                 .checked_add(p.nodes.len().checked_mul(size_of::<Option<RegionWork>>())?)?
                 .checked_add(size_of_val(self.data.as_slice()))?

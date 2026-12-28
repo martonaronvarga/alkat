@@ -570,6 +570,8 @@ pub struct BlockInputs<'a> {
     values: BlockValues<'a>,
     prepared: Option<&'a Prepared>,
     evaluation_prepared: Option<&'a Prepared>,
+    #[cfg(any(test, alkat_l42_joint))]
+    pub(super) traversal: Option<&'a execute::indexed::Traversal>,
 }
 enum BlockValues<'a> {
     Arena(lowering::PrimalView<'a>),
@@ -1200,6 +1202,19 @@ pub(super) struct Work {
     seed: Vec<f64>,
     binding: Option<Arc<Prepared>>,
 }
+#[cfg(any(test, alkat_l42_joint))]
+impl Work {
+    pub(super) fn csr_bytes(&self) -> Option<usize> {
+        if !self.scratch.is::<sparse::Validated>() {
+            return None;
+        }
+        self.seed
+            .capacity()
+            .checked_add(self.contributions.capacity())?
+            .checked_mul(size_of::<f64>())
+    }
+}
+
 impl Call {
     pub(super) fn supports_batching(&self) -> bool {
         self.independent_lanes
@@ -1293,6 +1308,8 @@ impl Call {
                 values: BlockValues::Arena(lowering::PrimalView::whole(values)),
                 prepared: work.binding.as_deref(),
                 evaluation_prepared: None,
+                #[cfg(any(test, alkat_l42_joint))]
+                traversal: None,
             },
             BlockTangents {
                 arguments: &self.inputs,
@@ -1324,6 +1341,8 @@ impl Call {
                 values: BlockValues::Arena(lowering::PrimalView::whole(values)),
                 prepared: work.binding.as_deref(),
                 evaluation_prepared: None,
+                #[cfg(any(test, alkat_l42_joint))]
+                traversal: None,
             },
             BlockTangents {
                 arguments: &self.inputs,
@@ -1354,8 +1373,8 @@ impl Call {
     }
     pub(super) fn forward(
         &self,
-        nodes: &[Node],
-        node: &Node,
+        (nodes, node): (&[Node], &Node),
+        #[cfg(any(test, alkat_l42_joint))] traversal: Option<&execute::indexed::Traversal>,
         values: &mut [f64],
         w: &mut Work,
         prepared: Option<&Arc<Prepared>>,
@@ -1373,6 +1392,8 @@ impl Call {
                 values: BlockValues::Arena(inputs),
                 prepared: prepared.map(AsRef::as_ref),
                 evaluation_prepared,
+                #[cfg(any(test, alkat_l42_joint))]
+                traversal,
             },
             output,
             w.scratch.as_mut(),
@@ -1385,6 +1406,7 @@ impl Call {
         seed: &[f64],
         w: &mut Work,
         prepared: Option<&Arc<Prepared>>,
+        #[cfg(any(test, alkat_l42_joint))] traversal: Option<&execute::indexed::Traversal>,
     ) -> Result<(), E> {
         if !same_preparation(w.binding.as_ref(), prepared) {
             return Err(E::Shape);
@@ -1402,6 +1424,8 @@ impl Call {
                 values: BlockValues::Residuals(residuals.inputs),
                 prepared: prepared.map(AsRef::as_ref),
                 evaluation_prepared: None,
+                #[cfg(any(test, alkat_l42_joint))]
+                traversal,
             },
             residuals.output.ok_or(E::Shape)?,
             &w.seed,

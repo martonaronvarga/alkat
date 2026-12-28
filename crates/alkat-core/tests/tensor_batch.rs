@@ -396,3 +396,158 @@ fn singular_derivatives_leave_every_buffer_untouched_and_recover() {
         (value, slope) = ([91.; 2], [92.; 2]);
     }
 }
+
+#[cfg(alkat_l42_joint)]
+fn point_model(k: usize, a: &[f64], reduce: bool) -> BoundProgram {
+    let mut r = ModelBuilder::new().region();
+    let design = r.data("X", Shape::new([a.len() / k, k]).unwrap()).unwrap();
+    let beta = r.input("beta", Shape::new([k, 1]).unwrap()).unwrap();
+    let product = r.matmul(design, beta).unwrap();
+    let out = if reduce {
+        r.sum(product).unwrap()
+    } else {
+        product
+    };
+    r.compile(out).unwrap().bind(&[("X", a)]).unwrap()
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn point_packets_preserve_order_fma_tails_and_derivatives() {
+    for k in [1, 3, 7, 8, 16] {
+        let n = 19;
+        let mut a: Vec<_> = (0..n * k).map(|i| (i % 37) as f64 / 17. - 1.).collect();
+        if k >= 3 {
+            a[..3].copy_from_slice(&[1e16, 1., -1e16]);
+            a[k..k + 3].copy_from_slice(&[1. + f64::EPSILON, -1., 0.]);
+        }
+        let p = point_model(k, &a, false);
+        for count in [0, 1, 3, 4, 5, 7, 8, 9] {
+            let mut x: Vec<_> = (0..count * k).map(|i| (i % 17) as f64 / 7. - 1.).collect();
+            if k >= 3 && count >= 4 {
+                x[..3].fill(1.);
+                x[k..k + 3].copy_from_slice(&[1. - f64::EPSILON, 1., -0.]);
+            }
+            let direction: Vec<_> = x.iter().rev().copied().collect();
+            let seed: Vec<_> = (0..count * n)
+                .map(|i| [-0., 0.125, -0.75, f64::from_bits(1)][i % 4])
+                .collect();
+            let mut scalar = p.batch(count).unwrap();
+            let mut batch = p.batch(count).unwrap().with_point_simd().unwrap();
+            let mut y = vec![0.; n * count];
+            let mut g = vec![0.; x.len()];
+            let mut j = y.clone();
+            let mut expected = y.clone();
+            let mut grad = g.clone();
+            let mut tangent = j.clone();
+            scalar
+                .value_and_jvp(&x, &direction, &mut expected, &mut tangent)
+                .unwrap();
+            scalar
+                .value_and_vjp(&x, &seed, &mut expected, &mut grad)
+                .unwrap();
+            let calls = allocation_counter::measure(|| {
+                batch.evaluate(&x, &mut y).unwrap();
+                same_bits(&y, &expected);
+                batch.value_and_jvp(&x, &direction, &mut y, &mut j).unwrap();
+                same_bits(&y, &expected);
+                batch.value_and_vjp(&x, &seed, &mut y, &mut g).unwrap();
+            });
+            assert_eq!(calls.count_total, 0);
+            same_bits(&y, &expected);
+            same_bits(&g, &grad);
+            same_bits(&j, &tangent);
+        }
+    }
+    assert!(
+        point_model(17, &[1.; 17], false)
+            .batch(4)
+            .unwrap()
+            .with_point_simd()
+            .is_err()
+    );
+    assert!(
+        registered(true)
+            .batch(4)
+            .unwrap()
+            .with_point_simd()
+            .is_err()
+    );
+}
+
+#[cfg(alkat_l42_joint)]
+#[test]
+fn point_packets_keep_failures_local_and_recover() {
+    let p = point_model(2, &[2., -1.], true);
+    let mut batch = p.batch(5).unwrap().with_point_simd().unwrap();
+    let mut x = [1.; 10];
+    let mut y = [9.; 5];
+    let mut g = [7.; 10];
+    for v in [f64::MAX, f64::NAN] {
+        x[2] = v;
+        assert!(matches!(
+            batch.value_and_vjp(&x, &[1.; 5], &mut y, &mut g),
+            Err(E::Numerical)
+        ));
+        assert_eq!((y, g), ([9.; 5], [7.; 10]));
+    }
+    let target = batch.into_target().unwrap();
+    let mut results = std::array::from_fn::<_, 5, _>(|_| BatchLane::Pending);
+    for layout in [BatchLayout::ChainMajor, BatchLayout::CoordinateMajor] {
+        let shape = BatchShape::new(2, 5, layout).unwrap();
+        for bad in [1, 4, 5] {
+            for i in 0..5 {
+                x[shape.index(i, 0).unwrap()] = if i == bad { f64::MAX } else { i as f64 };
+                x[shape.index(i, 1).unwrap()] = 0.5;
+            }
+            evaluate_batch(&target, shape, &x, &mut g, &mut results).unwrap();
+            for (i, r) in results.iter().enumerate() {
+                if i == bad {
+                    assert!(matches!(r, BatchLane::Complete(Err(_))));
+                    assert!(g[shape.index(i, 0).unwrap()].is_nan());
+                } else {
+                    assert!(matches!(r,BatchLane::Complete(Ok(y)) if *y==2.*i as f64-0.5));
+                    assert_eq!(g[shape.index(i, 0).unwrap()], 2.);
+                    assert_eq!(g[shape.index(i, 1).unwrap()], -1.);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[cfg(alkat_l42_joint)]
+fn compacted_point_targets_only_execute_the_requested_lanes() {
+    let program = point_model(2, &[2., -1.], true);
+    let point = program
+        .batch(8)
+        .unwrap()
+        .with_point_simd()
+        .unwrap()
+        .into_point_target()
+        .unwrap();
+    let fixed = program.batch(8).unwrap().into_target().unwrap();
+    for count in [8, 4, 0, 1, 7, 9, 8] {
+        let shape = BatchShape::new(2, count, BatchLayout::CoordinateMajor).unwrap();
+        let x: Vec<_> = (0..count * 2).map(|i| i as f64).collect();
+        let mut status: Vec<_> = (0..count).map(|_| BatchLane::Pending).collect();
+        let mut g = vec![0.; x.len()];
+        evaluate_batch(&point, shape, &x, &mut g, &mut status).unwrap();
+        for (i, s) in status.iter().enumerate() {
+            if count > 8 {
+                assert!(matches!(s, BatchLane::Complete(Err(_))));
+            } else {
+                assert!(matches!(s,BatchLane::Complete(Ok(y)) if *y==i as f64-count as f64));
+                assert_eq!((g[i], g[count + i]), (2., -1.));
+            }
+        }
+        if count != 8 {
+            evaluate_batch(&fixed, shape, &x, &mut g, &mut status).unwrap();
+            assert!(
+                status
+                    .iter()
+                    .all(|r| matches!(r, BatchLane::Complete(Err(_))))
+            );
+        }
+    }
+}

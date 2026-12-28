@@ -49,6 +49,16 @@ pub struct PhysicalFeatures {
     pub placements: Vec<PhysicalPlacement>,
 }
 
+impl PhysicalGraph {
+    fn gather(&mut self, indices: &[usize]) {
+        self.gather_runs = usize::from(!indices.is_empty());
+        for pair in indices.windows(2) {
+            self.gather_runs += usize::from(pair[0].checked_add(1) != Some(pair[1]));
+            self.adjacent_repeats += usize::from(pair[0] == pair[1]);
+        }
+    }
+}
+
 impl Portfolio<'_> {
     /// Extract only the placements checked by discovery on this binding.
     /// No workspace, packed copy, learned price or timing is needed.
@@ -88,14 +98,23 @@ impl Portfolio<'_> {
                     let Op::Gather(_, indices) = &p.nodes[node].op else {
                         return Err("unavailable gather");
                     };
-                    graph.gather_runs = 1;
-                    for pair in indices.windows(2) {
-                        graph.gather_runs += usize::from(pair[0].checked_add(1) != Some(pair[1]));
-                        graph.adjacent_repeats += usize::from(pair[0] == pair[1]);
-                    }
+                    graph.gather(indices);
                 }
             }
             r.rows
+        } else if let Some((node, pattern)) = indexed::Pattern::site(self.bound) {
+            graph.shape = p.nodes[node].shape.axes().to_vec();
+            match pattern {
+                indexed::Pattern::Gather(ids, _) => {
+                    graph.source = "gather";
+                    graph.gather(ids);
+                }
+                indexed::Pattern::Csr { columns, .. } => {
+                    graph.source = "csr";
+                    graph.columns = columns;
+                }
+            }
+            pattern.rows()
         } else {
             let Op::Sum(v) = p.nodes[p.output.node].op else {
                 return Err("missing traversal domain");
@@ -123,7 +142,7 @@ fn describe(
     let mut placement = PhysicalPlacement::default();
     let mut prefix = 0;
     let (work, kernel) = match *recipe {
-        Recipe::Materialized => return Ok(placement),
+        Recipe::Materialized | Recipe::Indexed { .. } => return Ok(placement),
         Recipe::Joint(width) | Recipe::Traversal { width, .. } => {
             placement.tile_rows = width;
             placement.tail_rows = n % width;
@@ -189,14 +208,14 @@ fn describe(
     if columns != 0 {
         (_, placement.dots, placement.panel) = kernel.shape();
         placement.panel_tail = columns % placement.panel;
-        // The transpose still reads every original row, even with packed dots.
+        // The transpose reads every row exactly once in either layout.
         placement.design_reads = work
             .predictions
             .checked_add(n)
             .and_then(|v| v.checked_mul(columns))
             .ok_or("design work overflow")?;
-        if kernel == RowKernel::Packed {
-            placement.pack_elements = n.checked_mul(columns).ok_or("packing overflow")?;
+        if let Some(layout) = kernel.layout() {
+            placement.pack_elements = layout.elements(n, columns).ok_or("packing overflow")?;
         }
     }
     placement.work = Some(work);

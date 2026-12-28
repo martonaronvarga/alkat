@@ -24,6 +24,9 @@ use thiserror::Error;
 mod curvature;
 mod execution;
 mod gaussian_elimination;
+#[cfg(alkat_l42_joint)]
+#[doc(hidden)]
+pub use gaussian_elimination::planning as grouped_plan;
 mod grouped_normal;
 mod kernels;
 mod links;

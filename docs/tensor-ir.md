@@ -634,7 +634,7 @@ scatter and design reads for the transpose are additional work.
 
 In the joint qualification build, `neural::Portfolio::discover` takes one
 immutable binding and a request. The supported query is an all-active
-scalar value and VJP, one context, one CPU thread and no reports.
+scalar value and VJP, one CPU thread per private context and no reports.
 `Scope::WithIncumbent` includes the ordinary control. `Scope::CompactOnly`
 limits selection to the checked row placements while retaining the
 ordinary workspace guard. The candidate cap includes the incumbent when
@@ -688,6 +688,80 @@ measures the installations separately.
   fused or distributed traversal with an optional exchange of axes 0
   and 1. The sum keeps its original order. Unknown callbacks, unsupported
   domains and incompatible reader versions cannot enter these recipes.
+
+#### Cache tiles and shared packs
+
+In the joint build, `Portfolio::lattice` adds cache-sized choices for
+immutable designs with more than 128 rows and at least seven columns.
+The target supplies L2 capacity. The planner budgets half of it for the
+coefficient vector, its gradient, one design tile, one score per row
+and one offset per reader. It rounds down to a multiple of eight rows
+and caps the tile at 128. If eight rows do not fit, the original grid
+remains available. This is a working-set estimate. It does not measure
+the host cache or choose a winner.
+
+The row-major control uses eight independent compensated dots. The
+planner reuses the corresponding grid entry when its tile size matches.
+Three more choices pack prediction, transpose or both. Each full panel
+stores eight consecutive rows of one column on a 64-byte boundary.
+The final short panel uses the original matrix. A saved prefix ends at
+a panel boundary so the replayed suffix can start with packed loads.
+Transpose updates every coefficient in the original row order. Tiles
+with zero seeds use the ordinary loop to preserve skipped updates.
+
+Set `demand.contexts` to the number of private workspaces on this
+binding. Install the same choice once per context on the same portfolio.
+One installation does not start threads. The portfolio keeps one layout
+warm. Switching layouts releases the cache entry while live workspaces
+keep their own references. Rebinding the matrix makes both directions
+read the new matrix directly. A ticket must pass the binding and target
+checks again before installation.
+
+For `C` contexts with `W` workspace bytes each, `Alternative::total_bytes(C)`
+counts `C * W + packing_bytes`. The workspace limit applies to each
+context. The extra allowance covers one shared pack including alignment
+space plus `C * max(W - baseline_bytes, 0)`. For timing, put one-time
+packing in `ExecutionCost::shared_setup`, private installation in
+`context_setup` and the complete value and VJP in `accepted`. Compare
+totals at the requested reuse count. The [cache benchmark](../tools/native-benchmark/README.md#measuring-cache-tiles-and-pack-reuse)
+separates these costs. The frozen training grid and ordinary dispatch
+keep their original candidates.
+
+#### Indexed reads and ordered reductions
+
+In the joint build, use `Portfolio::lattice` with `Scope::WithIncumbent`
+to compare one fixed gather or one built-in CSR matrix-vector product
+with its direct traversal. The real operand must be a parameter input.
+The output can be a prediction vector or a scalar loss. The planner
+recognizes CSR through its private binding check. Opaque registrations,
+nested regions, planned views, additional indexed producers and explicit
+map requests are outside this search. Existing compact gather choices
+remain available. The [indexed benchmark](../tools/native-benchmark/README.md#measuring-indexed-rows)
+compares complete value and VJP calls.
+
+* `grouped` reads each occupied gather input once. For CSR it groups
+  rows with exactly the same ordered column indices. Up to eight rows
+  share coefficient reads. Each keeps its own weights and compensated
+  dot in column order. Both operations write predictions to their
+  original positions, so consumers still see the original row order.
+* `segmented` changes the transpose. Count occurrences per destination
+  and prefix-sum the counts to get exclusive ends. Visit occurrences
+  backwards, decrementing the relevant end before each insertion. For
+  any two occurrences of the same destination, the earlier one gets
+  the smaller slot. A forward scan thus adds in the original order,
+  even across repeated indices. Gather starts from the live adjoint.
+  CSR retains its block-local accumulation, skips zero seeds and merges
+  at the original graph position. Empty destinations receive no writes.
+* `both` combines these two traversals.
+
+For `N` predictions, `K` inputs and `M` stored entries, the gather
+table uses `N + K` 32-bit words. CSR uses `2*N` for grouped reads and
+`2*M + K` for the segmented transpose. The shared byte charge also
+includes the table header and reference counts. Oversized ordinals or
+insufficient budgets exclude the affected choices. Repeated installations
+share the current immutable table and keep the native frames private.
+Weights are read from the current binding. Changing weights or index
+order invalidates a replay ticket. These choices have no learned price.
 
 #### Registered likelihoods in a complete CPU fit
 
@@ -1307,6 +1381,60 @@ Batch value, JVP and VJP calls publish all output buffers only after every
 lane succeeds. For scalar regions, `TensorBatch::into_target` supports both
 layouts of the existing `evaluate_batch` protocol and reports errors per
 lane. Zero lanes perform no numerical work.
+
+### Independent optimization starts
+
+The experimental joint build (`RUSTFLAGS="--cfg alkat_l42_joint"`) can
+fit several initial positions against one bound scalar tensor program.
+Given a binding, a bank of initial positions, an objective description,
+L-BFGS options and a caller-owned Rayon pool, use
+
+```rust,ignore
+use alkat::model::Execution;
+use alkat::optimize::{PointSchedule, maximize_tensor_starts};
+
+let fits = maximize_tensor_starts(
+    &binding, &starts, objective, options,
+    PointSchedule::Simd(4.try_into().unwrap()),
+    Execution::Parallel(&pool),
+    |_start_index| {},
+)?;
+for (i, fit) in fits.iter().enumerate() {
+    match fit {
+        Ok(result) => println!("{i} stopped at {:?}", result.termination),
+        Err(error) => eprintln!("{i} failed with {error}"),
+    }
+}
+```
+
+Generate each initial position from its logical stream before scheduling.
+Results stay in input order. The completion hook receives the original
+index and can run concurrently in any order. Check each stopping reason
+before accepting a candidate. Each start uses the ordinary optimizer's
+history, trial acceptance, scale and stopping rules. A failed trial
+evaluation retains that start's last accepted candidate, if any. Invalid
+initial positions and model errors stay local to the start. Binding,
+schedule and batch protocol errors fail the request.
+
+Use `Execution::Sequential` to run on the calling thread. With either
+execution mode, `Single` finishes one ordinary fit at a time per worker.
+`Ordered(width)` groups live trial requests and drops finished starts from
+subsequent evaluations. Workers receive whole groups, so four starts
+at width four can occupy only one worker. Each worker needs a target
+with private lane workspaces and one optimizer history per live start.
+The same independent-lane checks apply to all three policies. Matrix
+providers must be sequential, including inside branches and nonempty scans.
+
+`Simd(width)` additionally requires an eligible fixed design product
+`X * beta` in the active graph. It selects the first ordinary compensated
+product with nonempty constant or bound data, 1–16 columns and a direct
+one-column input. View plans and explicit execution requests are excluded.
+Four live points can share the design read. Each point keeps its own
+ordered compensated sum and fused product residual. Short groups, groups
+with failed lanes and unsupported hardware use the ordinary lane loop.
+The reverse pass and the remaining graph keep their existing rules.
+The [complete fit benchmark](../tools/native-benchmark/README.md#measuring-independent-fits)
+compares these policies. Automatic scheduling is unchanged.
 
 ### Explicit Faer and BLAS matrix kernels
 

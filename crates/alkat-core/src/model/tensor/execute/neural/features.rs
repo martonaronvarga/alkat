@@ -949,6 +949,7 @@ pub(super) fn extract(
                 Recipe::Maps(_) => 48,
                 Recipe::Structural => 38,
                 Recipe::Rows(..)
+                | Recipe::Indexed { .. }
                 | Recipe::Shared(_)
                 | Recipe::SharedLoop(..)
                 | Recipe::Traversal { .. } => {

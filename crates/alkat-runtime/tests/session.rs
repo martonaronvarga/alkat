@@ -1574,3 +1574,44 @@ fn conditional_scores_cannot_be_republished_for_another_unit_or_campaign()
     }
     Ok(())
 }
+
+#[test]
+#[cfg(alkat_l42_joint)]
+fn grouped_experiment_streams_are_independent_and_checkpointed() {
+    use alkat_runtime::session::SessionStream;
+    let master = [17; 32];
+    let [pilot, production, first, next, last] = [
+        SessionStream::Pilot,
+        SessionStream::Production,
+        SessionStream::Recovery(0),
+        SessionStream::Recovery(1),
+        SessionStream::Recovery(usize::MAX),
+    ]
+    .map(|s| s.seed(master));
+    let mut seeds = [pilot, production, first, next, last];
+    seeds.sort_unstable();
+    assert!(seeds.windows(2).all(|s| s[0] != s[1]));
+    assert_eq!(next, SessionStream::Recovery(1).seed(master));
+    assert_ne!(next, SessionStream::Recovery(1).seed([18; 32]));
+    let cp = builder(hmc(), 2, 12)
+        .seed(pilot)
+        .build()
+        .unwrap()
+        .run(
+            |_| Ok(Normal { dimension: 3 }),
+            Execution::Sequential,
+            &Discard,
+        )
+        .unwrap()
+        .chains
+        .into_iter()
+        .map(|chain| chain.checkpoint.unwrap())
+        .collect();
+    assert!(
+        builder(hmc(), 2, 24)
+            .seed(production)
+            .restart(cp)
+            .build()
+            .is_err()
+    );
+}

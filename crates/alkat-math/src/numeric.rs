@@ -426,6 +426,69 @@ impl CompensatedSum {
     }
 }
 
+/// Four independent compensated matrix-vector products over the same design.
+/// Coefficients are packed by column. Decline before writing if a native
+/// packet or shapes are unavailable. Each lane keeps its own column order.
+#[cfg(alkat_l42_joint)]
+#[doc(hidden)]
+pub fn compensated_point_products(
+    matrix: &[f64],
+    coefficients: &[[f64; 4]],
+    outputs: [&mut [f64]; 4],
+) -> bool {
+    let k = coefficients.len();
+    let n = outputs[0].len();
+    if k == 0 || n.checked_mul(k) != Some(matrix.len()) || outputs.iter().any(|v| v.len() != n) {
+        return false;
+    }
+    struct Products<'a>(&'a [f64], &'a [[f64; 4]], [&'a mut [f64]; 4]);
+    impl pulp::WithSimd for Products<'_> {
+        type Output = bool;
+        fn with_simd<S: pulp::Simd>(self, simd: S) -> bool {
+            if S::F64_LANES == 1 || !4usize.is_multiple_of(S::F64_LANES) {
+                return false;
+            }
+            let Self(matrix, beta, mut out) = self;
+            let zero = simd.splat_f64s(0.);
+            let infinity = simd.splat_f64s(f64::INFINITY);
+            for (i, row) in matrix.chunks_exact(beta.len()).enumerate() {
+                for (p, dest) in out.chunks_exact_mut(S::F64_LANES).enumerate() {
+                    let mut sum = zero;
+                    let mut correction = zero;
+                    for (&a, b) in row.iter().zip(beta) {
+                        let a = simd.splat_f64s(a);
+                        let b = S::as_simd_f64s(b).0[p];
+                        // CompensatedSum::add_product, with no horizontal sum.
+                        let product = simd.mul_f64s(a, b);
+                        let next = simd.add_f64s(sum, product);
+                        let large = simd
+                            .greater_than_or_equal_f64s(simd.abs_f64s(sum), simd.abs_f64s(product));
+                        let error = simd.select_f64s(
+                            large,
+                            simd.add_f64s(simd.sub_f64s(sum, next), product),
+                            simd.add_f64s(simd.sub_f64s(product, next), sum),
+                        );
+                        correction = simd.add_f64s(correction, error);
+                        sum = next;
+                        let finite = simd.less_than_f64s(simd.abs_f64s(product), infinity);
+                        let residual = simd.mul_add_f64s(a, b, simd.neg_f64s(product));
+                        correction =
+                            simd.add_f64s(correction, simd.select_f64s(finite, residual, zero));
+                    }
+                    let total = simd.add_f64s(sum, correction);
+                    let values =
+                        pulp::bytemuck::cast_slice::<S::f64s, f64>(std::slice::from_ref(&total));
+                    for (dst, &value) in dest.iter_mut().zip(values) {
+                        dst[i] = value;
+                    }
+                }
+            }
+            true
+        }
+    }
+    pulp::Arch::new().dispatch(Products(matrix, coefficients, outputs))
+}
+
 /// Euclidean norm using max-absolute scaling and compensated squared ratios.
 /// Avoids squaring large values or repeatedly rounding tiny partial norms.
 /// Empty/zero vectors give zero, NaN propagates, and an infinite input or a

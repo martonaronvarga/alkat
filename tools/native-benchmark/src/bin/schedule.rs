@@ -22,6 +22,9 @@ mod beam;
 mod cache;
 #[path = "schedule/corpus.rs"]
 mod corpus;
+#[cfg(alkat_l42_joint)]
+#[path = "schedule/grouped_session.rs"]
+mod grouped_session;
 #[path = "schedule/measure.rs"]
 mod measure;
 use cache::{Machine, Recipe};
@@ -160,6 +163,10 @@ fn main() -> Result<()> {
     let [action, name, rest @ ..] = args.as_slice() else {
         return Err(usage.into());
     };
+    #[cfg(alkat_l42_joint)]
+    if action == "grouped-session" {
+        return grouped_session::run(name, rest);
+    }
     if action == "tune" && rest.len() == 1 {
         return measure::tune(name, Path::new(&rest[0]));
     }

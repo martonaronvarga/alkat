@@ -45,6 +45,39 @@ use tokio_util::sync::CancellationToken;
 // Owned persistence evolves independently of the borrowed hot-path record schema.
 const OWNED_SCHEMA_VERSION: u32 = 1;
 
+/// Independent sources for a pilot, retained transitions and conditional reports.
+/// Within each source, logical chain IDs keep their usual meaning.
+#[cfg(alkat_l42_joint)]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum SessionStream {
+    /// Pilot simulations. Reuse across implementations for paired pilots.
+    Pilot,
+    /// Production warmup and retained transitions.
+    Production,
+    /// Conditional outputs at one absolute retained index.
+    Recovery(usize),
+}
+
+#[cfg(alkat_l42_joint)]
+impl SessionStream {
+    /// Version 1 allocates one ChaCha12 stream per purpose and eight words per
+    /// absolute index. Use the resulting seed with the ordinary logical chain ID.
+    pub fn seed(self, master: [u8; 32]) -> [u8; 32] {
+        use rand::Rng;
+        let (purpose, index) = match self {
+            Self::Pilot => (0, 0),
+            Self::Production => (1, 0),
+            Self::Recovery(index) => (2, index),
+        };
+        let mut source = chain_rng(master, ChainId((1_u64 << 32) | purpose));
+        source.set_word_pos(8 * index as u128);
+        let mut seed = [0; 32];
+        source.fill_bytes(&mut seed);
+        seed
+    }
+}
+
 /// Explicit reference kernel. NUTS uses native NUTS during covariance warmup.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
