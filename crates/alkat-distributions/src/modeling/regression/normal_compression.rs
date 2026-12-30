@@ -40,16 +40,19 @@ impl CompressedNormal {
         })
     }
 
-    fn from_rows(
+    pub(super) fn eligible(p: usize, rows: usize) -> bool {
+        // Small batches cannot amortize the quadratic cost in design width.
+        p <= 64 && rows >= 128 && rows >= 16 * (p + 1)
+    }
+
+    pub(super) fn from_rows(
         design: &[f64],
         observations: &[f64],
         p: usize,
         offset: impl Fn(usize) -> f64,
     ) -> Option<Self> {
         let rows = observations.len();
-        // Bound preparation/storage for wide problems. Small batches cannot
-        // amortize O(N P^2) preparation; they retain the existing SIMD kernel.
-        if p > 64 || rows < 128 || rows < 16 * (p + 1) {
+        if !Self::eligible(p, rows) {
             return None;
         }
         Self::factor_rows(design, observations, p, offset)
@@ -113,6 +116,15 @@ impl CompressedNormal {
         })
     }
 
+    // Conservative screen for near fits, cancellation, and under/overflow.
+    // The multiplier covers accumulated rotation roundoff.
+    fn well_conditioned(&self, residual_norm: f64, beta_norm: f64) -> bool {
+        let perturbation = 64. * f64::EPSILON * self.rows as f64 * self.input_norm * beta_norm;
+        residual_norm.is_normal()
+            && perturbation.is_finite()
+            && perturbation <= 1e-8 * residual_norm
+    }
+
     // None means retry the unchanged row kernel, not accept an invalid density.
     // Staged scores ensure fallback/error never exposes partial output.
     pub(super) fn evaluate(&self, x: &[f64], g: &mut [f64], scratch: &mut [f64]) -> Option<f64> {
@@ -150,14 +162,7 @@ impl CompressedNormal {
             *residual = sum.total();
             residual_norm = residual_norm.hypot(*residual);
         }
-        // Conservative conditioning screen, not a certified error bound: reject
-        // near fits, large predictor cancellation, and under/overflow. The
-        // multiplier covers accumulated rotation roundoff; no residual clipping.
-        let perturbation = 64. * f64::EPSILON * self.rows as f64 * self.input_norm * beta_norm;
-        if !residual_norm.is_normal()
-            || !perturbation.is_finite()
-            || perturbation > 1e-8 * residual_norm
-        {
+        if !self.well_conditioned(residual_norm, beta_norm) {
             return None;
         }
         let mut quadratic = CompensatedSum::default();

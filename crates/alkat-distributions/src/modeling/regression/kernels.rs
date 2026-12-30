@@ -132,77 +132,83 @@ impl Design {
         if self.broadcast {
             return [beta[0] + 0.; TILE];
         }
-        let mut result = [0.; TILE];
-        let original_offsets = offsets;
         let columns = &self.tiles[tile * self.columns..][..self.columns];
-        let beta = &beta[..self.columns];
-        let (out, tail) = S::as_mut_simd_f64s(&mut result);
-        let (offsets, ot) = S::as_simd_f64s(offsets);
-        for (packet, (out, offset)) in out.iter_mut().zip(offsets).enumerate() {
-            let mut sum = LaneSum::new(simd);
-            // Initializing from a finite offset needs no error-free addition.
-            // Keep +0 addition so signed zero matches the ordered scalar path.
-            sum.sum = simd.add_f64s(simd.splat_f64s(0.), *offset);
-            let skip = usize::from(!ORDERED && self.zero_offsets && !beta.is_empty());
-            if skip != 0 {
-                let x = S::as_simd_f64s(&columns[0]).0[packet];
-                let b = simd.splat_f64s(beta[0]);
-                let product = simd.mul_f64s(x, b);
-                sum.sum = simd.add_f64s(simd.splat_f64s(0.), product);
-                sum.correction = simd.add_f64s(
-                    simd.splat_f64s(0.),
-                    simd.mul_add_f64s(x, b, simd.neg_f64s(product)),
-                );
-            }
-            for (column, b) in columns[skip..].iter().zip(&beta[skip..]) {
-                let x = S::as_simd_f64s(column).0[packet];
-                let b = simd.splat_f64s(*b);
-                let product = simd.mul_f64s(x, b);
-                if ORDERED {
-                    // Same Neumaier update and residual order as the tensor dot.
-                    sum.add(simd, product);
-                } else {
-                    sum.add_twosum(simd, product);
-                }
-                let finite =
-                    simd.less_than_f64s(simd.abs_f64s(product), simd.splat_f64s(f64::INFINITY));
-                let residual = simd.mul_add_f64s(x, b, simd.neg_f64s(product));
-                sum.correction = simd.add_f64s(
-                    sum.correction,
-                    simd.select_f64s(finite, residual, simd.splat_f64s(0.)),
-                );
-            }
-            *out = sum.value(simd);
+        tile_dots::<S, ORDERED>(
+            simd,
+            columns,
+            &beta[..self.columns],
+            offsets,
+            self.zero_offsets,
+        )
+    }
+}
+
+// ORDERED starts with the offset and follows each scalar Neumaier dot
+// exactly. Marginal mean residuals use the response as their offset.
+#[inline(always)]
+pub(super) fn tile_dots<S: pulp::Simd, const ORDERED: bool>(
+    simd: S,
+    columns: &[[f64; TILE]],
+    beta: &[f64],
+    offsets: &[f64],
+    zero_offsets: bool,
+) -> [f64; TILE] {
+    let mut result = [0.; TILE];
+    let original_offsets = offsets;
+    let (out, tail) = S::as_mut_simd_f64s(&mut result);
+    let (offsets, ot) = S::as_simd_f64s(offsets);
+    for (packet, (out, offset)) in out.iter_mut().zip(offsets).enumerate() {
+        let mut sum = LaneSum::new(simd);
+        // Initializing from a finite offset needs no error-free addition.
+        // Keep +0 addition so signed zero matches the ordered scalar path.
+        sum.sum = simd.add_f64s(simd.splat_f64s(0.), *offset);
+        let skip = usize::from(!ORDERED && zero_offsets && !beta.is_empty());
+        if skip != 0 {
+            let x = S::as_simd_f64s(&columns[0]).0[packet];
+            let b = simd.splat_f64s(beta[0]);
+            let product = simd.mul_f64s(x, b);
+            sum.sum = simd.add_f64s(simd.splat_f64s(0.), product);
+            sum.correction = simd.add_f64s(
+                simd.splat_f64s(0.),
+                simd.mul_add_f64s(x, b, simd.neg_f64s(product)),
+            );
         }
-        // Also supports a future SIMD width greater than TILE without indexing
-        // an empty packet slice. Current scalar/SSE2/AVX2 widths divide TILE.
-        for (i, (out, offset)) in tail.iter_mut().zip(ot).enumerate() {
+        for (column, b) in columns[skip..].iter().zip(&beta[skip..]) {
+            let x = S::as_simd_f64s(column).0[packet];
+            let b = simd.splat_f64s(*b);
+            sum.add_product::<ORDERED>(simd, x, b);
+        }
+        *out = sum.value(simd);
+    }
+    // Also supports a future SIMD width greater than TILE without indexing
+    // an empty packet slice. Current scalar/SSE2/AVX2 widths divide TILE.
+    for (i, (out, offset)) in tail.iter_mut().zip(ot).enumerate() {
+        let mut sum = CompensatedSum::default();
+        sum.add(*offset);
+        for (column, b) in columns.iter().zip(beta) {
+            sum.add_product(column[i], *b);
+        }
+        *out = sum.total();
+    }
+    // TwoSum can overflow a virtual addend at representability limits even
+    // when the ordered Neumaier dot is finite. Retry only affected lanes
+    // with the original algorithm, including its product residuals.
+    for (i, out) in result.iter_mut().enumerate() {
+        if !out.is_finite() {
             let mut sum = CompensatedSum::default();
-            sum.add(*offset);
+            sum.add(original_offsets[i]);
             for (column, b) in columns.iter().zip(beta) {
                 sum.add_product(column[i], *b);
             }
             *out = sum.total();
         }
-        // TwoSum can overflow a virtual addend at representability limits even
-        // when the ordered Neumaier dot is finite. Retry only affected lanes
-        // with the original algorithm, including its product residuals.
-        for (i, out) in result.iter_mut().enumerate() {
-            if !out.is_finite() {
-                let mut sum = CompensatedSum::default();
-                sum.add(original_offsets[i]);
-                for (column, b) in columns.iter().zip(beta) {
-                    sum.add_product(column[i], *b);
-                }
-                *out = sum.total();
-            }
-        }
-        result
     }
+    result
 }
 
 // Neumaier independently in every lane. No discarded product residuals, plain
 // horizontal sum, or reassociation of predictor coefficient order.
+#[derive(Clone, Copy)]
 pub(super) struct LaneSum<S: pulp::Simd> {
     pub(super) sum: S::f64s,
     pub(super) correction: S::f64s,
@@ -241,7 +247,7 @@ impl<S: pulp::Simd> LaneSum<S> {
         self.sum = next;
     }
     #[inline(always)]
-    fn new(simd: S) -> Self {
+    pub(super) fn new(simd: S) -> Self {
         Self {
             sum: simd.splat_f64s(0.),
             correction: simd.splat_f64s(0.),
@@ -260,7 +266,23 @@ impl<S: pulp::Simd> LaneSum<S> {
         self.sum = next;
     }
     #[inline(always)]
-    fn value(&self, simd: S) -> S::f64s {
+    pub(super) fn add_product<const ORDERED: bool>(&mut self, simd: S, x: S::f64s, b: S::f64s) {
+        let product = simd.mul_f64s(x, b);
+        if ORDERED {
+            // Same Neumaier update and residual order as the tensor dot.
+            self.add(simd, product);
+        } else {
+            self.add_twosum(simd, product);
+        }
+        let finite = simd.less_than_f64s(simd.abs_f64s(product), simd.splat_f64s(f64::INFINITY));
+        let residual = simd.mul_add_f64s(x, b, simd.neg_f64s(product));
+        self.correction = simd.add_f64s(
+            self.correction,
+            simd.select_f64s(finite, residual, simd.splat_f64s(0.)),
+        );
+    }
+    #[inline(always)]
+    pub(super) fn value(&self, simd: S) -> S::f64s {
         simd.add_f64s(self.sum, self.correction)
     }
     #[cfg(test)]

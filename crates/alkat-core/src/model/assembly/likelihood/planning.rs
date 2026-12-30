@@ -20,6 +20,9 @@ pub enum SamplingStrategy {
     /// Explicit bounded grouped Normal roots, including uncalibrated shapes.
     #[cfg(alkat_l42_joint)]
     GroupedNormalV1,
+    /// Explicit shared square root for a marginalized Normal intercept likelihood.
+    #[cfg(alkat_l42_joint)]
+    MarginalNormalV1,
     /// Combine conditional likelihoods into one joint law.
     Joint,
     /// Ordered registered row tiles with reference matrix calls.
@@ -113,6 +116,9 @@ pub struct SamplingCosts {
     /// Complete grouped Normal target with explicit square-root preparation.
     #[cfg(alkat_l42_joint)]
     pub grouped_normal_v1: Option<ExecutionCost>,
+    /// Whole reduced target with a shared marginal contrast factorization.
+    #[cfg(alkat_l42_joint)]
+    pub marginal_normal_v1: Option<ExecutionCost>,
     /// Joint implementation, if measured.
     pub joint: Option<ExecutionCost>,
     /// Complete registered row-tile costs, with reference matrix calls.
@@ -161,6 +167,8 @@ impl SamplingCosts {
             summary: None,
             #[cfg(alkat_l42_joint)]
             grouped_normal_v1: None,
+            #[cfg(alkat_l42_joint)]
+            marginal_normal_v1: None,
             joint: None,
             #[cfg(alkat_l42_joint)]
             affine_tiles_v1: None,
@@ -191,6 +199,8 @@ impl SamplingCosts {
             SamplingStrategy::Summary => self.summary?,
             #[cfg(alkat_l42_joint)]
             SamplingStrategy::GroupedNormalV1 => self.grouped_normal_v1?,
+            #[cfg(alkat_l42_joint)]
+            SamplingStrategy::MarginalNormalV1 => self.marginal_normal_v1?,
             SamplingStrategy::Joint => self.joint?,
             #[cfg(alkat_l42_joint)]
             SamplingStrategy::AffineTilesV1 => self.affine_tiles_v1?,
@@ -603,7 +613,9 @@ impl LikelihoodSamplingRequest<'_> {
         }
         let priced = match strategy {
             // A price alone cannot expand the automatic Gaussian shape gate.
-            SamplingStrategy::GroupedNormalV1 => return request.strategy == strategy,
+            SamplingStrategy::GroupedNormalV1 | SamplingStrategy::MarginalNormalV1 => {
+                return request.strategy == strategy;
+            }
             SamplingStrategy::Rows => request.costs.and_then(|c| c.rows),
             SamplingStrategy::AffineTilesV1 => request.costs.and_then(|c| c.affine_tiles_v1),
             SamplingStrategy::NarrowTilesV1 => request.costs.and_then(|c| c.narrow_tiles_v1),

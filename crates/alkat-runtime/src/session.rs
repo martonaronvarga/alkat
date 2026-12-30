@@ -90,6 +90,14 @@ pub enum SamplerConfig {
     Rwmh(RwmhOptions),
 }
 impl SamplerConfig {
+    /// Apply the session's restart rule to a frozen kernel. Adaptive chains
+    /// can have different step sizes while sharing one trajectory policy.
+    #[cfg(alkat_l42_joint)]
+    #[doc(hidden)]
+    pub fn accepts_frozen(self, frozen: Self) -> bool {
+        self.compatible(frozen)
+    }
+
     fn compatible(self, other: Self) -> bool {
         match (self, other) {
             (Self::Hmc(a), Self::Hmc(b)) => {
@@ -377,6 +385,14 @@ pub struct ChainOutcome<E: Error + 'static> {
     pub chain: ChainId,
     /// Completed warmup transitions in this invocation.
     pub warmup_completed: usize,
+    /// Gradient-chain initialization through freeze, or checkpoint validation
+    /// on restart. Excludes the target factory and retained transitions.
+    #[cfg(alkat_l42_joint)]
+    pub initialization: Duration,
+    /// Finite native NUTS adaptation, only after successful nonempty warmup.
+    /// Discarded search and trajectory work is separate from retained statistics.
+    #[cfg(alkat_l42_joint)]
+    pub nuts_warmup: Option<alkat_mcmc::adapt::NutsWarmupReport>,
     /// Absolute retained completion count, including checkpoint history.
     pub completed: usize,
     /// Draws from this invocation when collection was requested.
@@ -820,6 +836,8 @@ impl Session {
             }
             let mut rng = self.rng(id);
             let cp = self.spec.restart.get(self.slot(id));
+            #[cfg(alkat_l42_joint)]
+            let initializing = Instant::now();
             let chain = {
                 #[cfg(feature = "tracing")]
                 let _span = tracing::debug_span!(target: "alkat::session", "initialize", restart = cp.is_some()).entered();
@@ -897,12 +915,20 @@ impl Session {
                             return Ok(());
                         };
                         out.warmup_completed = report.iterations;
+                        #[cfg(alkat_l42_joint)]
+                        if report.iterations != 0 {
+                            out.nuts_warmup = Some(report);
+                        }
                         GradientChain::Nuts(Box::new(chain))
                     }
                     _ => unreachable!(),
                 }
                 }
             };
+            #[cfg(alkat_l42_joint)]
+            {
+                out.initialization = initializing.elapsed();
+            }
             #[cfg(feature = "tracing")]
             tracing::debug!(target: "alkat::session", schema_version = 1_u64, event = "sampling_started", warmup_completed = out.warmup_completed);
             control.update_progress(out);
@@ -1102,6 +1128,10 @@ impl Session {
             let mut out = ChainOutcome {
                 chain: id,
                 warmup_completed: 0,
+                #[cfg(alkat_l42_joint)]
+                initialization: Duration::ZERO,
+                #[cfg(alkat_l42_joint)]
+                nuts_warmup: None,
                 completed: self.spec.restart.get(i).map_or(0, |c| c.completed),
                 draws: if self.spec.collect {
                     Vec::with_capacity(

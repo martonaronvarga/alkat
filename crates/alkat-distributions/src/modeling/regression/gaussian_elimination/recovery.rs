@@ -209,11 +209,119 @@ impl GroupedNormalReconstruction {
     }
 }
 
+// Keep the two multiplications in the same order in every reporting route.
+struct Intercept {
+    ratio: f64,
+    projection: f64,
+    sd: f64,
+}
+
+impl Intercept {
+    fn new(sigma: f64, tau: f64, root_count: f64) -> Result<Self, E> {
+        let projected_tau = root_count * tau;
+        let h = sigma.hypot(projected_tau);
+        let ratio = tau / h;
+        let sd = if sigma < tau {
+            sigma * ratio
+        } else {
+            tau * (sigma / h)
+        };
+        if !h.is_finite() || !sd.is_finite() || sd <= 0. {
+            return Err(E::Numerical);
+        }
+        Ok(Self {
+            ratio,
+            projection: projected_tau / h,
+            sd,
+        })
+    }
+
+    fn mean(&self, residual: f64) -> Result<f64, E> {
+        let mean = (residual * self.ratio) * self.projection;
+        mean.is_finite().then_some(mean).ok_or(E::Numerical)
+    }
+}
+
+/// Only the requested observed intercepts depend on the sampled point.
+/// Empty groups keep their prior moments, including the prior variance.
+#[cfg(alkat_l42_joint)]
+pub(super) struct FixedMoments<'a>(Vec<(usize, &'a [f64], Intercept)>);
+
+#[cfg(alkat_l42_joint)]
+impl<'a> FixedMoments<'a> {
+    pub(super) fn prepare(
+        r: &'a GroupedNormalReconstruction,
+        slots: &[usize],
+        variances: &mut [f64],
+    ) -> Option<Self> {
+        let Kernel::Intercept(kernel) = &r.kernel else {
+            return None;
+        };
+        let [sigma, tau] = kernel.fixed_scales?;
+        let width = kernel.columns + 1;
+        let start = kernel.directions.len() - kernel.observed_groups.len();
+        let mut selected = Vec::new();
+        // Mark requested groups using the as-yet unused variance scratch.
+        variances.fill(0.);
+        for &slot in slots {
+            if r.effects.contains(&slot) {
+                variances[slot - r.effects.start] = -1.;
+            }
+        }
+        for (i, &group) in (start..).zip(kernel.observed_groups.iter()) {
+            let Direction::Mean { root_count } = kernel.directions[i] else {
+                return None;
+            };
+            let row = &kernel.rows[i * width..(i + 1) * width];
+            let c = Intercept::new(sigma, tau, root_count).ok()?;
+            let variance = c.sd.powi(2);
+            if variances[group] < 0. {
+                selected.push((group, row, c));
+            } else if row.iter().any(|x| x.abs() > 1e100) {
+                return None;
+            }
+            variances[group] = variance;
+            if variances[group] == 0. {
+                return None;
+            }
+        }
+        for v in variances {
+            if *v <= 0. {
+                *v = tau.powi(2);
+            }
+            if !v.is_finite() || *v == 0. {
+                return None;
+            }
+        }
+        Some(Self(selected))
+    }
+}
+
 impl GroupedNormalRecovery<'_> {
-    // The reporter reads this only after a successful moments call.
     #[cfg(alkat_l42_joint)]
-    pub(super) fn constrained_point(&self) -> &[f64] {
-        &self.point
+    pub(super) fn report(
+        &mut self,
+        q: &[f64],
+        means: &mut [f64],
+        variances: &mut [f64],
+        fixed: Option<&FixedMoments<'_>>,
+    ) -> Result<&[f64], E> {
+        if let Some(fixed) = fixed {
+            self.layout
+                .constrain_values(q, &mut self.point, &mut self.chart)?;
+            let beta = &self.point[self.reconstruction.coefficients.clone()];
+            // Certify skipped means too. With both factors <= 1e100, even
+            // usize::MAX terms fit in f64 and both shrinkage ratios are <= 1.
+            // At extreme inputs retain all original numerical failure checks.
+            if beta.iter().all(|b| b.abs() <= 1e100) {
+                for (group, row, c) in &fixed.0 {
+                    means[*group] = c.mean(residual(row, beta))?;
+                }
+                return Ok(&self.point);
+            }
+        }
+        self.moments(q, means, variances)?;
+        Ok(&self.point)
     }
 
     fn prepare(&mut self, q: &[f64]) -> Result<f64, E> {
@@ -287,22 +395,9 @@ impl GroupedNormalRecovery<'_> {
                 unreachable!("prepared mean direction")
             };
             let r = residual(&kernel.rows[index * width..(index + 1) * width], beta);
-            let projected_tau = root_count * tau;
-            let h = sigma.hypot(projected_tau);
-            if !h.is_finite() {
-                return Err(E::Numerical);
-            }
-            let mean = (r * (tau / h)) * (projected_tau / h);
-            let sd = if sigma < tau {
-                sigma * (tau / h)
-            } else {
-                tau * (sigma / h)
-            };
-            if !mean.is_finite() || !sd.is_finite() || sd <= 0. {
-                return Err(E::Numerical);
-            }
-            self.means[group] = mean;
-            self.roots[group] = sd;
+            let conditional = Intercept::new(sigma, tau, root_count)?;
+            self.means[group] = conditional.mean(r)?;
+            self.roots[group] = conditional.sd;
         }
         Ok(sigma)
     }

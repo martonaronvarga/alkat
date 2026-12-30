@@ -111,6 +111,14 @@ fn nuts_session_native_warmup_reaches_a_narrow_posterior_from_distant_starts() {
     for chain in out.chains {
         assert!(chain.failure.is_none(), "{:?}", chain.failure);
         assert_eq!(chain.warmup_completed, 512);
+        #[cfg(alkat_l42_joint)]
+        {
+            let w = chain.nuts_warmup.unwrap();
+            assert_eq!(w.iterations, chain.warmup_completed);
+            assert!(w.search_probes > 0 && w.metric_updates > 0);
+            assert!(w.integration_attempts >= w.iterations + w.search_probes);
+            assert!(!chain.initialization.is_zero());
+        }
         assert_eq!(chain.completed, 1024);
         let mean = chain.draws.iter().map(|d| d.position[0]).sum::<f64>() / 1024.;
         assert!((mean - 1.).abs() < 0.00015, "mean {mean}");
@@ -293,6 +301,8 @@ fn cancelled_durable_checkpoints_replay_odd_dimensional_normal_cache_and_dense_m
         assert_eq!(rest.chains[0].draws, full.chains[0].draws[cut..]);
         assert_eq!(rest.chains[0].checkpoint, full.chains[0].checkpoint);
         assert_eq!(rest.chains[0].warmup_completed, 0);
+        #[cfg(alkat_l42_joint)]
+        assert!(rest.chains[0].nuts_warmup.is_none());
         assert_eq!(rest.diagnostics.chains[0].range, 36..100);
         let mut corrupt = std::fs::read(&path).unwrap();
         corrupt[12] ^= 1;

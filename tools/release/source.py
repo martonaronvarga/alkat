@@ -67,10 +67,20 @@ def allowed_source_path(relative: PurePosixPath) -> bool:
             return len(parts) == 3 and relative.suffix in {".fut", ".md", ".py", ".sh"}
         if parts[1] in VERIFICATION_TOOLS:
             if str(relative) in {"tools/native-benchmark/campaign.md",
+                                 "tools/native-benchmark/grouped-profile.patch",
                                  "tools/native-benchmark/scripts/campaign.sbatch"}:
                 return True
             if str(relative) in {"tools/native-benchmark/gaussian-pairs.csv",
                                  "tools/native-benchmark/covariance-fits.json",
+                                 "tools/native-benchmark/grouped-choice.csv",
+                                 "tools/native-benchmark/grouped-adaptive.csv",
+                                 "tools/native-benchmark/grouped-engines.csv",
+                                 "tools/native-benchmark/grouped-speed.csv",
+                                 "tools/native-benchmark/grouped-width.csv",
+                                 "tools/native-benchmark/grouped-axes.csv",
+                                 "tools/native-benchmark/grouped-ceiling.csv",
+                                 "tools/native-benchmark/grouped-bounds.csv",
+                                 "tools/native-benchmark/grouped-profile.csv",
                                  "tools/native-benchmark/logit-replay.json",
                                  "tools/native-benchmark/logit-mixed.json"}:
                 return True  # Reviewed measurement tables with public replay scripts.
@@ -88,7 +98,8 @@ def allowed_source_path(relative: PurePosixPath) -> bool:
                     or (len(tail) > 1 and tail[0] == "src" and relative.suffix == ".rs")
                     or (len(tail) == 2 and tail[0] == "scripts" and relative.suffix == ".py")
                     or (len(tail) == 2 and tail[0] == "stan" and relative.suffix == ".stan")
-                    or str(relative) == "tools/native-benchmark/stan/evaluate.cpp")
+                    or str(relative) in {"tools/native-benchmark/stan/evaluate.cpp",
+                                         "tools/native-benchmark/stan/grouped_nuts.cpp"})
         return parts[1] in TOOLS
     if parts[0] == ".github":
         if str(relative) == ".github/logo.svg":

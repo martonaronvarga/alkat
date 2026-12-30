@@ -3395,3 +3395,1051 @@ decision. The summary retains failures and reports the median of paired
 authored time divided by candidate time over mutually accepted fits.
 Interpret four seeds as a local comparison. This experiment neither
 changes automatic dispatch nor qualifies adaptive sampling.
+
+### Screening grouped HMC pilots
+
+Use the same joint binary to include a fifth arm and two additional
+designs. The four original arms run in every block. The two seed banks
+rotate each arm through all five positions.
+
+```sh
+python3 -B "$script" "$out/screen" --binary "$out/build/release/schedule" --screen
+python3 -B "$script" "$out/screen-confirm" --binary "$out/build/release/schedule" --screen --confirm
+python3 -B "$script" "$out/screen-confirm"
+```
+
+| Rows | Groups | Observations per group |
+| ---: | ---: | --- |
+| 16 | 8 | 2 |
+| 64 | 4 | 8, 24, 8, 24 |
+| 256 | 16 | 16 |
+| 512 | 8 | 64 |
+
+Use seeds 101–105 for the first series and 121–125 for confirmation.
+Each comparison uses the same precision goals and Gaussian reference
+as above. The additional designs vary the information per intercept
+and the dimension of the full target.
+
+`Screened` spends at most 144 gradient calls on the chain initials.
+It can then spend 3,076 calls each on the original and one alternative.
+The maximum is 6,296 calls within the same 60-second calibration budget.
+The fixed-work estimate excludes HMC and convergence diagnostics. The
+complete clock and pilot forecasts include them. In each record
+`pilot_s` includes `screen_s`, declined probes and discarded pilots.
+The driver reconstructs the shortlist and required draws, verifies
+repeated pilot variance estimates and checks identical production
+reports for a repeated method and draw count. It reports paired time
+ratios against direct execution and the full joint comparison. A short
+screen can still lose to a known good two-method comparison.
+
+### Testing shared Gaussian contrasts
+
+The [probe](../../crates/alkat-distributions/src/modeling/regression/gaussian_elimination/contrast_probe.rs)
+exercises the [shared contrast evaluator](../../docs/modeling.md#share-one-factorization-across-gaussian-contrasts)
+used in the opt-in reduced sampling target. First measure the local kernel.
+
+```sh
+RUSTFLAGS='--cfg alkat_l42_joint' cargo test --release --locked \
+    --manifest-path crates/Cargo.toml -p alkat-distributions --lib \
+    time_shared_contrast_probe -- --ignored --nocapture
+```
+
+The probe compares the marginal likelihood and its coefficient and
+scale scores with the row evaluator at 64 points per design. It checks
+absolute and relative tolerances of `1e-8`, records preparation separately
+and charges a full row evaluation on a decline. This measures a constrained
+likelihood kernel. Run the complete posterior comparison with the same
+joint binary and output directory setup as above.
+
+```sh
+python3 -B "$script" "$out/contrasts" --binary "$out/build/release/schedule" --contrasts
+python3 -B "$script" "$out/contrast-confirm" --binary "$out/build/release/schedule" --contrasts --confirm
+python3 -B "$script" "$out/contrast-confirm"
+```
+
+In addition to the five earlier policies, `ScreenedWithContrasts`
+can pilot `MarginalSquareRoot`. It allows 192 probe calls and at most
+6,344 total calibration calls. Seeds 151–156 and 171–176 independently
+rotate the six policies. At 16 and 64 rows the additional method must
+decline for insufficient contrasts. The larger designs test the full
+posterior, including retained priors, bounded score propagation, retries,
+recovery and diagnostics. Compare with `Screened` to isolate the change
+in the available methods. The driver also reports paired ratios against
+direct and full three-method selection.
+
+### Measuring time to tighter precision across hosts
+
+The `--precision` comparison uses the same six policies and halves each
+MCSE goal. The new limits in report order are 0.005, 0.005, 0.008 and
+0.005. Keep the 256-draw pilots, HMC settings, convergence checks, numerical
+budgets, reference checks and 180-second block timeout above.
+
+| Rows | Groups | Balanced count per group | Skewed counts in label order |
+| ---: | ---: | ---: | --- |
+| 256 | 16 | 16 | 2, 24, 4, 32, 2, 16, 8, 40 repeated twice |
+| 512 | 8 | 64 | 4, 48, 32, 128, 8, 64, 68, 160 |
+
+Within each row count, both designs keep the same residual scale and
+coefficient dimension. Every group sees both predictor levels equally
+often. The first row belongs to group b in all four cases. Each design
+has its own Gaussian reference. Compare policies on identical inputs.
+
+All arms use [checkpoint continuation](../../docs/modeling.md#continue-to-a-precision-goal).
+The no-pilot control starts at 1,024 draws per chain. A priced method
+starts at its forecast. A forecast above 8,192 fails. Only an unmet MCSE
+with passing diagnostics permits another stage. Double the absolute end
+up to 8,192. Charge all draws, checkpoint checks and cumulative reports.
+The driver reconstructs the forecast, verifies contiguous segments and
+rechecks the first successful stop. A failed arm stays in the failure
+counts and contributes no paired speedup.
+
+Use the joint `schedule` binary built above. On each host pin the driver to
+one allocated CPU. Use a fresh output directory per host and the same
+executable and Python sources. The first bank rotates seeds 201–206,
+and confirmation uses 221–226.
+
+```sh
+python3 -B "$script" "$out/tight" --binary "$out/build/release/schedule" --precision
+python3 -B "$script" "$out/tight-confirm" --binary "$out/build/release/schedule" --precision --confirm
+python3 -B "$script" "$out/tight-confirm"
+```
+
+After collecting both output trees, set `other` to the second output
+directory and compare matching banks.
+
+```sh
+python3 -B "$script" "$out/tight" --compare-host "$other/tight"
+python3 -B "$script" "$out/tight-confirm" --compare-host "$other/tight-confirm"
+```
+
+The comparison requires distinct host names, single-CPU affinity, the
+same binary and driver digests, and matching Gaussian references. It
+reports method agreement on mutually accepted pairs and keeps timings
+separate by host. Inspect `above_floor`, `extended`, failures, selected
+methods and the pilot evidence alongside each ratio. A failed reference
+pilot can make every selector sample the original model and still reach
+precision after several extensions.
+
+### Comparing grouped pilot budgets
+
+The `--calibration` experiment uses the four designs, precision goals,
+Gaussian references and production stopping rules above. It compares
+four policies on fresh seeds 241–248 and 261–268. Each policy occupies
+each execution position twice per bank. All use the same production
+stream when they choose the same method.
+
+| Policy | First pilot check | Maximum per chain | Screening horizon | Total calibration call cap |
+| --- | ---: | ---: | ---: | ---: |
+| Authored | None | 0 | None | 0 |
+| ScreenedWithContrasts | 256 | 256 | 1,024 | 9,228 |
+| LongPilot | 1,024 | 1,024 | 4,096 | 24,784 |
+| ContinuedPilot | 256 | 1,024 | 4,096 | 24,784 |
+
+The two experimental policies use the earlier authored median of
+4,096 draws per chain as an external work estimate. This affects the
+screen only. Both explicitly reserve enough calls for four sets of
+48 probes, two full pilots and a possible checkpoint evaluation per
+chain per pilot. The 60-second cooperative calibration limit still
+applies. The earlier comparison modes retain their original budgets.
+
+[ContinuedPilot](../../docs/modeling.md#budget-a-longer-pilot) pays
+for one extension only when the first check is inconclusive due to
+finite mixing diagnostics and the projected saving still exceeds 5%.
+The new segment and full pilot must both pass. The reader reconstructs
+that decision from the recorded costs. It checks pilot variances at
+equal absolute draw counts, allowing for the extra calls on restart.
+
+```sh
+python3 -B "$script" "$out/pilots" --binary "$out/build/release/schedule" --calibration
+python3 -B "$script" "$out/pilots-confirm" --binary "$out/build/release/schedule" --calibration --confirm
+python3 -B "$script" "$out/pilots" --compare-host "$other/pilots"
+python3 -B "$script" "$out/pilots-confirm" --compare-host "$other/pilots-confirm"
+```
+
+Inspect `completed`, `total_attempt_s` and `diagnostic_failures` before
+interpreting ratios on mutually successful pairs. Total time includes
+failed attempts with recorded clocks. A worker timeout leaves the total
+unknown. Each failure entry identifies the phase and the sampled
+coordinate or named estimate. A coordinate can fail at several checks.
+Only the sampled slope remains after integration. The raw records give
+R-hat, bulk ESS, tail ESS and mean MCSE when defined. The screen horizon
+and pilot budget change together relative to the short control, so the
+comparison measures the combined effect of those choices.
+
+### Testing pilot choice on new group designs
+
+The `--choice` experiment compares six policies on the same fresh
+responses, starting positions and HMC streams. It keeps the four
+policies from `--calibration` and adds two.
+
+* `MatchedShort` has the same 256-draw pilots and 9,228-call cap as
+  `ScreenedWithContrasts`. Only the screening horizon changes from
+  1,024 to 4,096 draws. Compare these two to measure the horizon effect.
+* [`ByInformation`](../../docs/modeling.md#choose-a-pilot-from-group-information)
+  chooses between `MatchedShort`, `LongPilot` and `ContinuedPilot` from
+  the prepared model before any HMC transitions. It reserves 24,784
+  target calls for the worst case and uses the same 4,096-draw horizon
+  as those three controls. Compare all four at that common horizon.
+
+Each design uses eight intercepts with independent standard Normal
+priors. The weakest group's ratio is its observation count divided
+by the residual variance. The cutoffs were fixed at 1 and 4 before
+measurement. A missing ratio retains direct execution.
+
+| Design | Observations per group | Residual SD | Minimum ratio | Planned pilot |
+| --- | --- | ---: | ---: | --- |
+| even | 24 in every group | 2 | 6 | Short |
+| medium | 8, 32, 12, 40, 16, 28, 20, 36 | 2 | 2 | Continued |
+| weak | Same as medium | 3 | 8/9 | Long |
+| sparse | 6, 64, 16, 96, 24, 64, 42, 72 | √12 | 1/2 | Long |
+
+Each seed generates a fresh synthetic response vector using a separate
+deterministic noise sequence for the data. The medium and weak designs
+share the same responses and group assignments to isolate the scale
+change. Cross every design with two MCSE profiles in the original
+report order. The loose profile uses 0.00625, 0.00625, 0.010 and 0.00625.
+The tight profile uses 0.00475, 0.00475, 0.0076 and 0.00475. These
+are precision targets for the timing experiment. All diagnostic and
+Gaussian reference checks remain in force. A forecast above the
+8,192-draw ceiling fails before production.
+
+Run on one allocated CPU per host using the same joint worker and
+driver. Seeds 301–306 and 321–326 each rotate all six policies once
+per design and profile. Each host executes 576 fits.
+
+```sh
+python3 -B "$script" "$out/choice" --binary "$out/build/release/schedule" --choice
+python3 -B "$script" "$out/choice-confirm" --binary "$out/build/release/schedule" --choice --confirm
+python3 -B "$script" "$out/choice" --compare-host "$other/choice"
+python3 -B "$script" "$out/choice-confirm" --compare-host "$other/choice-confirm"
+```
+
+The reader regenerates the data digest, checks group information,
+pilot choice and charges, and verifies each forecast. Compare
+`completed`, `total_attempt_s`, `choices` and the number of matched
+pairs alongside each median speed ratio. A shared stream across
+policies, precision goals or hosts does not add independent datasets.
+Keep results separate by host, design and goal.
+
+#### Recalculate the paired timings
+
+The [choice table](grouped-choice.csv) preserves the elapsed nanoseconds
+and acceptance flag for every policy in every block. The flags record
+the outcome of the diagnostic and precision checks. To recheck the
+individual estimates, rerun the worker as described above. To recalculate
+the paired ratios against any control, run this from the repository root.
+
+```python
+import csv
+from statistics import median
+
+with open("tools/native-benchmark/grouped-choice.csv", newline="") as stream:
+    rows = list(csv.DictReader(stream))
+control = "Authored"
+for cpu in ("EPYC", "Xeon"):
+    for design in sorted({r["design"] for r in rows}):
+        group = [r for r in rows if r["cpu"] == cpu and r["design"] == design]
+        pairs = [int(r[control+"_ns"]) / int(r["ByInformation_ns"]) for r in group
+                 if r[control+"_ok"] == r["ByInformation_ok"] == "1"]
+        seconds = sum(int(r["ByInformation_ns"]) for r in group) / 1e9
+        print(cpu, design, sum(int(r["ByInformation_ok"]) for r in group),
+              seconds, len(pairs), median(pairs) if pairs else None)
+```
+
+#### Results on the two CPUs
+
+The experiment used one pinned hardware thread per host, an AMD EPYC
+9555 and an Intel Xeon Gold 6240. Each row gives the elapsed sum across
+all attempts and the median of paired ratios `row time / ByInformation
+time`. A ratio above one favors the information rule. Each host supplied
+96 pairs per comparison.
+
+| Policy | Passed per host | EPYC seconds | EPYC ratio | Xeon seconds | Xeon ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Authored | 96/96 | 47.399 | 2.153 | 94.229 | 2.418 |
+| ScreenedWithContrasts | 96/96 | 40.058 | 1.011 | 78.629 | 1.019 |
+| MatchedShort | 96/96 | 40.121 | 1.009 | 78.595 | 1.016 |
+| LongPilot | 96/96 | 24.205 | 1.012 | 44.242 | 1.010 |
+| ContinuedPilot | 96/96 | 21.863 | 0.993 | 40.990 | 0.991 |
+| ByInformation | 96/96 | 20.024 | 1.000 | 36.539 | 1.000 |
+
+Changing the short screen's horizon alone changed no selected method or
+draw count. The information rule chose 24 short, 24 continued and 48
+long pilots per host. Its lower total time came mostly from avoiding
+expensive fallbacks on the sparse design. The continued policy was
+slightly faster on the median paired fit and had the lower total on
+the first seed bank. The order reversed on confirmation. These results
+support an explicit experiment on this workload. They leave automatic
+selection, unknown scales and adaptive samplers unqualified.
+
+### Grouped selection with adaptive NUTS
+
+The `--adaptive` comparison asks how much the same original-coordinate
+reports cost when every fresh chain has to learn its geometry. All
+methods use the [grouped session](../../docs/modeling.md#use-adaptive-nuts-for-grouped-models)
+and the native multinomial NUTS sampler. They start at step size 0.1
+with a maximum depth of eight. Each independent chain runs 512 discarded
+transitions with diagonal covariance adaptation, a dual-averaging target
+of 0.8 and no initial or boundary searches. There are four sequential
+chains per fit on one pinned CPU. No pilot state enters production.
+
+* `Authored` skips pilots and starts at the 1,024-draw production floor.
+* `Physical` compares the original graph and grouped square-root evaluator.
+* `Statistical` compares the original graph and the integrated likelihood.
+* `JointWithContrasts` tries all four methods, including the square-root
+  evaluation of the integrated likelihood.
+* `ByInformation` screens the same four methods and can buy two pilots
+  using the short, continued or long schedule described above.
+
+The three unscreened comparisons retain 1,024 draws per pilot chain.
+The information rule projects five steps per transition during its
+screen at the earlier 4,096-draw horizon. The collective pilot ceiling
+allows four complete pilots of four chains with 255 leapfrog steps per
+transition and one initial call per chain, or 6,266,896 evaluations.
+The cooperative calibration deadline is 60 seconds. A failed
+diagnostic gate gives no forecast. Successful pilots measure actual
+warmup and retained costs separately. Warmup attempts count in the
+preparation forecast. A restart verifies the saved point and skips
+adaptation. Retained divergences or maximum-depth terminations fail a fit.
+
+Use `even-loose`, `medium-tight`, `weak-loose` and `sparse-tight` from the
+[design table](#testing-pilot-choice-on-new-group-designs). The earlier
+precision, diagnostic and analytic posterior gates stay unchanged.
+Each seed in 351–355 and 371–375 produces one response vector per
+design and rotates the starting policy. This gives 200 attempts per
+host. Each worker block has a 180-second timeout. Retain all failures
+and use only pairs passing every gate for speed ratios.
+
+```sh
+script=tools/native-benchmark/scripts/grouped_session.py
+RUSTFLAGS='--cfg alkat_l42_joint' CARGO_TARGET_DIR="$out/build" \
+  cargo build --locked --release --manifest-path tools/native-benchmark/Cargo.toml --bin schedule
+python3 -B "$script" "$out/adaptive" --binary "$out/build/release/schedule" --adaptive
+python3 -B "$script" "$out/adaptive-confirm" --binary "$out/build/release/schedule" --adaptive --confirm
+python3 -B "$script" "$out/adaptive" --compare-host "$other/adaptive"
+python3 -B "$script" "$out/adaptive-confirm" --compare-host "$other/adaptive-confirm"
+```
+
+The reader reconstructs the prices from the per-segment trajectory
+counts, warmup durations and estimator costs. It checks the fixed step
+sizes across checkpoints, live replacement counts and the first check
+at which precision was met. `sampling_s` includes initialization.
+`production_warmup_s` is the part spent initializing the first segment,
+including adaptation. `kernel_ns` times a separate fixed-work probe
+after the complete fit timer stops.
+
+#### Adaptive results on two CPUs
+
+All 400 complete fits met the requested precision and diagnostic gates.
+The [per-fit table](grouped-adaptive.csv) contains all 40 attempts per
+policy on each host. Seconds are sums of complete elapsed times. Ratios
+are medians of the paired times `Authored / policy`. Values above one
+favor selection.
+
+| Policy | EPYC 9555 seconds | EPYC ratio | Xeon Gold 6240 seconds | Xeon ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Authored | 26.839 | 1.000 | 53.181 | 1.000 |
+| Physical | 52.906 | 0.370 | 87.620 | 0.445 |
+| Statistical | 32.788 | 0.691 | 70.158 | 0.659 |
+| JointWithContrasts | 44.631 | 0.441 | 78.821 | 0.502 |
+| ByInformation | 28.292 | 0.725 | 53.648 | 0.762 |
+
+**Direct NUTS had the lowest total time on both hosts.** The exhaustive
+comparison chose the integrated square-root method in every fit. Its
+production sampling and reports took 5.51 and 8.55 seconds in total,
+including fresh adaptation. The four pilots cost another 39.12 and
+70.25 seconds. Those costs outweighed the production savings.
+
+The information rule won 15 of 40 pairs on each host. It won all ten
+`sparse-tight` pairs with median ratios of 1.305 and 1.363. On
+`even-loose`, short pilots failed to establish adequate mixing on all
+ten seeds and the rule kept the authored model. The same pilot cutoffs
+used in the fixed-HMC study have limited value for this sampler.
+
+The largest error from the analytic posterior was 3.06 estimated MCSEs.
+The largest named R-hat was 1.0043. Warmup recorded 4,429 and 4,433
+divergences across the 409,600 discarded production transitions per
+host. Retained sampling had zero divergences and zero maximum-depth
+terminations. The two hosts chose the same method and draw count on
+194 of 200 fits, all with identical named estimates, diagnostics and
+frozen step sizes. The six differences occurred under physical-only
+selection. Keep these results specific to known scales, one CPU thread,
+diagonal adaptation and these estimands.
+
+To recalculate the paired ratios from the repository root, use the
+following Python snippet. The phase columns overlap. `pilot_ns` is part
+of `planning_ns`, `initialization_ns` is part of `sampling_ns` and
+`recovery_ns` is part of `reports_ns`.
+
+```python
+import csv
+from statistics import median
+
+with open("tools/native-benchmark/grouped-adaptive.csv", newline="") as stream:
+    rows = list(csv.DictReader(stream))
+for cpu in ("EPYC", "Xeon"):
+    fits = [r for r in rows if r["cpu"] == cpu]
+    direct = {(r["design"], r["seed"]): int(r["elapsed_ns"])
+              for r in fits if r["arm"] == "Authored" and r["ok"] == "1"}
+    for arm in dict.fromkeys(r["arm"] for r in fits):
+        runs = [r for r in fits if r["arm"] == arm]
+        ratios = [direct[key] / int(r["elapsed_ns"]) for r in runs
+                  if r["ok"] == "1" and (key := (r["design"], r["seed"])) in direct]
+        print(cpu, arm, len(ratios), sum(int(r["elapsed_ns"]) for r in runs) / 1e9,
+              median(ratios) if ratios else None)
+```
+
+### Grouped Gaussian fits in Alkat, Stan and NumPyro
+
+The question is how long one fresh process needs to deliver the four
+original-coordinate expectations at the [adaptive experiment's precision](#grouped-selection-with-adaptive-nuts).
+We reuse its four known-scale designs, independent standard Normal priors
+on the slope and eight group intercepts, one-thread budget, diagonal
+NUTS settings and gates. Each fit starts four sequential chains with
+each free coordinate set to `0.1 * (chain_index - 1.5)`, indexed from
+zero. Integrated fits retain the slope. Each engine has its own RNG
+and adaptation implementation. Stan runs its native initial step search.
+Alkat and NumPyro start directly at 0.1.
+
+* Alkat runs the five [adaptive controls](#grouped-selection-with-adaptive-nuts)
+  plus `Integrated`, an explicitly requested `MarginalSquareRoot` plan with
+  no pilots. It pays for model construction, eligibility and preparation.
+* [Stan](stan/grouped.stan) and [NumPyro](scripts/grouped_numpyro.py)
+  fit a vectorized Normal regression with indexed intercepts. Their
+  [integrated alternative](stan/grouped_integrated.stan) prepares the
+  marginal quadratic once. In a group of size n the variance along the
+  constant direction is σ² + n and each contrast has variance σ². These
+  hand-specialized comparisons assume known scales. Neither uses the
+  analytic slope posterior to generate draws.
+* The [Stan driver](stan/grouped_nuts.cpp) uses the Stan C++ adaptive
+  diagonal NUTS sampler with stanc-generated models. NumPyro uses its
+  NUTS kernel in compiled 512-transition scans with explicit synchronization.
+  The workers keep chain state, RNG and adapted geometry across checks.
+  Two normalized log-density and gradient probes per external fit must
+  agree with an independent rank-one calculation to absolute 1e-8.
+
+After 512 discarded transitions per chain, direct methods check at
+1,024 retained draws and double as needed up to 8,192. Measured Alkat
+selectors start at their frozen forecast with the same floor and cap.
+Only a precision miss permits continuation. Retained divergences and
+depth saturations fail the fit. For NumPyro, reaching the eighth
+doubling means at least 128 proposals. Discarded warnings remain
+separate. Each sampled coordinate must pass on the last 2,048 draws
+of the latest segment, or the whole segment if shorter. All four
+named reports use every retained draw. The rank/folded R-hat limit is
+1.01, inclusive for coordinates and strict for named reports. Bulk
+and tail ESS must reach 200. Each final mean also needs mean ESS of
+at least 200, positive MCSE within its goal and absolute error at most
+six MCSEs against the Gaussian oracle. Comparisons with the direct
+Alkat control also check six combined MCSEs.
+
+The [common reporter](src/bin/schedule/grouped_report.rs) uses Alkat's
+modern diagnostics on all three engines' saved positions. It independently
+checks the native grouped reporter. For group b, let m be the sum of its
+residuals divided by σ² + n. Integrated estimates use m, m² + σ²/(σ² + n)
+and x₀β + m for the group mean, second moment and expected response at
+row zero. Full fits use the sampled intercept, its square and the same
+linear predictor. Every segment is stored in chain order with free
+coordinates, integration steps, divergence and depth flags as little-endian
+64-bit floats. Repeats remain in place. Step counts measure trajectory
+work. The external engines do not supply exact gradient call counts here.
+
+The comparison uses wall time from launch through exit, including
+imports, setup, pilots, warmup, precision checks, prediction and draw
+output. External timing also includes input serialization, probes and
+a Rust reporting subprocess per check. Alkat includes its 64-call probe
+and binary archive. Phase times exclude some launch, communication and
+exit overhead. Alkat's warmup column includes checkpoint initialization,
+its sampling column includes native coordinate diagnostics, and its
+calibration column is separate from setup. NumPyro JIT records the
+explicit probe, initialization and scan compilation. Other import and
+first-use costs are in setup. Rust and Stan builds are separate. These
+are single-fit timings with the specified drivers. Reusing compiled
+JAX functions across fits would require a separate experiment.
+
+#### Reproduce the comparison
+
+Use a fresh output directory, the repository Rust toolchain, CmdStan
+2.40.0, Clang 21 and Python 3.11. Install the CPU dependencies into a
+private environment. Choose an allowed CPU for each bank and run on
+otherwise comparable hosts. Record the source revision and any local
+changes with the toolchain details. The benchmark seals the fixture
+identities, scripts, executables, thresholds and budgets before fitting.
+The two banks use seeds 401–403 and 411–413. Order rotates within each
+bank. Each individual worker has a 90-second deadline.
+
+```sh
+out=$(mktemp -d)
+script=tools/native-benchmark/scripts/grouped_engines.py
+python3 -m venv "$out/env"
+py="$out/env/bin/python"
+"$py" -m pip install numpyro==0.20.1 jax==0.8.2 jaxlib==0.8.2 numpy==2.3.5 scipy==1.16.3
+RUSTFLAGS='--cfg alkat_l42_joint' CARGO_TARGET_DIR="$out/build" \
+  cargo build --locked --release --manifest-path tools/native-benchmark/Cargo.toml --bin schedule
+schedule="$out/build/release/schedule"
+"$py" -B "$script" build-stan "$out/stan" --cmdstan "$CMDSTAN" --cxx clang++
+{
+  git rev-parse HEAD
+  git diff HEAD -- crates tools/native-benchmark
+  rustc -vV
+  clang++ --version
+  "$CMDSTAN/bin/stanc" --version
+  "$py" -m pip freeze
+} > "$out/provenance"
+for bank in paired confirmation
+do
+  taskset -c "$CPU" "$py" -B "$script" run "$out/$bank" --bank "$bank" \
+    --schedule "$schedule" --stan "$out/stan" --provenance "$out/provenance"
+  "$py" -B "$script" report "$out/$bank" --schedule "$schedule" --csv "$out/$bank.csv"
+done
+"$py" -B tools/native-benchmark/scripts/grouped_evidence.py "$out/paired.csv" "$out/confirmation.csv"
+```
+
+The reader verifies the plan and journal hashes, reconstructs the
+production decisions from raw draws and checks the pilot work against
+the declared budgets. Keep failed attempts and timeouts with their
+elapsed time. The [table reader](scripts/grouped_evidence.py) checks
+the exported summaries and recalculates paired ratios with Python's
+standard library. Run `python3 -B tools/native-benchmark/scripts/grouped_evidence.py`
+from the repository root. The [per-fit table](grouped-engines.csv)
+supports reanalysis of reported numbers. Raw chains, compiled binaries
+and traces are separate outputs of the reproduction commands.
+
+#### Known-scale results on Atlasz
+
+Two Xeon Gold 6240 nodes each ran one complete seed bank on one CPU.
+The table sums fresh-process wall seconds over all 24 attempts per
+method, including failures. The ratio is the median of matched
+`Authored / method` times. Values above one favor the row. We withhold
+ratios for incomplete sets.
+
+| Method | Passed | Total seconds | Paired ratio |
+| --- | ---: | ---: | ---: |
+| Alkat Authored | 24 | 33.444 | 1.00 |
+| Alkat Physical | 24 | 52.577 | 0.45 |
+| Alkat Statistical | 23 | 41.869 | — |
+| Alkat JointWithContrasts | 23 | 47.257 | — |
+| Alkat ByInformation | 23 | 31.045 | — |
+| Alkat Integrated | 24 | 7.446 | 4.18 |
+| Stan | 24 | 10.740 | 2.96 |
+| Stan integrated | 24 | 3.841 | 8.44 |
+| NumPyro | 24 | 146.043 | 0.15 |
+| NumPyro integrated | 24 | 120.361 | 0.18 |
+
+Direct integrated Alkat beat full Stan in 18 of 24 pairs with a median
+`Stan / Integrated` ratio of 1.42. The matched integrated Stan model
+won all 24 pairs, with a median `Integrated / StanIntegrated` ratio of
+1.93. Their per-fit draw counts agreed. Each retained 671,744 draws in
+total. Alkat recorded 1,701,940 retained integration steps and Stan
+1,685,080. The largest time difference was in the sampling phase
+(4.930 vs 1.650 seconds), with closely matched reporting costs (2.000
+vs 1.937 seconds). Alkat used its bounded grouped evaluator with zero
+retries. Stan evaluated a hand-prepared scalar quadratic. The sampling
+phases include different bookkeeping, so the gap cannot be attributed
+to the integrator alone.
+
+For NumPyro, setup and explicit compilation accounted for 125.8 seconds
+on the full model and 101.7 seconds on the integrated model. These
+numbers are sensitive to fresh-process startup and compilation reuse.
+For Alkat, the physical selector spent 37.5 seconds in calibration.
+It chose square-root execution on every fit, but never recovered that
+cost against the authored control.
+
+On `sparse-tight` seed 413 the statistical selector forecast 8,481 draws
+per chain. Joint and information-based selection each forecast 8,427.
+All three stopped before production and retained their pilot costs.
+Direct integrated Alkat passed at 8,192 on this same fixture. This is
+a reason to investigate forecast handling at the budget boundary.
+The draw ceiling and all diagnostic thresholds stayed fixed.
+
+All other attempts passed. The largest external probe discrepancy
+was 2.62 × 10⁻¹² or less. The largest absolute posterior error was 3.69
+estimated MCSEs or less. Maximum R-hat was 1.0067 after rounding.
+There were no retained divergences or depth saturations.
+
+The first post-run export stopped on a folded R-hat mismatch. Rounding
+in a direct expression and a compensated prediction can split a tie in
+absolute deviations from the sample median. Offline replay of the same
+archives now checks every native contribution against the direct formula
+within 1e-12 and requires identical stopping decisions. It uses the
+original plan's reporter for exact reproduction of the recorded native
+statistics. The corrected export preserves all raw measurements and
+records the original and replay executable digests separately. For a
+historical journal, pass its original binary as `--schedule` and the
+separate replay build as `--reviewer`. New runs can use one build.
+
+#### Integrated fits after fixed-scale preparation
+
+In the **authored** model, NUTS samples the slope and eight group
+intercepts. The **integrated** model analytically averages the likelihood
+over those intercepts and samples the slope. For each draw it recovers
+the requested group mean, second moment and prediction conditionally.
+This preserves the original estimands, including conditional variance.
+
+The [fixed-scale optimization](../../docs/modeling.md#share-one-factorization-across-gaussian-contrasts)
+prepares a bounded scalar quadratic and computes only requested intercept
+means during reporting. The [paired follow-up](grouped-speed.csv) uses
+six fresh seeds (451–453 and 471–473) on each of the same four designs.
+It rotates the previous Alkat build, the new build and integrated Stan
+on a single Xeon Gold 6240 CPU on Atlasz. All use direct integrated
+NUTS. The protocol keeps the original initialization, warmup, precision
+checks, independent formulas and draw ceiling. The Stan comparison uses
+its original direct reporting driver. The wall clock includes its
+reporting subprocesses. No policy selection or compilation was timed.
+
+| Integrated implementation | Passed | Total wall (s) | Warmup (s) | Sampling (s) | Reporting (s) |
+|---|---:|---:|---:|---:|---:|
+| Previous Alkat | 24/24 | 7.501 | 0.395 | 4.972 | 2.013 |
+| Alkat with fixed-scale preparation | 24/24 | 3.283 | 0.109 | 1.479 | 1.577 |
+| Stan 2.40.0 | 24/24 | 3.842 | 0.138 | 1.650 | 1.934 |
+
+The median paired wall ratios were **2.26×** for previous over new
+Alkat and **1.17×** for Stan over new Alkat. The new build finished
+first in 24/24 and 23/24 pairs respectively. Both Alkat builds stopped
+at the same draw count on every fit. Stan used 4,096 draws per chain
+against Alkat's 8,192 on medium-tight seed 453, its one win. The counts
+reversed on seed 471. All other paired counts matched.
+
+The 64-call probe's median time per target evaluation fell from 2.659
+to 0.561 μs. Cumulative conditional recovery fell from 0.538 to 0.112 s.
+New Alkat took 1,730,808 retained steps against 1,725,466 previously and
+1,682,610 for Stan. No retained divergence or depth saturation occurred.
+Discarded warmup divergences were 609, 606 and 628 respectively. Every
+new Alkat estimate was within 2.50 MCSEs of the analytic posterior and
+1.94 combined MCSEs of Stan. The largest new Alkat R-hat was below 1.007.
+These results cover fixed scales, one slope and the supplied drivers.
+The relative costs of reporting and sampling differ across drivers.
+
+Recalculate the comparisons without installing either engine.
+
+```sh
+python3 -B tools/native-benchmark/scripts/grouped_speed.py report
+```
+
+To collect new timings, use the [build steps above](#reproduce-the-comparison)
+through the creation of the provenance file. Supply a separate pre-change
+joint build as `$baseline` and include its source and build identity in
+the provenance. The published table contains summaries. The original
+executables and draw journals are separate from the source distribution.
+
+```sh
+speed=tools/native-benchmark/scripts/grouped_speed.py
+taskset -c "$CPU" "$py" -B "$speed" run "$out/speed" --baseline "$baseline" \
+  --candidate "$schedule" --stan "$out/stan" --provenance "$out/provenance"
+"$py" -B "$speed" export "$out/speed" --baseline "$baseline" --candidate "$schedule" \
+  --stan "$out/stan" --provenance "$out/provenance" --csv "$out/speed.csv"
+```
+
+#### Grouped fits with two sampled scales
+
+How much of the integrated speedup survives when both standard
+deviations are unknown? The [sampled-scale benchmark](scripts/grouped_width.py)
+fits a Normal regression with independent standard Normal coefficients,
+group intercepts distributed as Normal(0, τ), and residual scale σ.
+Both σ and τ have independent half-normal(1) priors. The three
+[synthetic designs](scripts/grouped_reference.py) use correlated predictors,
+unequal group sizes and interleaved rows. Each uses seeds 501–503.
+Row zero belongs to the second group.
+
+All six methods fit the same model. Each runs **four sequential chains**
+on one hardware thread, with 512 discarded warmup transitions and
+**4,096 retained draws per chain**. These are fixed draw counts.
+The number of leapfrog steps varies. The initial points, diagonal metric,
+target acceptance of 0.8, depth limit of eight and engine-specific
+initial step search follow the [known-scale experiment](#grouped-gaussian-fits-in-alkat-stan-and-numpyro).
+The Alkat worker requests each physical method directly through
+`grouped_session::Frozen`. It performs no pilot selection.
+The [integrated Stan program](stan/grouped_width.stan) uses a thin QR
+factorization of centered rows and the exact group mean variances.
+Both implementations sample the coefficients and the two scales.
+Only the full models also sample the intercepts.
+
+The [54 per-fit records](grouped-width.csv) came from an AMD EPYC 9555
+on Atlasz. Three seeds ran concurrently on separate pinned CPU threads.
+The order of methods rotated within each seed. Each time includes a
+fresh process, model setup, adaptation, sampling, draw output and
+reporting. Source compilation, input generation, reference integration
+and the subsequent independent replay are separate. The Alkat clock
+includes a 64-call target probe. Stan uses a separate reporting process
+and the common Rust draw reader. These comparisons include both drivers'
+overhead. The timeout was 300 seconds per fit.
+
+| Method | Coordinates sampled | Passed | Sum of wall times (s) |
+| --- | --- | ---: | ---: |
+| Authored | Full | 9/9 | 49.480 |
+| SquareRoot | Full with prepared likelihood | 9/9 | 64.368 |
+| Marginal | Integrated, direct evaluation | 9/9 | 29.222 |
+| Control | Integrated root, fresh error bound at every point | 9/9 | 5.631 |
+| Prepared | Integrated root, guarded reuse of the error bound | 9/9 | 3.047 |
+| Stan 2.40.0 | Integrated | 9/9 | 2.259 |
+
+Median elapsed seconds per fit and median ratios of paired times follow.
+A ratio above one favors the new Alkat method.
+
+| Rows / groups / coefficients | Control | Prepared | Stan | Control / Prepared | Stan / Prepared |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 192 / 8 / 1 | 0.217 | 0.128 | 0.158 | 1.70 | 1.24 |
+| 512 / 16 / 4 | 0.542 | 0.295 | 0.242 | 1.87 | 0.82 |
+| 960 / 24 / 8 | 1.118 | 0.598 | 0.347 | 1.87 | 0.58 |
+
+The [shared bound](../../docs/modeling.md#share-one-factorization-across-gaussian-contrasts)
+reduced elapsed time in all nine pairs, with a median **1.84×** speedup.
+The nine paired Alkat draw archives, including step counts and warnings,
+were byte-identical. The median time per target call fell from 4.050 to
+1.900 μs. The new method took 859,940 retained steps and integrated Stan
+took 854,244. Stan won all six wider fits. Rows, groups and coefficients
+vary together here, so these results cannot identify a crossover by
+coefficient count alone. They establish neither time to a first precision
+crossing nor the performance of automatic selection.
+
+##### Scientific checks
+
+A separate calculation on the original rows checks two normalized
+log densities and all derivatives per fit, including the log-scale
+Jacobians and half-normal constants. The largest absolute discrepancy
+was below 7.3 × 10⁻¹² against a limit of 10⁻⁸. The posterior reference
+integrates the group intercepts with a rank-one inverse, integrates the
+coefficients by completing the square and integrates both scales on the
+positive half-line by composite Gauss–Legendre quadrature. Orders 24
+and 40 agreed within 8.3 × 10⁻¹⁵ on all reported quantities. This is a
+resolution check with a 10⁻⁸ gate.
+
+* Report all coefficient means, the second group's intercept mean and
+  second moment, the expected response for row zero and the means of σ
+  and τ. Their MCSE limits in that order are 0.005 per coefficient,
+  0.010, 0.016, 0.010, 0.005 and 0.005. Replay checks each contribution
+  against direct group sums, including the conditional variance in the
+  second moment.
+* For the probability that the first coefficient exceeds 0.25, average
+  the conditional Gaussian probability given the remaining coefficients
+  and both scales. All methods integrate the intercepts for this estimate.
+  Require MCSE at most 0.005 and at most 5% of the smaller reference tail.
+  On the first design at seed 501, both Prepared and Stan had zero raw
+  exceedances. They estimated 0.00004339 and 0.00004379 respectively,
+  against a reference of 0.00004396.
+* Estimate the 95th percentile from the actual slope draws. Estimate its
+  MCSE as half the difference between empirical quantiles at 0.95 plus
+  and minus one probability MCSE from the exceedance indicator at the
+  empirical percentile. Require at most 0.010 in slope units.
+* Require agreement within six estimator-specific MCSEs of the reference
+  and within six combined MCSEs between methods. Require bulk and tail ESS
+  of at least 200 for sampled coordinates and named means. Require mean
+  ESS of at least 200 for named means, the probability series and the
+  percentile indicator. The R-hat limit is 1.01, strict for the reported
+  quantities. Coordinate diagnostics use the last 2,048 draws per chain.
+  Reports use all draws.
+
+The largest reference discrepancy across the 54 fits was 3.58 MCSEs.
+The highest R-hat was below 1.004. There were 1,908 discarded warmup
+divergences across all methods. No retained divergence or depth
+saturation occurred. Either one would have failed the fit.
+
+#### Grouped fits at matched precision
+
+The [matched experiment](grouped-axes.csv) varies one dimension around
+960 rows, 24 groups and eight coefficients. It compares two builds of
+Alkat's `MarginalSquareRoot` with integrated Stan. Both Alkat builds use
+the same conservative rounding bounds. The control accumulates each
+group's residual and scores with scalar operations. The new build uses
+SIMD across independent residuals and across independent scores, keeping
+the order of operations within each sum. With one coefficient it takes
+the scalar path in both builds.
+
+An exploratory CPU profile motivated this choice. We sampled the scalar
+build at 1 ms CPU intervals on a Core i5-8250U, using the fixed 4,096-draw
+protocol and seed 519. The following percentages classify each sampled
+instruction once, including inlined frames. Compensation and fused
+multiply-add take precedence over their callers. Group means include
+scale functions, and the likelihood column includes error propagation
+through the ordered sum. These are approximate shares of CPU samples.
+The benchmark timings below use separate runs without profiling.
+
+| Design | Samples | Compensation | FMA | Means | Root | Bounds | Likelihood | Chart and assembly | Sampler and runtime | Other |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Center | 3,564 | 28 | 12 | 13 | 3 | 3 | 16 | 8 | 5 | 12 |
+| 16 coefficients | 5,019 | 31 | 15 | 10 | 3 | 15 | 12 | 5 | 3 | 7 |
+| 8 groups | 953 | 15 | 5 | 14 | 4 | 6 | 22 | 10 | 9 | 15 |
+| 1,920 rows | 1,625 | 26 | 11 | 15 | 4 | 7 | 12 | 7 | 5 | 12 |
+
+We first stopped on the named means alone. On the 16-column design
+at seed 523 all three methods stopped at 1,024 draws per chain but
+missed the probability goal. The smaller reference tail was 0.008382.
+The probability MCSE was 0.000489 for both Alkat builds and 0.000536
+for Stan, above the 0.000419 limit. This first run passed 69 of 72
+attempts. It informed the stopping rule and contributes no timings to
+the comparison below.
+
+The revised rule starts at 1,024 retained draws per chain. If diagnostics
+pass but precision falls short, resume all four chains to 2,048, 4,096
+and at most 8,192 draws. Keep the warmup and the method fixed. Halve the
+[fixed-draw mean MCSE limits](#grouped-fits-with-two-sampled-scales).
+Apply the same probability and quantile limits as before. Use the
+estimated smaller tail during sampling and check the independent
+reference tail as well after stopping. Each look uses the latest
+segment's last 2,048 draws or all of that segment if shorter for
+coordinate diagnostics. Evaluate all reported quantities over the
+entire history of each chain. These are precision targets with no
+sequential coverage guarantee.
+
+Seeds 521–523 repeat the development cases. Seeds 541–543 provide
+fresh confirmation data. In confirmation, the slope on column one
+is 0.25 and the remaining slopes are zero. Changing width preserves
+responses and the shared predictor columns. Changing row count nests
+observations within each group. Changing group count preserves
+predictors and noise while reassigning the group offsets.
+
+All 144 attempts passed on the Atlasz EPYC 9555. The same timing
+boundaries, CPU placement and diagnostics as in the fixed-draw experiment
+apply. Time includes all continuations and precision checks. The two
+Alkat builds produced identical draw archives and retry counts in 48/48
+pairs. Seventeen fits continued to 2,048 draws, including all three
+methods at seed 523 with 16 columns. Those probability MCSEs fell to
+0.000372 for Alkat and 0.000384 for Stan. The largest reference error
+was 3.94 MCSEs or less. Changing quadrature order from 24 to 40 moved
+the references by at most 2.6 × 10⁻¹². The maximum R-hat was 1.0081.
+There were 4,952 warmup divergences across all three builds and no
+retained divergences or depth saturations.
+
+The table uses **only the three fresh seeds**. Times are medians in
+seconds per complete fit. The last two columns are medians of paired
+ratios. A ratio above one favors the new Alkat build.
+
+| Design | Scalar Alkat | New Alkat | Integrated Stan | Scalar / new | Stan / new |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 960 rows, 24 groups, 8 slopes | 0.211 | 0.176 | 0.125 | 1.20 | 0.71 |
+| 1 slope | 0.066 | 0.067 | 0.080 | 1.00 | 1.20 |
+| 4 slopes | 0.124 | 0.104 | 0.099 | 1.18 | 0.96 |
+| 16 slopes | 0.526 | 0.442 | 0.155 | 1.18 | 0.35 |
+| 8 groups | 0.263 | 0.244 | 0.167 | 1.09 | 0.68 |
+| 32 groups | 0.236 | 0.192 | 0.136 | 1.24 | 0.71 |
+| 480 rows | 0.201 | 0.168 | 0.122 | 1.23 | 0.73 |
+| 1,920 rows | 0.227 | 0.192 | 0.130 | 1.19 | 0.67 |
+
+Alkat improved on its control in 23 of 24 pairs, by a median factor
+of 1.19. It won the three one-slope comparisons with Stan. Stan won
+the other 21. At eight groups all six Alkat fits continued and two
+of three Stan fits continued. At 16 slopes all methods stopped at the
+first look. Here the median Alkat target probe fell from 5.85 to
+4.13 µs. Both Alkat builds retried 1,210 of 151,408 evaluations on
+the complete reduced target. All other confirmation designs had zero
+retries. These counts alone do not measure the cost of the retries.
+On the local 16-slope profile after vectorization, compensation and FMA
+accounted for about 23% of 2,476 samples and bounds for 21%.
+The comparison covers these CPU designs and explicit methods only.
+
+##### Sparse groups and the pilot ceiling
+
+The separate [known-scale audit](grouped-ceiling.csv) revisits
+`sparse-tight` at seed 413 and six new seeds, 531–536. Direct
+integration passed all seven at the 8,192-draw ceiling. Each of the
+three pilot selectors passed five. On seeds 413 and 534 all three
+forecast more than 8,192 draws and stopped before production.
+Forecasts ranged from 8,378 to 9,341 draws. Keep those six failures
+and their pilot costs in comparisons. A forecast alone cannot tell
+whether the selected method would pass at the ceiling.
+
+#### Grouped Gaussian rounding bounds
+
+The [width comparison](grouped-bounds.csv) uses the matched precision
+protocol above. Seeds 561–566 share predictors and responses across
+one, four, eight, twelve and sixteen slopes. Each sample has 960 rows
+and 24 groups. All methods integrate the random intercepts. Within
+each width, each method runs first twice. The Alkat control has the
+same SIMD implementation as the candidate.
+
+For a compensated residual, the previous error
+calculation bounded the sum of magnitudes by the number of terms times
+the largest term bound. The new calculation adds the individual upper
+bounds on absolute values and errors with outward rounding. This helps
+when the response or a diagonal entry in a triangular row dominates.
+It preserves the peak for individual rounding residuals. The same
+calculation supports a box of coefficient values and a single point.
+On the box with all coefficient magnitudes at most 0.5, Alkat can use
+a second bound for the noise score. The final per-coordinate checks
+still apply to both outward endpoints after adding the retained priors
+and applying the parameter chart. The absolute and relative tolerances
+are both 10⁻⁸. A failed check still retries the complete reduced target.
+
+The [separate profiles](grouped-profile.csv) use the earlier seeds
+541–543, including the new twelve-slope shape. The [instrumentation](grouped-profile.patch)
+runs only in disposable builds. Each profile must reproduce the
+corresponding plain fit's draws, work counts and estimates. Initialization
+includes the initial point, adaptation and any checkpoint verification.
+Sampling counts retained-phase evaluations. The timers measure target
+calls within each phase, excluding sampler logic and reporting.
+`cut_ns` includes the live certificate time `live_ns`. The latter
+records a fresh calculation after insufficient margin or leaving the
+prepared region. `chart_ns` covers the final pullback and endpoint
+checks. `retry_ns` measures a separate complete evaluation after
+rejection. The outer `target_ns` clock also includes mapping inputs
+and timer overhead. Only uninstrumented workers supply fit comparisons.
+
+On the Atlasz EPYC 9555, the previous 16-slope fit spent 27% of
+instrumented target time recomputing bounds and 10% retrying the
+complete target. All 1,210 retries followed rejection of a noise-scale
+score after chart conversion. At twelve slopes all calls passed, but
+15,451 still needed a fresh bound. The table gives milliseconds summed
+over the three profiling seeds, with previous and new times in each
+cell. Initialization includes warmup.
+
+| Slopes | Phase | All target calls | Fresh bounds | Final chart checks | Complete retries |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Initialization | 65.8 → 68.4 | 0.1 → 0.1 | 7.4 → 7.9 | 0 → 0 |
+| 1 | Sampling | 94.2 → 97.8 | 0 → 0 | 10.6 → 11.1 | 0 → 0 |
+| 4 | Initialization | 101.0 → 100.9 | 0.3 → 0.3 | 12.9 → 12.6 | 0 → 0 |
+| 4 | Sampling | 155.4 → 155.9 | 0 → 0 | 19.8 → 19.7 | 0 → 0 |
+| 8 | Initialization | 172.3 → 161.3 | 8.5 → 0.6 | 21.8 → 21.2 | 0 → 0 |
+| 8 | Sampling | 261.6 → 245.8 | 12.3 → 0 | 33.5 → 32.8 | 0 → 0 |
+| 12 | Initialization | 272.5 → 228.1 | 42.3 → 1.0 | 31.4 → 30.6 | 0 → 0 |
+| 12 | Sampling | 393.9 → 327.3 | 61.6 → 0 | 46.5 → 45.1 | 0 → 0 |
+| 16 | Initialization | 478.5 → 297.4 | 130.3 → 1.4 | 38.9 → 38.9 | 47.9 → 0 |
+| 16 | Sampling | 692.0 → 411.2 | 190.5 → 0 | 56.6 → 55.3 | 74.2 → 0 |
+
+At 16 slopes the previous build retried 474 times during initialization
+and 736 during sampling. The new build recalculated 136 bounds during
+initialization and none during sampling. The chart checks account for
+about 13% of its target time. The two builds took different trajectories
+at this width, with 151,408 and 149,854 target calls respectively.
+
+All 90 uninstrumented fits on the six fresh seeds passed at 1,024
+draws per chain. The table gives median complete fit times in
+milliseconds. The speedup is the median of paired previous/new ratios.
+The last column counts complete target retries across all six fits.
+
+| Slopes | Previous Alkat | New Alkat | Integrated Stan | Paired speedup | Retries |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 67.1 | 67.1 | 79.0 | 1.00× | 0 → 0 |
+| 4 | 103.0 | 103.4 | 102.8 | 1.00× | 0 → 0 |
+| 8 | 176.7 | 168.2 | 124.0 | 1.05× | 0 → 0 |
+| 12 | 274.2 | 232.5 | 141.3 | 1.19× | 351 → 0 |
+| 16 | 477.6 | 306.9 | 157.3 | 1.57× | 3,771 → 0 |
+
+The new Alkat build won all 18 pairs against the previous build at
+eight or more slopes. Integrated Stan won all 18 against new Alkat.
+One and four slopes changed little. The two Alkat builds produced
+identical draws in the 21 pairs where neither retried. In the other
+nine pairs, avoiding a retry changed the floating-point evaluation
+path and the draws. Across all methods the largest discrepancy from
+independent integration was 3.14 MCSEs. Maximum R-hat was 1.0063.
+Warmup divergences totaled 1,009, 1,002 and 1,139 in table order.
+No retained trajectory diverged or saturated. These timings apply
+to the explicit methods on this CPU and these designs.
+
+##### Reproduce the sampled-scale comparisons
+
+From the repository root, recompute the comparisons using only Python.
+Adding `--integrate` to any width report regenerates its posterior references
+and needs NumPy and SciPy (tested with 2.4.2 and 1.17.1). The CSV stores the
+estimates in the order above as pairs of estimate and MCSE. It contains
+the reference values and draw hashes. Recomputing the diagnostics from
+draws requires a fresh run or a saved raw journal.
+
+```sh
+width=tools/native-benchmark/scripts/grouped_width.py
+python3 -B "$width" report
+python3 -B "$width" report --axes
+python3 -B "$width" report --bounds
+python3 -B tools/native-benchmark/scripts/grouped_profile.py report
+python3 -B tools/native-benchmark/scripts/grouped_ceiling.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -B "$width" report --bounds --integrate
+```
+
+For fresh timings use the [same Rust and Stan toolchains](#reproduce-the-comparison).
+Set `CPU` to an allowed hardware thread and `CMDSTAN` to the CmdStan root.
+Use `comparison=bounds` for the latest experiment, `comparison=axes` for
+the SIMD comparison or `comparison=fixed` for the earlier fixed-draw
+experiment. The measured controls used the previous
+implementation with the same driver as the corresponding candidate.
+The recipe below reproduces each computation in disposable source
+copies. Passing zero available contrast rows to the group mean packer
+keeps scalar evaluation. The fixed-draw pair does this in both builds
+and disables shared bounds in the control. The SIMD comparison keeps
+scalar evaluation in the control. To reproduce the earlier bound, the
+recipe uses the uniform peak and disables the second box. All builds
+retain the final chart checks.
+
+```bash
+set -eu
+out=$(mktemp -d)
+scripts=tools/native-benchmark/scripts
+width=$scripts/grouped_width.py
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+comparison=${comparison:-bounds}
+case "$comparison" in
+  bounds) flags=(--bounds); seeds=(561 562 563 564 565 566) ;;
+  axes) flags=(--axes); seeds=(521 522 523 541 542 543) ;;
+  fixed) flags=(); seeds=(501 502 503) ;;
+  *) exit 2 ;;
+esac
+python3 -B "$scripts/grouped_reference.py" "${flags[@]}" > "$out/oracle.json"
+python3 -B "$scripts/grouped_engines.py" build-stan "$out/stan" \
+  --cmdstan "$CMDSTAN" --cxx clang++ --models grouped_width
+python3 -B tools/release/source.py "$out/source.tar.gz"
+unit=crates/alkat-distributions/src/modeling/regression/gaussian_elimination/contrast.rs
+means=${unit%.rs}/means.rs
+rounding=crates/alkat-distributions/src/modeling/regression/normal_compression/rounding.rs
+export RUSTFLAGS='--cfg alkat_l42_joint'
+for role in control candidate
+do
+  src=$out/$role-src
+  mkdir "$src"
+  tar -C "$src" --strip-components=1 -xzf "$out/source.tar.gz"
+  if [ "$role" = control ] || [ "$comparison" != bounds ]; then
+    test "$(grep -Fc '        peak.reduce(' "$src/$rounding")" = 1
+    sed -i '/^        peak.reduce($/i\        if n > 0 { return peak.sum(n, Sum::Products); }' "$src/$rounding"
+    guard='let inner_noise = if p > 1 {'
+    test "$(grep -Fc "$guard" "$src/$unit")" = 1
+    sed -i "s/$guard/let inner_noise = if false {/" "$src/$unit"
+  fi
+  if [ "$comparison" = fixed ] || { [ "$comparison" = axes ] && [ "$role" = control ]; }; then
+    guard='packed: means::Packed::new(means, p, contrasts),'
+    test "$(grep -Fc "$guard" "$src/$unit")" = 1
+    sed -i "s/$guard/packed: means::Packed::new(means, p, 0),/" "$src/$unit"
+  fi
+  if [ "$role" = control ] && [ "$comparison" = fixed ]; then
+    guard='if p != 1 || rows.fixed_scales.is_none() {'
+    test "$(grep -Fc "$guard" "$src/$unit")" = 1
+    sed -i "s/$guard/if false {/" "$src/$unit"
+  fi
+  cargo build --locked --release --manifest-path "$src/tools/native-benchmark/Cargo.toml" \
+    --target-dir "$out/$role" --bin schedule
+done
+{
+  sha256sum "$out/source.tar.gz" "$out/"{control,candidate}"-src/"{"$unit","$means","$rounding"}
+  rustc -vV
+  clang++ --version
+  "$CMDSTAN/bin/stanc" --version
+  python3 -m pip freeze
+} > "$out/provenance"
+for seed in "${seeds[@]}"
+do
+  args=("$out/run-$seed" --seed "$seed" --control "$out/control/release/schedule"
+        --candidate "$out/candidate/release/schedule" --stan "$out/stan"
+        --oracle "$out/oracle.json" --provenance "$out/provenance")
+  taskset -c "$CPU" python3 -B "$width" run "${args[@]}"
+  python3 -B "$width" export "${args[@]}" --csv "$out/$seed.csv"
+done
+python3 -B "$width" report "${flags[@]}" --integrate --csv "$out"/*.csv
+taskset -c "$CPU" python3 -B "$scripts/grouped_ceiling.py" \
+  --schedule "$out/candidate/release/schedule" --folder "$out/ceiling" \
+  --csv "$out/ceiling.csv"
+```
+
+For phase profiles, keep the two plain builds from `comparison=bounds`.
+Apply the patch inside each disposable source directory. Use the same
+joint configuration, CPU and compiler settings.
+
+```bash
+for role in control candidate
+do
+  src=$out/$role-src
+  (cd "$src" && git apply tools/native-benchmark/grouped-profile.patch)
+  cargo build --locked --release --manifest-path "$src/tools/native-benchmark/Cargo.toml" \
+    --target-dir "$out/$role-profile" --bin schedule
+  if [ "$role" = control ]; then arm=Control; else arm=Prepared; fi
+  taskset -c "$CPU" python3 -B "$scripts/grouped_profile.py" run "$out/$role-trace" \
+    --schedule "$out/$role/release/schedule" --probe "$out/$role-profile/release/schedule" \
+    --arm "$arm" --csv "$out/$role-profile.csv"
+done
+python3 -B "$scripts/grouped_profile.py" report --csv "$out/"*-profile.csv
+```

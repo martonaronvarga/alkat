@@ -1,0 +1,201 @@
+diff --git a/crates/alkat-core/src/model.rs b/crates/alkat-core/src/model.rs
+index 53ab8f4..6697c0a 100644
+--- a/crates/alkat-core/src/model.rs
++++ b/crates/alkat-core/src/model.rs
+@@ -129,7 +129,12 @@ impl IsolatedLikelihood {
+
+         constrained.fill(0.);
+         self.errors.fill(0.);
++        measurement::decline(1);
++        let cut = measurement::timer(1);
+         let (value, error) = (self.evaluate)(parameters, constrained, &mut self.errors)?;
++        drop(cut);
++        let _chart = measurement::timer(2);
++        measurement::decline(6);
+         let total = if DENSITY { value + jac } else { value };
+         if !total.is_finite()
+             || !error.is_finite()
+@@ -160,6 +165,7 @@ impl IsolatedLikelihood {
+             };
+             let other = endpoint(value, error);
+             let other_total = if DENSITY { other + jac } else { other };
++            measurement::decline(2);
+             if !other_total.is_finite()
+                 || !admitted(total, distance(total, other_total), self.budget[0])
+             {
+@@ -173,16 +179,31 @@ impl IsolatedLikelihood {
+             {
+                 *out = endpoint(score, error);
+             }
++            measurement::decline(6);
+             pullback(&self.endpoint, &mut self.mapped_endpoint, scratch).ok()?;
+             if mapped
+                 .iter()
+                 .zip(self.mapped_endpoint.iter())
+                 .zip(&self.budget[1..])
+-                .any(|((&score, &other), &budget)| !admitted(score, distance(score, other), budget))
++                .enumerate()
++                .any(|(i, ((&score, &other), &budget))| {
++                    let fail = !admitted(score, distance(score, other), budget);
++                    if fail {
++                        measurement::decline(if i + 2 < mapped.len() {
++                            3
++                        } else if i + 2 == mapped.len() {
++                            4
++                        } else {
++                            5
++                        });
++                    }
++                    fail
++                })
+             {
+                 return None;
+             }
+         }
++        measurement::decline(0);
+         Some(total)
+     }
+ }
+@@ -375,6 +396,7 @@ impl<M: ConstrainedModel> TransformedTarget<M> {
+             scratch,
+             isolated,
+         } = &mut *workspace;
++        let _evaluation = measurement::timer(4);
+         let (parameters, jac) = if self.identity {
+             crate::transform::finite(q)?;
+             (q, 0.)
+@@ -401,6 +423,7 @@ impl<M: ConstrainedModel> TransformedTarget<M> {
+                 return Ok(total);
+             }
+         }
++        let _retry = measurement::timer(3);
+         let logp = target::evaluate(&ModelView(&self.model), parameters, constrained_gradient)
+             .map_err(ModelError::Evaluation)?;
+         let total = if DENSITY { logp + jac } else { logp };
+@@ -729,3 +752,73 @@ where
+         )
+     }
+ }
++
++// This module exists only in the benchmark's disposable profile build.
++pub mod measurement {
++    use std::{cell::RefCell, time::Instant};
++    // active, proof (0=kernel, 1=shared, 2=margin, 3=outside),
++    // decline (0=success, 1=local, 2=density, 3=slope, 4=noise, 5=group, 6=nonfinite)
++    #[derive(Default)]
++    struct Metrics {
++        active: bool,
++        proof: usize,
++        decline: usize,
++        times: [u64; 4],
++        rows: [[[u64; 6]; 7]; 4],
++    }
++    thread_local! { static STATE: RefCell<Metrics> = RefCell::new(Metrics::default()); }
++    pub fn start() {
++        STATE.with_borrow_mut(|m| {
++            *m = Metrics::default();
++            m.active = true;
++        });
++    }
++    pub fn finish(phase: &str) {
++        STATE.with_borrow_mut(|m| {
++            m.active = false;
++            for (p, bins) in m.rows.iter().enumerate() {
++                for (d, b) in bins.iter().enumerate() {
++                    if b[0] > 0 {
++                        eprintln!(
++                            "TRACE {phase} {p} {d} {} {} {} {} {} {}",
++                            b[0], b[1], b[2], b[3], b[4], b[5]
++                        );
++                    }
++                }
++            }
++        });
++    }
++    pub fn proof(p: usize) {
++        STATE.with_borrow_mut(|m| m.proof = p);
++    }
++    pub fn decline(d: usize) {
++        STATE.with_borrow_mut(|m| m.decline = d);
++    }
++    pub struct Timer(pub usize, pub Instant);
++    impl Drop for Timer {
++        fn drop(&mut self) {
++            let time = self.1.elapsed().as_nanos() as u64;
++            STATE.with_borrow_mut(|m| {
++                if !m.active {
++                    return;
++                }
++                if self.0 < 4 {
++                    m.times[self.0] += time;
++                } else {
++                    let bin = &mut m.rows[m.proof][m.decline];
++                    bin[0] += 1;
++                    bin[1] += time;
++                    for (dst, elapsed) in bin[2..].iter_mut().zip(m.times) {
++                        *dst += elapsed;
++                    }
++                    m.times = [0; 4];
++                    m.proof = 0;
++                    m.decline = 0;
++                }
++            });
++        }
++    }
++    pub fn timer(i: usize) -> Timer {
++        Timer(i, Instant::now())
++    }
++}
+diff --git a/crates/alkat-distributions/src/modeling/regression/gaussian_elimination/contrast.rs b/crates/alkat-distributions/src/modeling/regression/gaussian_elimination/contrast.rs
+index 472fa4c..f1cebb6 100644
+--- a/crates/alkat-distributions/src/modeling/regression/gaussian_elimination/contrast.rs
++++ b/crates/alkat-distributions/src/modeling/regression/gaussian_elimination/contrast.rs
+@@ -170,6 +170,7 @@ impl Shared {
+         root: (f64, &[f64]),
+         bounds: &mut [f64],
+     ) -> Option<f64> {
++        let _bound = alkat_core::model::measurement::timer(0);
+         let prep = self.preparation.bounds(beta, sigma, bounds)?;
+         let compressed = self
+             .root
+@@ -227,10 +228,16 @@ impl Shared {
+             sums[p + 2].total()
+         };
+         let value = logp + mean_value;
++        alkat_core::model::measurement::proof(3);
+         let error = if let Some(region) = &self.envelope
+             && region.covers(beta, sigma, log_sigma, &means, logp, scores)
++            && {
++                alkat_core::model::measurement::proof(2);
++                true
++            }
+             && let Some(noise) = region.with_margin(beta, value, sigma, scores, sums)
+         {
++            alkat_core::model::measurement::proof(1);
+             bounds.copy_from_slice(&region.scores);
+             bounds[p] = noise;
+             region.value
+diff --git a/crates/alkat-runtime/src/session.rs b/crates/alkat-runtime/src/session.rs
+index 8e2422c..293fdfe 100644
+--- a/crates/alkat-runtime/src/session.rs
++++ b/crates/alkat-runtime/src/session.rs
+@@ -838,6 +838,7 @@ impl Session {
+             let cp = self.spec.restart.get(self.slot(id));
+             #[cfg(alkat_l42_joint)]
+             let initializing = Instant::now();
++            alkat_core::model::measurement::start();
+             let chain = {
+                 #[cfg(feature = "tracing")]
+                 let _span = tracing::debug_span!(target: "alkat::session", "initialize", restart = cp.is_some()).entered();
+@@ -932,6 +933,10 @@ impl Session {
+             #[cfg(feature = "tracing")]
+             tracing::debug!(target: "alkat::session", schema_version = 1_u64, event = "sampling_started", warmup_completed = out.warmup_completed);
+             control.update_progress(out);
+-            self.sample(chain, &mut rng, out, window, control, sink)
++            alkat_core::model::measurement::finish("init");
++            alkat_core::model::measurement::start();
++            let result = self.sample(chain, &mut rng, out, window, control, sink);
++            alkat_core::model::measurement::finish("sample");
++            result
+         })
+     }

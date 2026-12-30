@@ -14,7 +14,7 @@ use alkat_core::model::{
 use std::ops::Range;
 mod identity;
 
-/// Alternatives for one posterior. Only Marginal changes the sampler coordinates.
+/// Physical and statistical alternatives for one posterior.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     /// Original graph and all parameters.
@@ -23,6 +23,28 @@ pub enum Method {
     SquareRoot,
     /// Integrate the independent intercepts and conditionally recover their moments.
     Marginal,
+    /// Integrate the intercepts and factor their common-scale contrasts.
+    MarginalSquareRoot,
+}
+
+impl Method {
+    /// Whether the sampler works in the reduced parameter space.
+    pub fn integrates_intercepts(self) -> bool {
+        matches!(self, Self::Marginal | Self::MarginalSquareRoot)
+    }
+
+    /// Whether each call tries a bounded physical replacement.
+    pub fn uses_square_root(self) -> bool {
+        self.strategy() != SamplingStrategy::Authored
+    }
+
+    fn strategy(self) -> SamplingStrategy {
+        match self {
+            Self::Authored | Self::Marginal => SamplingStrategy::Authored,
+            Self::SquareRoot => SamplingStrategy::GroupedNormalV1,
+            Self::MarginalSquareRoot => SamplingStrategy::MarginalNormalV1,
+        }
+    }
 }
 
 /// A function of the original constrained coordinates.
@@ -59,7 +81,7 @@ pub struct Forecast {
     /// Nanoseconds, including cold plan preparation, private setup, complete retries
     /// and one report per draw. Exclude conditional recovery, charged separately.
     pub cost: ExecutionCost,
-    /// Initial and warmup evaluations per chain.
+    /// Initial and warmup evaluation budget per chain.
     pub warmup_evaluations: usize,
     /// Mean full target evaluations per retained draw.
     pub evaluations_per_draw: f64,
@@ -79,7 +101,7 @@ pub struct Request<'a> {
     pub elimination: GroupedNormalEliminationRequest<'a>,
     /// Absolute and relative tolerances for the full density and free scores.
     pub budget: &'a [[f64; 2]],
-    /// Extra numeric workspace per full-model target.
+    /// Extra numeric workspace per physical target, including reduced targets.
     pub workspace_limit: usize,
     /// Maximum cold input rows per proposed implementation.
     pub preparation_limit: usize,
@@ -111,7 +133,12 @@ fn positive(v: f64) -> bool {
 }
 
 impl Forecast {
-    fn estimate(&self, request: Request<'_>, recover: bool) -> Option<Estimate> {
+    fn estimate(
+        &self,
+        request: Request<'_>,
+        recover: bool,
+        initialization_ns: Option<f64>,
+    ) -> Option<Estimate> {
         if self.asymptotic_variance.len() != request.estimands.len()
             || !positive(self.evaluations_per_draw)
             || (recover && !positive(self.recovery_ns))
@@ -131,12 +158,19 @@ impl Forecast {
             draws = draws.max(count(needed)?);
         }
         draws.checked_mul(request.chains)?;
-        let evaluations = self
-            .warmup_evaluations
-            .checked_add(count(draws as f64 * self.evaluations_per_draw)?)?;
+        let retained = count(draws as f64 * self.evaluations_per_draw)?;
+        let evaluations = self.warmup_evaluations.checked_add(retained)?;
         let waves = request.chains.div_ceil(request.parallel_chains);
-        let elapsed_ns = self.cost.total(evaluations, waves, draws)?
-            + self.recovery_ns * draws as f64 * waves as f64;
+        // Keep the entire work forecast for physical preparation, even when
+        // warmup has its own observed price instead of the retained rate.
+        let sampling_ns = match initialization_ns {
+            Some(ns) if positive(ns) && self.warmup_evaluations > 0 => {
+                self.cost.total(retained, waves, draws)? + ns * waves as f64
+            }
+            Some(_) => return None,
+            None => self.cost.total(evaluations, waves, draws)?,
+        };
+        let elapsed_ns = sampling_ns + self.recovery_ns * draws as f64 * waves as f64;
         positive(elapsed_ns).then_some(Estimate {
             draws,
             evaluations,
@@ -181,12 +215,17 @@ pub struct Plan<'a> {
     coefficients: Range<usize>,
     request: Request<'a>,
     slots: Vec<usize>,
-    decisions: [Decision; 3],
+    decisions: [Decision; METHODS.len()],
     selected: usize,
     reduced: Option<Reduced>,
 }
 
-const METHODS: [Method; 3] = [Method::Authored, Method::SquareRoot, Method::Marginal];
+const METHODS: [Method; 4] = [
+    Method::Authored,
+    Method::SquareRoot,
+    Method::Marginal,
+    Method::MarginalSquareRoot,
+];
 
 fn unpriced<'a>(
     original: &'a Executable,
@@ -301,20 +340,34 @@ pub fn prepare<'a>(
 pub fn select<'a>(
     original: &'a Executable,
     request: Request<'a>,
-    forecast: impl FnMut(Method) -> Option<Forecast>,
+    mut forecast: impl FnMut(Method) -> Option<Forecast>,
+) -> Result<Plan<'a>, E> {
+    select_with_initialization(original, request, |m| forecast(m).map(|f| (f, None)))
+}
+
+/// Like [select], with an optional measured per-chain price in nanoseconds
+/// for initialization through adaptation. It replaces the price of
+/// [Forecast::warmup_evaluations] while preserving the evaluation count.
+/// # Errors
+/// Same errors as [select]. A nonpositive or nonfinite price is ineligible.
+pub fn select_with_initialization<'a>(
+    original: &'a Executable,
+    request: Request<'a>,
+    forecast: impl FnMut(Method) -> Option<(Forecast, Option<f64>)>,
 ) -> Result<Plan<'a>, E> {
     let (mut plan, rows, needs_effects) = unpriced(original, request)?;
     let forecasts = METHODS.map(forecast);
     for (decision, input) in plan.decisions.iter_mut().zip(&forecasts) {
-        decision.estimate = input.as_ref().and_then(|f| {
+        decision.estimate = input.as_ref().and_then(|(f, initialization)| {
             f.estimate(
                 request,
-                needs_effects && decision.method == Method::Marginal,
+                needs_effects && decision.method.integrates_intercepts(),
+                *initialization,
             )
         });
     }
     let price = |i: usize| plan.decisions[i].estimate.map(|e| e.elapsed_ns);
-    let mut order = [1, 2];
+    let mut order = [1, 2, 3];
     order.sort_by(|&i, &j| {
         price(i)
             .unwrap_or(f64::INFINITY)
@@ -332,7 +385,7 @@ pub fn select<'a>(
             .compare(estimate, reference)
             .and_then(|()| policy.check(0, rows))
             .map_err(Rejection::Planning)
-            .and_then(|()| plan.admit(i, forecasts[i].as_ref()));
+            .and_then(|()| plan.admit(i, forecasts[i].as_ref().map(|(f, _)| f)));
         if let Err(rejection) = admission {
             plan.decisions[i].rejection = Some(rejection);
         } else {
@@ -345,12 +398,12 @@ pub fn select<'a>(
 
 type Target = TransformedTarget<NativeModel>;
 
-fn installed(report: &LikelihoodPlan) -> bool {
+fn installed(report: &LikelihoodPlan, method: Method) -> bool {
     report.route == LikelihoodRoute::Ordered
         && report
             .decisions
             .iter()
-            .any(|d| d.strategy == Some(SamplingStrategy::GroupedNormalV1) && d.rejection.is_none())
+            .any(|d| d.strategy == Some(method.strategy()) && d.rejection.is_none())
 }
 
 impl<'a> Plan<'a> {
@@ -380,7 +433,7 @@ impl<'a> Plan<'a> {
         &self.decisions[self.selected]
     }
 
-    /// All three prices and reasons for declining alternatives.
+    /// All prices and reasons for declining alternatives.
     pub fn decisions(&self) -> &[Decision] {
         &self.decisions
     }
@@ -398,69 +451,102 @@ impl<'a> Plan<'a> {
         self.reduced.as_ref().map(|r| &r.reconstruction)
     }
 
+    /// Smallest ratio of conditional likelihood precision to prior precision
+    /// across the original intercepts, including unobserved groups.
+    /// This is a design property, not an estimate of sampler efficiency.
+    /// Requires a reduced intercept plan and fixed, representable scales.
+    pub fn minimum_intercept_information(&self) -> Option<f64> {
+        let r = self.reconstruction()?;
+        let (Kernel::Intercept(rows), MarginalScale::Fixed(sigma), MarginalScale::Fixed(tau)) =
+            (&r.kernel, r.residual_scale(), r.effect_scale())
+        else {
+            return None;
+        };
+        let observed = rows.observed_groups.len();
+        if observed < rows.group_count {
+            return Some(0.);
+        }
+        // The last Helmert direction per group carries sqrt(n_g). The
+        // transformed means form a contiguous suffix, so no row scan or
+        // second count table is needed.
+        let mut smallest = f64::INFINITY;
+        for direction in rows.directions.iter().rev().take(observed) {
+            let super::Direction::Mean { root_count } = *direction else {
+                return None;
+            };
+            smallest = smallest.min(root_count);
+        }
+        let ratio = (smallest * (tau / sigma)).powi(2);
+        positive(ratio).then_some(ratio)
+    }
+
     fn admit(&mut self, i: usize, forecast: Option<&Forecast>) -> Result<(), Rejection> {
         if self.selected != 0 {
             return Err(Rejection::Planning(SamplingRejection::Cost));
         }
-        match self.decisions[i].method {
-            Method::SquareRoot => {
-                let (_, report) = self
-                    .install(i)
-                    .map_err(|_| Rejection::Planning(SamplingRejection::Preparation))?;
-                if !installed(&report) {
-                    return Err(Rejection::Planning(
-                        report
-                            .decisions
-                            .iter()
-                            .find_map(|d| d.rejection)
-                            .unwrap_or(SamplingRejection::Boundary),
-                    ));
-                }
+        let method = self.decisions[i].method;
+        if method.integrates_intercepts() {
+            let (model, reconstruction) =
+                plan_grouped_normal_elimination(self.original, self.request.elimination)
+                    .map_err(Rejection::Elimination)?;
+            // A flat pilot may indicate a stuck chain. Only an unobserved
+            // intercept has a guaranteed zero conditional mean. Its second
+            // moment is constant only for a fixed prior scale.
+            if forecast.is_some_and(|f| {
+                f.asymptotic_variance.iter().enumerate().any(|(index, &v)| {
+                    v == 0.
+                        && !constant_moment(
+                            &reconstruction,
+                            self.slots[index],
+                            self.request.estimands[index].moment,
+                        )
+                })
+            }) {
+                self.decisions[i].estimate = None;
+                return Err(Rejection::Planning(SamplingRejection::UnknownCost));
             }
-            Method::Marginal => {
-                let (model, reconstruction) =
-                    plan_grouped_normal_elimination(self.original, self.request.elimination)
-                        .map_err(Rejection::Elimination)?;
-                // A flat pilot may indicate a stuck chain. Only an unobserved
-                // intercept has a guaranteed zero conditional mean. Its second
-                // moment is constant only for a fixed prior scale.
-                if forecast.is_some_and(|f| {
-                    f.asymptotic_variance.iter().enumerate().any(|(index, &v)| {
-                        v == 0.
-                            && !constant_moment(
-                                &reconstruction,
-                                self.slots[index],
-                                self.request.estimands[index].moment,
-                            )
-                    })
-                }) {
-                    self.decisions[i].estimate = None;
-                    return Err(Rejection::Planning(SamplingRejection::UnknownCost));
-                }
-                let block = self
-                    .original
-                    .layout()
-                    .blocks()
-                    .iter()
-                    .find(|b| b.constrained_range() == reconstruction.effects)
-                    .ok_or(Rejection::Elimination(E::Shape))?;
-                self.reduced = Some(Reduced {
-                    executable: model.into_executable(),
-                    reconstruction,
-                    free_effects: block.unconstrained_range(),
+            let block = self
+                .original
+                .layout()
+                .blocks()
+                .iter()
+                .find(|b| b.constrained_range() == reconstruction.effects)
+                .ok_or(Rejection::Elimination(E::Shape))?;
+            self.reduced = Some(Reduced {
+                executable: model.into_executable(),
+                reconstruction,
+                free_effects: block.unconstrained_range(),
+            });
+        }
+        if method.uses_square_root() {
+            let result = self
+                .install(i)
+                .map_err(|_| Rejection::Planning(SamplingRejection::Preparation))
+                .and_then(|(_, report)| {
+                    if installed(&report, method) {
+                        Ok(())
+                    } else {
+                        Err(Rejection::Planning(
+                            report
+                                .decisions
+                                .iter()
+                                .find_map(|d| d.rejection)
+                                .unwrap_or(SamplingRejection::Boundary),
+                        ))
+                    }
                 });
+            if result.is_err() {
+                // A failed reduced installation must never leak its chart or
+                // recovery into a later full-coordinate candidate.
+                self.reduced = None;
             }
-            Method::Authored => unreachable!(),
+            return result;
         }
         Ok(())
     }
 
     fn install(&self, i: usize) -> Result<(Target, LikelihoodPlan), ModelError<E>> {
-        let strategy = if self.decisions[i].method == Method::SquareRoot {
-            SamplingStrategy::GroupedNormalV1
-        } else {
-            SamplingStrategy::Authored
-        };
+        let strategy = self.decisions[i].method.strategy();
         let calls = self.decisions[i].estimate.map_or(0, |e| e.evaluations);
         // Keep the density entry and the surviving free score tolerances.
         let mut projected;
@@ -480,12 +566,12 @@ impl<'a> Plan<'a> {
     }
 
     /// Construct a private target and its live physical execution report.
-    /// The marginal arm uses the original evaluator of its reduced graph.
+    /// Each bounded method retries its own original graph on a numerical decline.
     /// # Errors
     /// Fails if the frozen implementation could not be installed.
     pub fn target_with_plan(&self) -> Result<(Target, LikelihoodPlan), ModelError<E>> {
         let (target, plan) = self.install(self.selected)?;
-        if self.selected().method == Method::SquareRoot && !installed(&plan) {
+        if self.selected().method.uses_square_root() && !installed(&plan, self.selected().method) {
             return Err(ModelError::Evaluation(
                 alkat_core::target::EvaluationError::Model(E::ContextMismatch),
             ));
@@ -538,6 +624,7 @@ pub struct Reporter<'a> {
     constrained: Vec<f64>,
     scratch: Vec<f64>,
     recovery: Option<GroupedNormalRecovery<'a>>,
+    fixed: Option<super::recovery::FixedMoments<'a>>,
     means: Vec<f64>,
     variances: Vec<f64>,
     staged: Vec<f64>,
@@ -552,7 +639,11 @@ impl Plan<'_> {
         let layout = model.layout();
         let effects = self.reconstruction().filter(|_| self.requires_recovery());
         let n = effects.map_or(0, |r| r.effects.len());
+        let mut variances = vec![0.; n];
+        let fixed = effects
+            .and_then(|r| super::recovery::FixedMoments::prepare(r, &self.slots, &mut variances));
         Ok(Reporter {
+            fixed,
             plan: self,
             constrained: vec![
                 0.;
@@ -572,7 +663,7 @@ impl Plan<'_> {
             ],
             recovery: effects.map(|r| r.recovery(model)).transpose()?,
             means: vec![0.; n],
-            variances: vec![0.; n],
+            variances,
             staged: vec![0.; self.slots.len()],
         })
     }
@@ -585,8 +676,12 @@ impl Reporter<'_> {
     /// An invalid free point or nonfinite moment returns no partial report.
     pub fn evaluate(&mut self, free: &[f64]) -> Result<&[f64], E> {
         let point = if let Some(recovery) = &mut self.recovery {
-            recovery.moments(free, &mut self.means, &mut self.variances)?;
-            recovery.constrained_point()
+            recovery.report(
+                free,
+                &mut self.means,
+                &mut self.variances,
+                self.fixed.as_ref(),
+            )?
         } else {
             self.plan.executable().layout().constrain_values(
                 free,

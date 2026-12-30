@@ -213,7 +213,7 @@
     {
       "path": "crates/alkat-core/src/model/assembly/likelihood/replacement.rs",
       "profile": "research_component",
-      "summary": "Bounded likelihood and score evaluation contract for statistical replacements.",
+      "summary": "Bounded likelihood and score evaluation with retained-factor replay for paired roots and explicit direct-input primitive replacements.",
       "promotion_gate": "Validate bounds, fallback and combined replacement behavior against the authored graph."
     },
     {
@@ -643,7 +643,7 @@
     {
       "path": "crates/alkat-distributions/src/modeling/regression/gaussian_elimination/planning.rs",
       "profile": "research_component",
-      "summary": "Explicit grouped Normal posterior planning at matched original-coordinate moment precision, with conditional recovery costs and physical execution reports.",
+      "summary": "Explicit grouped Normal planning with bounded square roots, conditional recovery costs, matched moment precision and minimum intercept information for fixed scales.",
       "promotion_gate": "Validate pilot transfer, full session timing and recovery across independent workloads before automatic selection."
     },
     {
@@ -1290,14 +1290,26 @@
     {
       "path": "crates/alkat/src/grouped_session.rs",
       "profile": "research_component",
-      "summary": "Explicit frozen grouped Gaussian HMC session with checkpoint replay and named posterior reporting.",
+      "summary": "Explicit grouped Gaussian fixed HMC and adaptive NUTS session with checkpoint continuation and cumulative precision checks on named posterior estimates.",
       "promotion_gate": "Validate a broader set of estimands, samplers and independent scientific workflows."
+    },
+    {
+      "path": "crates/alkat/src/grouped_session/kernel.rs",
+      "profile": "research_component",
+      "summary": "Grouped session policy for fixed HMC and native NUTS with finite covariance adaptation, bounded trajectories and measured initialization.",
+      "promotion_gate": "Verify warmup costs, replay and precision under additional model families and independent engines."
     },
     {
       "path": "crates/alkat/src/grouped_session/pilot.rs",
       "profile": "research_component",
-      "summary": "Sequential grouped Gaussian HMC pilots with evaluation and duration limits, estimator-specific error forecasts and complete calibration charges.",
+      "summary": "Sequential grouped Gaussian HMC and NUTS pilots with optional scheduling from group information, bounded checkpoint continuation and estimator-specific precision forecasts.",
       "promotion_gate": "Demonstrate reliable time to precision on held-out workloads and machines under the declared diagnostic gates."
+    },
+    {
+      "path": "crates/alkat/src/grouped_session/screen.rs",
+      "profile": "research_component",
+      "summary": "Grouped Gaussian gradient probes and measured prefix costs to price a challenger and one optional pilot extension against expected production work.",
+      "promotion_gate": "Demonstrate reliable pilot savings and estimator precision on held-out workloads and machines."
     },
     {
       "path": "crates/alkat/src/lib.rs",

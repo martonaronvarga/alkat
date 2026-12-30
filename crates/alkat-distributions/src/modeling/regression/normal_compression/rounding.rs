@@ -1,6 +1,10 @@
 //! Absolute evaluation error. Each pair bounds the magnitude of the exact
 //! expression and the absolute difference between it and the computed value.
 use super::{CompressedNormal, ReferenceAdmission, up};
+#[cfg(alkat_l42_joint)]
+mod fixed;
+#[cfg(alkat_l42_joint)]
+pub(in crate::modeling::regression) use fixed::FixedNormal;
 
 #[derive(Clone, Copy)]
 struct Rounded {
@@ -8,6 +12,7 @@ struct Rounded {
     error: f64,
 }
 
+#[derive(Clone, Copy)]
 enum Sum {
     Ordered,
     Compensated,
@@ -67,9 +72,36 @@ impl Rounded {
         let n = f64::from(count);
         let magnitude = up(n * self.magnitude);
         let mass = up(n * up(self.magnitude + self.error));
+        self.reduce(n, kind, magnitude, mass, up(n * self.error))
+    }
+
+    // A response and the individual predictor products need not have
+    // comparable magnitudes. Charge each absolute contribution once.
+    // Keep the peak for a single head residual and for the FMA bound.
+    fn products(terms: impl Iterator<Item = Self>) -> Self {
+        let mut peak = Self::ZERO;
+        let mut total = Self::ZERO;
+        let mut n = 0_u32;
+        for term in terms {
+            peak = peak.covering(term);
+            total.magnitude = up(total.magnitude + term.magnitude);
+            total.error = up(total.error + term.error);
+            n += 1;
+        }
+        peak.reduce(
+            f64::from(n),
+            Sum::Products,
+            total.magnitude,
+            up(total.magnitude + total.error),
+            total.error,
+        )
+    }
+
+    // self bounds each term. The last three arguments bound the sums
+    // of absolute exact terms, rounded terms and individual errors.
+    fn reduce(self, n: f64, kind: Sum, magnitude: f64, mass: f64, mut error: f64) -> Self {
         let head = up(2. * mass);
         let residual = round(up(head + up(self.magnitude + self.error)));
-        let mut error = up(n * self.error);
         if matches!(kind, Sum::Ordered) {
             return Self {
                 magnitude,
@@ -143,6 +175,19 @@ pub(in crate::modeling::regression) fn seeded_difference(value: f64, error: f64,
     }
 }
 
+/// Peak magnitudes of the identical, rounded group-mean terms. The two
+/// reductions can differ even when each individual term is unchanged.
+#[cfg(alkat_l42_joint)]
+#[derive(Default)]
+pub(in crate::modeling::regression) struct MeanTerms {
+    pub(in crate::modeling::regression) rows: u32,
+    pub(in crate::modeling::regression) design: f64,
+    pub(in crate::modeling::regression) value: f64,
+    pub(in crate::modeling::regression) location: f64,
+    pub(in crate::modeling::regression) width: f64,
+    pub(in crate::modeling::regression) weight: f64,
+}
+
 impl ReferenceAdmission {
     /// Bounds the ordered, divided fused row evaluator against the same
     /// real-arithmetic density and gradient as the authored reference.
@@ -187,8 +232,12 @@ impl ReferenceAdmission {
     }
 
     fn row_rounding(&self, predictor: Rounded, sigma: f64, log_scale: f64) -> [Rounded; 3] {
+        let z = Rounded::exact(self.response).add(predictor).divide(sigma);
+        Self::normal_rounding(z, sigma, log_scale)
+    }
+
+    fn normal_rounding(z: Rounded, sigma: f64, log_scale: f64) -> [Rounded; 3] {
         let exact = Rounded::exact;
-        let z = exact(self.response).add(predictor).divide(sigma);
         let location = z.divide(sigma);
         let scale = z.mul(z).add(exact(1.)).divide(sigma);
         let normal = exact(0.5 * crate::scalar::LN_TAU);
@@ -198,6 +247,49 @@ impl ReferenceAdmission {
             .add(exact(log_scale.abs()))
             .add(normal);
         [value, location, scale]
+    }
+
+    /// Compare the authored single stream with a rounded root plus a
+    /// separately compensated mean stream. Root preparation and evaluation
+    /// errors are charged by the caller. The tau stream is unchanged.
+    #[cfg(alkat_l42_joint)]
+    pub(in crate::modeling::regression) fn marginal_rounding(
+        &self,
+        beta: &[f64],
+        sigma: f64,
+        log_scale: f64,
+        means: &MeanTerms,
+        root: (f64, &[f64]),
+        errors: &mut [f64],
+    ) -> Option<f64> {
+        let exact = Rounded::exact;
+        let rows = self.rows.checked_add(means.rows)?;
+        // residual() adds the response first, then the negative products.
+        let terms = self
+            .design
+            .iter()
+            .zip(beta)
+            .map(|(&x, &b)| exact(x).mul(exact(b.abs())));
+        let residual = Rounded::products(std::iter::once(exact(self.response)).chain(terms));
+        let [value, location, scale] =
+            Self::normal_rounding(residual.divide(sigma), sigma, log_scale);
+        let regroup = |contrast: Rounded, mean: Rounded, compressed: f64, kind: Sum| {
+            let original = contrast.covering(mean).sum(rows, kind);
+            let candidate = mean.sum(means.rows, kind).add(exact(compressed.abs()));
+            up(original.error + candidate.error)
+        };
+        let (logp, scores) = root;
+        let mean_term = exact(means.design).mul(exact(means.location));
+        for (j, &x) in self.design.iter().enumerate() {
+            let err = regroup(exact(x).mul(location), mean_term, scores[j], Sum::Products);
+            errors[j] = up(errors[j] + err);
+        }
+        // Contrasts use add and means use add_product. Products also
+        // encloses plain compensated additions (zero product residual).
+        let p = beta.len();
+        let width = exact(means.width).mul(exact(means.weight));
+        errors[p] = up(errors[p] + regroup(scale, width, scores[p], Sum::Products));
+        Some(regroup(value, exact(means.value), logp, Sum::Compensated))
     }
 
     pub(in crate::modeling::regression) fn add_rounding(
@@ -269,6 +361,18 @@ impl CompressedNormal {
         log_scale: f64,
         errors: &mut [f64],
     ) -> f64 {
+        self.root_rounding::<false>(beta, sigma, log_scale, errors)
+    }
+
+    // The marginal likelihood reuses this calculation over a parameter
+    // box, so it can afford individual bounds for the triangular dots.
+    pub(in crate::modeling::regression) fn root_rounding<const INDIVIDUAL: bool>(
+        &self,
+        beta: &[f64],
+        sigma: f64,
+        log_scale: f64,
+        errors: &mut [f64],
+    ) -> f64 {
         let p = self.columns;
         let width = p + 1;
         let exact = Rounded::exact;
@@ -276,11 +380,19 @@ impl CompressedNormal {
         let mut z = [Rounded::ZERO; 65];
         let mut quadratic_term = Rounded::ZERO;
         for (i, (z, row)) in z.iter_mut().zip(self.root.chunks_exact(width)).enumerate() {
-            let mut term = exact(row[p].abs());
-            for (&x, &b) in row[..p].iter().zip(beta).skip(i) {
-                term = term.covering(exact(x.abs()).mul(exact(b.abs())));
-            }
-            *z = term.sum((width - i) as u32, Sum::Products).mul(inverse);
+            let response = exact(row[p].abs());
+            let products = row[i..p]
+                .iter()
+                .zip(&beta[i..])
+                .map(|(&x, &b)| exact(x.abs()).mul(exact(b.abs())));
+            let residual = if INDIVIDUAL {
+                Rounded::products(std::iter::once(response).chain(products))
+            } else {
+                products
+                    .fold(response, Rounded::covering)
+                    .sum((width - i) as u32, Sum::Products)
+            };
+            *z = residual.mul(inverse);
             quadratic_term = quadratic_term.covering(exact(0.5).mul(*z).mul(*z));
         }
         let quadratic = quadratic_term.sum(width as u32, Sum::Products);

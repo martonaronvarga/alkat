@@ -18,6 +18,10 @@ use alkat_core::{
 use alkat_math::numeric::CompensatedSum;
 use std::{ops::Range, sync::Arc};
 #[cfg(alkat_l42_joint)]
+mod contrast;
+#[cfg(all(test, alkat_l42_joint))]
+mod contrast_probe;
+#[cfg(alkat_l42_joint)]
 pub mod planning;
 mod recovery;
 pub use recovery::{GroupedNormalRecovery, PredictionGroup};
@@ -336,6 +340,8 @@ fn lower_grouped_normal(
             effects.len(),
             columns,
         )?;
+        #[cfg(alkat_l42_joint)]
+        let rows = rows.with_scales(residual_scale, effect_scales[0]);
         let factor = plan.builder.primitive(&inputs, rows.clone())?;
         (factor, Kernel::Intercept(rows), Arc::clone(indices))
     };
@@ -439,6 +445,12 @@ enum Direction {
     Mean { root_count: f64 },
 }
 
+fn mean_scale(sigma: f64, tau: f64, root_count: f64) -> (f64, [f64; 2]) {
+    let projected_tau = root_count * tau;
+    let scale = sigma.hypot(projected_tau);
+    (scale, [sigma / scale, (projected_tau / scale) * root_count])
+}
+
 #[derive(Clone)]
 struct MarginalRows {
     // Last entry of each transformed row is the response.
@@ -448,6 +460,8 @@ struct MarginalRows {
     observed_groups: Arc<[usize]>,
     columns: usize,
     group_count: usize,
+    #[cfg(alkat_l42_joint)]
+    fixed_scales: Option<[f64; 2]>,
 }
 
 struct MarginalWorkspace {
@@ -477,6 +491,10 @@ impl OperationDescriptor for MarginalRows {
             },
             |this, point, gradient, work| this.evaluate(point, gradient, &mut work.sums),
         );
+        #[cfg(alkat_l42_joint)]
+        {
+            rules.sampling = Some(contrast::prepare);
+        }
         rules.batch_workspace = |this| MarginalWorkspace {
             sums: vec![CompensatedSum::default(); this.columns + 3],
             groups: vec![CompensatedSum::default(); this.group_count],
@@ -485,7 +503,7 @@ impl OperationDescriptor for MarginalRows {
             units: self.observed_groups.len(),
             evaluate: |this, point, out, work| {
                 work.groups.fill(CompensatedSum::default());
-                this.components(point, &mut work.sums, |group, value| {
+                this.components(point, &mut work.sums, 0, |group, value, _| {
                     work.groups[group].add(value)
                 })?;
                 for (value, &group) in out.iter_mut().zip(this.observed_groups.iter()) {
@@ -499,6 +517,14 @@ impl OperationDescriptor for MarginalRows {
 }
 
 impl MarginalRows {
+    #[cfg(alkat_l42_joint)]
+    fn with_scales(mut self, sigma: MarginalScale, tau: MarginalScale) -> Self {
+        if let (MarginalScale::Fixed(s), MarginalScale::Fixed(t)) = (sigma, tau) {
+            self.fixed_scales = Some([s, t]);
+        }
+        self
+    }
+
     fn prepare(
         design: &[f64],
         events: &[f64],
@@ -561,6 +587,8 @@ impl MarginalRows {
             observed_groups: observed_groups.into(),
             columns,
             group_count,
+            #[cfg(alkat_l42_joint)]
+            fixed_scales: None,
         })
     }
 
@@ -570,7 +598,7 @@ impl MarginalRows {
         gradient: &mut [f64],
         sums: &mut [CompensatedSum],
     ) -> Result<f64, E> {
-        self.components(point, sums, |_, _| {})?;
+        self.components(point, sums, 0, |_, _, _| {})?;
         let (scores, total) = sums.split_at(self.columns + 2);
         for (out, sum) in gradient.iter_mut().zip(scores) {
             *out = sum.total();
@@ -582,7 +610,8 @@ impl MarginalRows {
         &self,
         point: &[f64],
         sums: &mut [CompensatedSum],
-        mut visit: impl FnMut(usize, f64),
+        first: usize,
+        mut visit: impl FnMut(usize, f64, [f64; 3]),
     ) -> Result<(), E> {
         let (beta, scales) = point.split_at(self.columns);
         let [sigma, tau] = *scales else {
@@ -593,36 +622,26 @@ impl MarginalRows {
         let log_sigma = normal_scale_log(sigma);
         sums.fill(CompensatedSum::default());
         let (beta_scores, scale_scores) = sums.split_at_mut(self.columns);
-        for ((row, direction), &group) in self
-            .rows
+        for ((row, direction), &group) in self.rows[first * (self.columns + 1)..]
             .chunks_exact(self.columns + 1)
-            .zip(self.directions.iter())
-            .zip(self.group_indices.iter())
+            .zip(self.directions[first..].iter())
+            .zip(self.group_indices[first..].iter())
         {
             let residual = residual(row, beta);
-            let (value, [event_score, _, _]) = match *direction {
+            let ((value, [event_score, _, width_score]), weight) = match *direction {
                 Direction::Contrast => {
                     let result = contrast
                         .log_prob_event_parameter_scores_prepared(residual, log_sigma)
                         .map_err(|_| E::Numerical)?;
                     scale_scores[0].add(result.1[2]);
-                    result
+                    (result, 1.)
                 }
                 Direction::Mean { root_count } => {
-                    let projected_tau = root_count * tau;
-                    let scale = sigma.hypot(projected_tau);
-                    let law = Normal::new(0., scale).map_err(|_| E::Numerical)?;
-                    let result = law
-                        .log_prob_event_parameter_scores(residual)
-                        .map_err(|_| E::Numerical)?;
-                    let score = result.1[2];
-                    scale_scores[0].add_product(score, sigma / scale);
-                    scale_scores[1].add_product(score, (projected_tau / scale) * root_count);
-                    result
+                    mean_component(sigma, tau, root_count, residual, scale_scores)?
                 }
             };
             scale_scores[2].add(value);
-            visit(group, value);
+            visit(group, value, [event_score, width_score, weight]);
             for (sum, &design) in beta_scores.iter_mut().zip(row) {
                 sum.add_product(-event_score, design);
             }
@@ -632,4 +651,25 @@ impl MarginalRows {
         }
         Ok(())
     }
+}
+
+// Both the ordinary marginal and the ordered packet path retain these
+// scale derivatives in observed group order.
+#[inline]
+fn mean_component(
+    sigma: f64,
+    tau: f64,
+    root_count: f64,
+    residual: f64,
+    scale_scores: &mut [CompensatedSum],
+) -> Result<((f64, [f64; 3]), f64), E> {
+    let (scale, [weight, effect]) = mean_scale(sigma, tau, root_count);
+    let law = Normal::new(0., scale).map_err(|_| E::Numerical)?;
+    let result = law
+        .log_prob_event_parameter_scores(residual)
+        .map_err(|_| E::Numerical)?;
+    let score = result.1[2];
+    scale_scores[0].add_product(score, weight);
+    scale_scores[1].add_product(score, effect);
+    Ok((result, weight))
 }

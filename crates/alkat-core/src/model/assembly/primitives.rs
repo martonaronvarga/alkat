@@ -3,6 +3,8 @@
 //! Descriptors and signatures are cold immutable data. Their presence is not a
 //! proof of normalization, a generative ordering, or support for another backend.
 use super::{AssemblyError, ModelBuilder, Op, Value};
+#[cfg(alkat_l42_joint)]
+use super::{LikelihoodSamplingRequest, PreparedLikelihoodSampling};
 use crate::distribution::{EventShape, ReferenceMeasure, Support};
 use std::{any::Any, sync::Arc};
 
@@ -219,6 +221,12 @@ pub struct NativeRules<D: OperationDescriptor> {
     pub preparation: Option<ScalarPreparation<D>>,
     /// Optional exact workspace specialization. Scalar preparation takes precedence.
     pub reuse: Option<NativeReuse<WorkspaceFactory<D>>>,
+    /// Optional bounded ordered sampling rule in primitive argument order.
+    /// Include private argument and score storage in the rule's workspace.
+    #[cfg(alkat_l42_joint)]
+    #[doc(hidden)]
+    pub sampling:
+        Option<fn(&D, LikelihoodSamplingRequest<'_>) -> Option<PreparedLikelihoodSampling>>,
     /// Explicit conditional row reporting.
     pub batch: Option<BatchRule<D>>,
     /// Trusted source lowering, independently optional from native evaluation.
@@ -239,6 +247,8 @@ impl<D: OperationDescriptor> NativeRules<D> {
             evaluate,
             preparation: None,
             reuse: None,
+            #[cfg(alkat_l42_joint)]
+            sampling: None,
             batch: None,
             source: None,
         }
@@ -340,6 +350,8 @@ impl<P: OperationDescriptor> BatchRule<P> {
 /// Cold metadata with recoverable typed descriptor and immutable captured data.
 #[derive(Clone)]
 pub struct PrimitiveMetadata {
+    #[cfg(alkat_l42_joint)]
+    pub(super) sampling: Option<Arc<PrimitivePreparation>>,
     pub(super) reuse: Option<NativeReuse<Arc<super::CallbackFactory>>>,
     pub(super) signature: PrimitiveSignature,
     pub(super) descriptor: Arc<dyn Any + Send + Sync>,
@@ -347,6 +359,9 @@ pub struct PrimitiveMetadata {
     pub(super) preparation: Option<super::prepare::Rule>,
     pub(super) source_gradient: Option<Arc<super::SourceGradientCallback>>,
 }
+#[cfg(alkat_l42_joint)]
+type PrimitivePreparation =
+    dyn Fn(LikelihoodSamplingRequest<'_>) -> Option<PreparedLikelihoodSampling> + Send + Sync;
 impl PrimitiveMetadata {
     /// Validated argument layout and declared probability semantics.
     pub fn signature(&self) -> &PrimitiveSignature {
@@ -391,6 +406,8 @@ impl Registration {
             evaluate,
             preparation,
             reuse,
+            #[cfg(alkat_l42_joint)]
+            sampling,
             batch,
             source,
         } = rules;
@@ -474,6 +491,13 @@ impl Registration {
         });
         Ok(Self {
             metadata: PrimitiveMetadata {
+                #[cfg(alkat_l42_joint)]
+                sampling: sampling.map(|rule| {
+                    let descriptor = Arc::clone(&descriptor);
+                    Arc::new(move |request: LikelihoodSamplingRequest<'_>| {
+                        rule(&descriptor, request)
+                    }) as Arc<PrimitivePreparation>
+                }),
                 reuse,
                 signature,
                 descriptor,

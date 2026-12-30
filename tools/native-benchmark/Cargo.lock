@@ -140,6 +140,7 @@ version = "0.2.0"
 dependencies = [
  "alkat",
  "allocation-counter",
+ "libm",
  "rayon",
  "serde",
  "serde_json",

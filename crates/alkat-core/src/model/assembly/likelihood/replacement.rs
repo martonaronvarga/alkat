@@ -1,4 +1,4 @@
-//! Opt-in substitution of a checked, adjacent pair of likelihood roots.
+//! Opt-in substitution of checked likelihood roots with ordered replay.
 use super::*;
 
 /// A binding-specific kernel. Returns the joint value, its absolute error
@@ -12,6 +12,100 @@ pub type BoundedPatternEvaluation =
     dyn Fn(&[f64], f64, &mut [f64], &mut [f64], &mut [f64]) -> Option<(f64, f64, f64)> + Send;
 
 impl Executable {
+    // Only a single, unit-seeded factor can write the replacement locals.
+    // No retained expression may read that factor, even indirectly. Replaying
+    // an opaque primitive on a failed attempt would be observable.
+    #[cfg(alkat_l42_joint)]
+    pub(super) fn primitive_cut(
+        &self,
+        factor: usize,
+        replay_safe: fn(&PrimitiveMetadata) -> bool,
+    ) -> bool {
+        self.likelihood_sampling_charts()
+            && self
+                .retained_factors()
+                .iter()
+                .filter(|&&n| n == factor)
+                .count()
+                == 1
+            && self.nodes.iter().enumerate().all(|(node, op)| {
+                if self.active_nodes.as_ref().is_some_and(|mask| !mask[node]) {
+                    return true;
+                }
+                match op {
+                    Op::Parameter(_) | Op::Constant(_) => true,
+                    Op::Factor { inputs, .. } => {
+                        inputs
+                            .iter()
+                            .all(|&i| matches!(self.nodes[i], Op::Parameter(_) | Op::Constant(_)))
+                            && (node == factor
+                                || self
+                                    .primitives
+                                    .binary_search_by_key(&node, |&(n, _)| n)
+                                    .is_ok_and(|i| replay_safe(&self.primitives[i].1)))
+                    }
+                    _ => false,
+                }
+            })
+    }
+
+    #[cfg(alkat_l42_joint)]
+    pub(super) fn attach_primitive(
+        target: &mut SamplingTarget,
+        budget: &[[f64; 2]],
+        factor: usize,
+        kernel: Box<BoundedLikelihoodEvaluation>,
+    ) {
+        let model = target.model().executable();
+        let Op::Factor { inputs, .. } = &model.nodes[factor] else {
+            unreachable!("checked primitive")
+        };
+        let mut skip = vec![false; model.nodes.len()];
+        skip[factor] = true;
+        let mut args = vec![0.; inputs.len()];
+        let mut scores = vec![0.; inputs.len()];
+        let mut bounds = vec![0.; inputs.len()];
+        Self::attach_cut(
+            target,
+            budget,
+            move |model, work, point, gradient, errors| {
+                let Op::Factor { inputs, start, .. } = &model.nodes[factor] else {
+                    return None;
+                };
+                model.forward_retained(point, work, &skip)?;
+                for (arg, &node) in args.iter_mut().zip(inputs.iter()) {
+                    *arg = work.values[node];
+                }
+                scores.fill(f64::NAN);
+                bounds.fill(f64::NAN);
+                let (value, error) = kernel(&args, &mut scores, &mut bounds)?;
+                work.values[factor] = value;
+                let total = bounded_replacement_sum(
+                    model,
+                    work,
+                    factor,
+                    Enclosure::from_error(value, error)?,
+                )?;
+                bounded_reverse_with_locals(
+                    model,
+                    work,
+                    gradient,
+                    errors,
+                    |endpoint, locals| {
+                        for ((dst, &x), &err) in
+                            locals[*start..].iter_mut().zip(&scores).zip(&bounds)
+                        {
+                            *dst = Enclosure::from_error(x, err)?.endpoint(x, endpoint);
+                        }
+                        Some(())
+                    },
+                    |_, _, _| Err(AssemblyError::Shape),
+                )?;
+                Some(total)
+            },
+        );
+    }
+
     pub(super) fn attach_cut(
         target: &mut crate::model::TransformedTarget<crate::model::assembly::NativeModel>,
         budget: &[[f64; 2]],

@@ -40,6 +40,8 @@ type GroupedCut = (Box<[bool]>, Box<[Vec<(usize, usize)>]>);
 
 enum SamplingExecution {
     Native(usize, Arc<super::CallbackFactory>),
+    #[cfg(alkat_l42_joint)]
+    Primitive(usize, Box<BoundedLikelihoodEvaluation>),
     Pattern(Box<SamplingTarget>),
     Isolated(Box<BoundedLikelihoodEvaluation>),
     Ordered(OrderedExecution),
@@ -200,17 +202,7 @@ impl OrderedExecution {
         model.forward_retained(point, work, &self.removed)?;
         work.values[self.factor] = value;
 
-        let total = bounded_factor_sum(model.retained_factors().iter().map(|&node| {
-            let value = work.values[node];
-            (
-                value,
-                if node == self.factor {
-                    density
-                } else {
-                    Enclosure::exact(value)
-                },
-            )
-        }))?;
+        let total = bounded_replacement_sum(model, work, self.factor, density)?;
         bounded_reverse(model, work, gradient, errors, |node, endpoint, adjoints| {
             for &(parameter, slot) in &self.writes[node] {
                 adjoints[parameter] += Enclosure::from_error(scores[slot], bounds[slot])
@@ -221,6 +213,25 @@ impl OrderedExecution {
         })?;
         Some(total)
     }
+}
+
+fn bounded_replacement_sum(
+    model: &Executable,
+    work: &PlanWorkspace,
+    factor: usize,
+    density: Enclosure,
+) -> Option<(f64, f64)> {
+    bounded_factor_sum(model.retained_factors().iter().map(|&node| {
+        let value = work.values[node];
+        (
+            value,
+            if node == factor {
+                density
+            } else {
+                Enclosure::exact(value)
+            },
+        )
+    }))
 }
 
 fn bounded_factor_sum(terms: impl Iterator<Item = (f64, Enclosure)>) -> Option<(f64, f64)> {
@@ -255,9 +266,21 @@ fn bounded_reverse(
     work: &mut PlanWorkspace,
     gradient: &mut [f64],
     errors: &mut [f64],
+    write: impl FnMut(usize, Option<bool>, &mut [f64]) -> Result<(), AssemblyError>,
+) -> Option<()> {
+    bounded_reverse_with_locals(model, work, gradient, errors, |_, _| Some(()), write)
+}
+
+fn bounded_reverse_with_locals(
+    model: &Executable,
+    work: &mut PlanWorkspace,
+    gradient: &mut [f64],
+    errors: &mut [f64],
+    local: impl Fn(Option<bool>, &mut [f64]) -> Option<()>,
     mut write: impl FnMut(usize, Option<bool>, &mut [f64]) -> Result<(), AssemblyError>,
 ) -> Option<()> {
     for endpoint in [None, Some(false), Some(true)] {
+        local(endpoint, &mut work.locals)?;
         work.adjoints.fill(0.);
         work.gradient.fill(0.);
         for &node in model.retained_factors() {
@@ -1098,6 +1121,12 @@ impl Executable {
                 model.workspace.get_mut().work.callbacks[slot] = evaluate;
                 (model.into_target()?, LikelihoodRoute::Native)
             }
+            #[cfg(alkat_l42_joint)]
+            Some(SamplingExecution::Primitive(node, kernel)) => {
+                let mut target = self.into_target()?;
+                Self::attach_primitive(&mut target, budget, node, kernel);
+                (target, LikelihoodRoute::Ordered)
+            }
             Some(SamplingExecution::Pattern(target)) => (*target, LikelihoodRoute::Pattern),
             Some(SamplingExecution::Isolated(kernel)) => {
                 let mut target = self.into_target()?;
@@ -1163,6 +1192,29 @@ impl Executable {
         if native_only {
             request.reject(SamplingRejection::NoRule);
             return None;
+        }
+        #[cfg(alkat_l42_joint)]
+        if request.likelihood_factors == 1
+            && let Some((node, _)) = self
+                .selected_factor_entries()
+                .find(|(_, m)| m.role() == FactorRole::Likelihood)
+            && let Ok(i) = self.primitives.binary_search_by_key(&node, |(id, _)| *id)
+            && let Some(prepare) = &self.primitives[i].1.sampling
+        {
+            request.root = Some(Value {
+                node,
+                owner: self.owner,
+            });
+            let PreparedLikelihoodSampling::Ordered {
+                kernel,
+                replay_safe,
+            } = request.checked(|| prepare(request))?
+            else {
+                return None;
+            };
+            return self
+                .primitive_cut(node, replay_safe)
+                .then_some(SamplingExecution::Primitive(node, kernel));
         }
         if let Some(target) = self.likelihoods.as_deref().and_then(|candidates| {
             candidates.iter().find_map(|candidate| {

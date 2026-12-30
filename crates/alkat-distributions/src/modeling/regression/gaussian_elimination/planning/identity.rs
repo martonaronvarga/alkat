@@ -42,6 +42,7 @@ impl Plan<'_> {
             Method::Authored => 0,
             Method::SquareRoot => 1,
             Method::Marginal => 2,
+            Method::MarginalSquareRoot => 3,
         }]);
         let original = self.original;
         let (root, _, predictor) = grouped_normal_root(original)?;

@@ -1171,6 +1171,7 @@ priors, protected outputs, model dependencies and preparation limits.
 | `Authored` | All original free parameters | Squared sampled effect |
 | `SquareRoot` | Same full parameterization with bounded grouped sufficient statistics | Squared sampled effect |
 | `Marginal` | Surviving free parameters after integrating the intercepts | Squared conditional mean plus conditional variance |
+| `MarginalSquareRoot` | Same reduced parameters with a shared square root for within-group contrasts | Squared conditional mean plus conditional variance |
 
 For `Moment::PredictiveMean { row }`, name the intercept of the group
 that supplied that zero-based design row. This estimates the expected
@@ -1219,22 +1220,112 @@ let contributions = report.evaluate(&draw.position)?;
 any integrated intercepts. Keep one reporter per chain. In a session use
 `|_| plan.target()` as the target factory. Inspect `plan.decisions()`
 for prices and rejections. The physical report identifies the installed
-graph and counts accepted replacements and retries. The marginal graph
-uses its own reference evaluator. The choice is fixed for this binding.
+graph and counts accepted replacements and retries. Each replacement
+retries the reference evaluator in its own coordinates. The choice is fixed for this binding.
 Replan after rebinding.
 
 The explicit full-model `SamplingStrategy::GroupedNormalV1` uses the
 existing bounded evaluator on additional shapes. All graph, numerical,
 matrix, workspace and fallback checks remain active. Providing a price
 alone leaves the automatic shape and reuse thresholds unchanged.
-The [facade test](../crates/alkat/tests/grouped_plan.rs) exercises all
-three targets and the original-coordinate reports in HMC sessions.
+The [facade tests](../crates/alkat/tests/grouped_plan.rs) cover the
+posterior density, scores, reconstruction and sampling.
+
+##### Share one factorization across Gaussian contrasts
+
+For `N` observations in `G` observed groups, integrating independent
+intercepts leaves `N - G` orthogonal within-group contrasts with common
+standard deviation σ. Each remaining mean direction has standard
+deviation `hypot(σ, sqrt(group_size) × τ)` for intercept scale τ.
+`Method::MarginalSquareRoot` factors the augmented contrast design and
+response once per target. It evaluates the mean directions with their
+individual scales. Unobserved groups continue to use their prior for
+conditional reports.
+
+This explicit `SamplingStrategy::MarginalNormalV1` requires at most 64
+coefficient columns and at least `max(128, 16 × (columns + 1))` contrasts.
+The reduced target must use identity or scalar positive charts, direct
+parameter or constant inputs and replay-safe Normal factors. Each
+surviving absolute and relative tolerance must be at least `1e-8`.
+The preparation limit counts the full observation rows. The workspace
+estimate includes temporary contrast storage and the root error calculation.
+
+With one coefficient and **two constant scales**, Alkat can also
+prepare the entire marginal as a quadratic. For each transformed row the
+log density is a constant minus half the squared standardized residual.
+The coefficient score is affine and both local scale scores are quadratic
+in the coefficient. At preparation, the checked root supplies the value
+and scores at 0 and ±4. Alkat integrates the affine score from zero to
+retain the normalizing constant and uses the same coefficients for the
+density and force. Three values determine each scale score.
+
+The error bound includes the original row arithmetic, root errors at
+the three points, coefficient formation and polynomial evaluation on
+the entire interval. The last diagonal of the contrast root bounds the
+residual norm from below, so the near-fit screen must pass throughout.
+If certification fails or the coefficient leaves [−4, 4], evaluation
+uses the live root. Sampled scales and wider designs always use that
+path. This interval places no restriction on the posterior.
+
+For sampled scales or multiple columns the live root can share a
+conservative rounding bound across evaluations. The preparation,
+root and summation bounds increase with the magnitudes of their
+inputs. For each contrast residual and triangular root dot product,
+Alkat adds outward bounds on the response and each predictor product
+separately. It retains the largest term for bounding the rounding
+residual of an individual addition or fused multiply-add.
+
+Alkat prepares these bounds using upper limits on the inputs, including
+the reciprocal noise scale. For several coefficients it also retains a
+tighter noise-score bound for the region where every coefficient has
+absolute value at most 0.5. The noise score is sensitive to squared
+residuals. A loose bound matters most where this score is near zero.
+Alkat checks the coefficients, scales, contrast result and mean terms
+at each point. A failed check or insufficient margin in both regions
+triggers a fresh calculation of the bound at that point. These regions
+place no restrictions on the prior. The density, gradient and conditioning
+check always use the current point. The final budget still applies after
+chart conversion and addition of the retained factors. The [width
+comparison](../tools/native-benchmark/README.md#grouped-gaussian-rounding-bounds)
+separates the cost of recalculating a bound from retrying the complete
+target.
+
+For four or more coefficients and at least four observed groups, the
+prepared marginal target can evaluate independent group residuals and
+coefficient scores in parallel with SIMD. Each residual starts with the
+response. Each score accumulates the groups in their original order.
+The same compensated products and scale calculations apply. The extra
+copy of the group means, padded to four groups, must fit in the storage
+released by the temporary contrast arrays. Unsupported lane widths and
+larger allocations keep scalar evaluation. See the [matched precision
+comparison](../tools/native-benchmark/README.md#grouped-fits-at-matched-precision).
+
+The [sampled-scale comparison](../tools/native-benchmark/README.md#grouped-fits-with-two-sampled-scales)
+checks this method against direct evaluation and independent integration.
+Its exceedance probability and quantile each have their own uncertainty
+estimate. A precision check on the slope mean alone cannot certify either.
+
+For fixed intercept and noise scales the moment reporter prepares the
+conditional variances once. It evaluates a group's conditional mean once
+per draw even when several requested statistics use it. It checks that
+skipped groups have representable moments, using full recovery at
+extreme inputs. Conditional draws still recover the full vector.
+
+The evaluator bounds the discrepancy between the stored root and the
+contrast rows, the response-first compensated residuals and both orders
+of accumulating the contrasts and group means. Only means contribute to
+the intercept-scale derivative. Alkat propagates the resulting bounds
+through the retained factor sum, reverse pass and chart pullback. If any
+bound fails, it retries the complete reduced target. Per-group likelihoods
+always use the original rows. Automatic dispatch and optimization
+objectives keep their existing implementations.
 
 #### Measure and resume a grouped HMC session
 
 The joint build offers `alkat::grouped_session` for fixed-trajectory
-HMC without adaptation. Supply initial positions in the original free
-layout, fixed kernel options, a root seed and a content digest covering
+HMC and [adaptive NUTS](#use-adaptive-nuts-for-grouped-models).
+Supply initial positions in the original free
+layout, kernel options, a root seed and a content digest covering
 the whole model, data and build. Include opaque factors and chart settings
 in the digest. The planner also checks the grouped design and data,
 recognized Normal priors, coordinate ranges, report order, moments and
@@ -1269,12 +1360,230 @@ reported series. The inflation factor is a planning choice, with a
 minimum of one. An inconclusive reference retains the authored model.
 Inspect `choice.pilots` for failures and `plan.decisions()` for prices.
 
-All priced options include the time already spent on pilots once, including
-the option to retain the original graph. Compare against `Arm::Authored`
+Use `Arm::Screened` to decide whether to pay for a pair of pilots. The
+screen installs each eligible method and visits every projected chain
+initial three times. Each visit evaluates four target gradients and one
+set of named contributions, without taking any transitions. A physical
+replacement must cover every evaluation. The median round costs, setup
+and installation give fixed-work projections at the pilot and production
+draw counts. The production projection uses `request.minimum_draws`.
+
+The projected savings must cover both pilots, the elapsed screen and
+the requested gain relative to direct execution. If no method qualifies,
+the session keeps the original graph without a forecast. Otherwise the
+original and the lowest-cost qualifier enter the pilot comparison. Only the
+pilot can estimate how integration changes the variance of each reported
+mean. Screening may miss a method whose benefit comes from better mixing.
+Inspect `choice.screens` for coverage, costs and declines. The collective
+evaluation budget must fit all probes and both pilots before work starts.
+
+Use `Arm::ScreenedWithContrasts` to include `MarginalSquareRoot` in the
+screen. It needs room for a fourth set of probes and still runs at most
+two pilots. A rejected contrast preparation leaves the ordinary integrated
+model eligible. Checkpoints distinguish the two reduced implementations.
+
+Every price includes the elapsed screening and pilot time once, even
+when retaining the original graph. Compare against `Arm::Authored`
 separately to find out whether running the pilots paid off. The measured
 cost includes whole-target retries and session diagnostics. The forecast
 extrapolates those costs from the pilot, so always check the final
 diagnostics and `report.precise`.
+
+##### Budget a longer pilot
+
+When a short reference pilot fails mixing checks, use an independent
+estimate of the expected draws to precision to decide how much calibration
+is worth buying. For example, suppose an earlier study with the same
+goals typically took 4,096 draws per chain.
+
+```rust,ignore
+use alkat::grouped_session::{Arm, Budget, measure};
+
+let arm = Arm::Calibrated { first_draws: 256, expected_draws: 4096 };
+let budget = Budget {
+    draws: 1024,
+    evaluations: 24_784,
+    wall: std::time::Duration::from_secs(60),
+    inflation: 1.15,
+};
+let choice = measure(&original, request, protocol, arm, budget)?;
+```
+
+This uses the four-method contrast screen. The expected count must be at
+least the requested minimum. It prices the same work for each method
+during screening only. The first production check still uses the variance
+forecast or the original floor. Set `first_draws` equal to `budget.draws`
+for a single fixed pilot.
+
+With four chains and three integration steps, the example reserves
+192 gradient probes plus two pilots of at most `4 × (2 + 3 × 1024)`
+target calls each. The two calls per chain cover initialization and a
+checkpoint check. Provide at least four draws per segment and room for
+the whole continued pilot in the diagnostic window and collection budget.
+The evaluation cap and cooperative deadline cover the entire comparison.
+
+Only a finite R-hat or ESS miss can trigger one extension per method.
+Alkat charges elapsed calibration, including the failed check, and
+projects the remaining work from the slower of the measured prefix and
+probe rates. It also prices restarting, reporting the combined chains,
+any pending first pilot and production. The same minimum saving against
+direct execution must still hold. Inspect `pilot.continuation` for the
+decision and `pilot.checks` for its evidence.
+
+Continuation resumes all pilot checkpoints. The new segment and the
+combined pilot must pass native coordinate checks. Named reports use the
+combined chains. Divergences, numerical rejections, undefined diagnostics
+and incomplete sessions cannot trigger a retry. A failed reference keeps
+the authored graph. A pilot never supplies production draws.
+
+The `failures` field on a pilot or production check records sampled
+coordinate indices, combined pilot coordinate indices and estimator
+indices in request order. Each carries its diagnostic summary when
+defined. A failed native gate skips named reporting, so an empty
+estimator list alone cannot certify convergence.
+
+##### Choose a pilot from group information
+
+For a centered random-intercept model with fixed residual SD `sigma`
+and prior SD `tau`, a group with few observations can mix slowly in
+the original coordinates. The experimental `Arm::ByInformation` uses
+the weakest group to choose how much pilot work to consider. For each
+group, conditional on the fixed effects, the likelihood contributes
+precision `n_g / sigma²` and the prior contributes `1 / tau²`. The
+rule uses the smallest ratio `n_g × (tau / sigma)²` across all groups.
+An unobserved group has ratio zero.
+
+| Minimum ratio | Pilot schedule |
+| --- | --- |
+| At most 1 | Run to `budget.draws` in one segment |
+| Above 1 and below 4 | Start at `short_draws` and permit one priced extension |
+| At least 4 | Stop at `short_draws` |
+
+Using the preceding 1,024-draw budget, request the rule explicitly.
+
+```rust,ignore
+let arm = Arm::ByInformation { short_draws: 256, expected_draws: 4096 };
+let choice = measure(&original, request, protocol, arm, budget)?;
+println!("Pilot schedule = {:?}", choice.pilot_choice);
+```
+
+The joint planner reads the counts already encoded in a successful
+marginal probe. Inspect its `minimum_information` field. If neither
+marginal probe supplies a finite ratio, for example when a scale is
+sampled, the rule retains the original graph without running pilots.
+The evaluation cap and diagnostic window must accommodate the longest
+schedule including both possible checkpoint checks. Each segment needs
+at least four draws. A resolved choice still needs to clear the cost
+comparison before sampling can begin.
+
+These cutoffs are a heuristic for the [fixed-HMC experiment](../tools/native-benchmark/README.md#testing-pilot-choice-on-new-group-designs).
+The ratio leaves out correlations with other coefficients, sampler
+geometry and step size. Always check actual mixing, precision and the
+cost of all attempts. Automatic dispatch is unchanged.
+
+##### Use adaptive NUTS for grouped models
+
+Use the ordinary session's covariance warmup when the step size or
+metric needs tuning. Each candidate gets independent tuning per chain.
+After selection, production starts from the projected user initials on
+its own random streams. Warmup draws never enter a posterior estimate.
+
+```rust,ignore
+use alkat::{
+    ensemble::Execution,
+    grouped_session::{Arm, Kernel, measure},
+    sampling::{NutsOptions, adapt::MetricKind},
+};
+
+let adaptive = protocol.with_kernel(Kernel::AdaptiveNuts {
+    options: NutsOptions::new(0.1, 8)?,
+    warmup: 512,
+    metric: MetricKind::Diagonal,
+    target: 0.8.try_into()?,
+    screen_steps: 5,
+});
+let choice = measure(&original, request, adaptive, Arm::JointWithContrasts, budget)?;
+let checks = choice.frozen.run_to_precision(8192, Execution::Sequential)?;
+for check in &checks {
+    let work = check.segment.work();
+    println!("{} discarded transitions, {} retained steps",
+             work.warmup, work.retained_steps);
+}
+```
+
+`JointWithContrasts` tries all four methods, including the integrated
+square-root evaluator. `Joint` retains its original three candidates.
+For a screened arm, `screen_steps` prices each warmup and retained
+transition before pilots. It has no effect on a trajectory. To reserve
+a pilot with depth cap `d`, allow up to
+`segments + (warmup + draws) × (2^d − 1)` fused calls per chain.
+Each segment evaluates its starting point. Add all candidate pilots
+and any screen probes to the collective budget.
+
+The grouped route uses diagonal or dense covariance adaptation with
+dual averaging, at least 20 discarded transitions and no step-size
+search. `Evidence::initialization_ns` prices each chain's first point
+and warmup together. The planner uses actual retained leapfrog counts
+and elapsed time for the rest. `grouped_plan::select_with_initialization`
+also accepts this separate price for supplied forecasts. It preserves
+the warmup work count for target preparation.
+
+Resume with the same protocol and the complete ordered checkpoint set.
+Each chain reuses its own frozen metric and step size. A change to the
+initial step, trajectory policy, metric family, acceptance target or
+warmup length invalidates the checkpoint. Warmup divergences and depth
+limits appear separately in `Run::work()`. Any retained divergence or
+depth saturation fails the segment, even outside the diagnostic window.
+See the [adaptive comparison](../tools/native-benchmark/README.md#grouped-selection-with-adaptive-nuts)
+for the tested workloads and gates.
+
+##### Continue to a precision goal
+
+For a bounded run with more than one opportunity to check precision, use
+`run_to_precision` on the frozen selection. Choose the ceiling per chain
+before sampling. This starts fresh production streams and returns one
+entry for every attempted segment.
+
+```rust,ignore
+let checks = frozen.run_to_precision(8192, Execution::Sequential)?;
+for check in &checks {
+    let report = check.cumulative.as_ref().map_err(|e| e.to_string())?;
+    println!("{} draws per chain, precise = {}",
+             check.segment.outcome.plan.draws, report.precise);
+}
+```
+
+The first check uses the selected draw forecast or the requested minimum
+when no forecast is available. If all diagnostics pass but a named MCSE
+exceeds its goal, Alkat resumes from every chain's checkpoint and doubles
+the absolute draw count up to the ceiling. Each segment needs at least four
+new draws. The method stays fixed. Each restart evaluates the saved point
+once per chain before advancing the same random stream.
+
+Each `segment` holds just the new draws and their native diagnostic result.
+The `cumulative` report recomputes named contributions, recovery, ESS and
+MCSE over the concatenated chains in draw order. A failed gate stops the
+run and retains the failed segment. A successful last report can still have
+`precise == false` at the limit. Check it before accepting a fit.
+
+Use `frozen.run_to_precision_with(limit, execution, check)` for a quantity
+that needs its own precision estimate, such as a tail probability. After
+each successful diagnostic check, the callback receives all segments so
+far in order. Within each chain concatenate the segments in that order.
+Return `Ok(false)` to request more draws within the ceiling. Returning
+`Ok(true)` still requires every named goal to pass. An error stops the
+run and appears in the final cumulative result. Include the callback's
+scratch storage in your own resource budget. The [grouped benchmark
+worker](../tools/native-benchmark/src/bin/schedule/grouped_width.rs)
+checks both a probability and a quantile this way.
+
+The ceiling must fit both the native collection budget and the named
+diagnostic storage budget. Include every segment and cumulative report
+in elapsed cost. The stopping time depends on the sampled estimates.
+The MCSE checks give no sequential coverage guarantee. Use a prespecified
+draw count when the analysis requires a fixed sample size.
+
+##### Resume a saved segment
 
 Save every chain's [native checkpoint](sessions.md) for a restart.
 `Frozen::restore` reads the method from one checkpoint and reinstalls it

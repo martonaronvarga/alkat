@@ -12,7 +12,9 @@ use alkat_core::model::assembly::{
 };
 use alkat_math::gemm::MatrixArithmetic;
 
-pub(super) fn replay_safe(metadata: &alkat_core::model::assembly::PrimitiveMetadata) -> bool {
+pub(in crate::modeling) fn replay_safe(
+    metadata: &alkat_core::model::assembly::PrimitiveMetadata,
+) -> bool {
     metadata.descriptor::<NormalFactor>().is_some()
 }
 
@@ -362,7 +364,9 @@ pub(super) fn prepare_automatic_poisson(
     )
 }
 
-fn normal_budget(request: LikelihoodSamplingRequest<'_>) -> Result<(), Reject> {
+pub(in crate::modeling) fn normal_budget(
+    request: LikelihoodSamplingRequest<'_>,
+) -> Result<(), Reject> {
     if request.budget.iter().flatten().any(|&entry| entry < 1e-8) {
         return Err(Reject::Budget);
     }

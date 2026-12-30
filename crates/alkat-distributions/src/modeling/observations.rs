@@ -27,6 +27,8 @@ use std::fmt::Write;
 use std::sync::{Arc, OnceLock};
 
 mod sampling;
+#[cfg(alkat_l42_joint)]
+pub(super) use sampling::{normal_budget, replay_safe};
 use sampling::{prepare_automatic_logit, prepare_automatic_normal, prepare_automatic_poisson};
 
 type RowScore<D, P> = fn(
